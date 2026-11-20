@@ -148,7 +148,9 @@ test('grandfather: counter tiers only up to the current tier', () => {
 });
 test('grandfather: old badge ownership counts', () => {
     const q = gf.qualifyingTiers({ badges: ['tctv_binge_watcher'] });
-    assert.deepStrictEqual(q.map((t) => t.id + ':' + t.reason), ['tctv_watch_t2:legacy_badge']);
+    // Nov 20: a held older badge also proves every lower tier (300 min >= 10 min),
+    // so Bronze is grandfathered too and can never pay later for the same progress.
+    assert.deepStrictEqual(q.map((t) => t.id + ':' + t.reason), ['tctv_watch_t1:legacy_badge', 'tctv_watch_t2:legacy_badge']);
     const p = gf.qualifyingTiers({ visibleBadges: [{ id: 'tctv_watch_t4' }] });
     assert.deepStrictEqual(p.map((t) => t.id + ':' + t.reason), ['tctv_watch_t4:profile']);
 });

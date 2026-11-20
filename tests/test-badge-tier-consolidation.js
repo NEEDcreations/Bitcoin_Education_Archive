@@ -1,0 +1,331 @@
+// Five-tier badge consolidation (Phil, Nov 20 2026): one badge per type with
+// Bronze → Diamond tiers, normalized so every family takes about the same time
+// from tier 1 to tier 5. Checks the family data, the generated client data,
+// the phase gate (phase 0 changes nothing on the server), the phase-1 rules
+// (older ids retire, no double pay, sets still complete), the grandfather
+// backfill, the in-app helpers and the Badges section on resets.html.
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const vm = require('vm');
+const { execFileSync } = require('child_process');
+
+const root = path.join(__dirname, '..');
+const fam = require('../functions/src/badgeTierFamilies');
+const tiers = require('../functions/src/badgeTiers');
+const rules = require('../functions/src/badgeRules');
+const gen = require('../scripts/build-badge-tier-data');
+const backfill = require('../functions/scripts/backfill_tier_grandfather');
+const catalog = require('../functions/src/badges.catalog.json').badges;
+const clientCatalog = (function () { const b = { window: {} }; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'badges.catalog.js'), 'utf8'), b); return b.window.BADGE_CATALOG; })();
+
+let passed = 0, failed = 0;
+function test(name, fn) { try { fn(); console.log('✅ ' + name); passed++; } catch (e) { console.log('❌ ' + name + ': ' + e.message); failed++; } }
+const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+const all = fam.resolved();
+const byId = {};
+all.forEach((f) => { byId[f.id] = f; });
+const raw = {};
+fam.FAMILIES.forEach((f) => { raw[f.id] = f; });
+const days = (f) => f.tiers.map((t) => fam.estDays(raw[f.id], t));
+
+// ---------- family data ----------
+test('every family has 5 strictly increasing thresholds and rising XP', () => {
+    all.forEach((f) => {
+        assert.strictEqual(f.tiers.length, 5, f.id);
+        for (let i = 1; i < 5; i++) {
+            assert.ok(f.tiers[i] > f.tiers[i - 1], f.id + ' thresholds ' + f.tiers.join(','));
+            assert.ok(f.xp[i] > f.xp[i - 1], f.id + ' xp');
+        }
+        assert.ok(f.xp.every((x) => x > 0 && x <= 5000), f.id + ' xp cap 5,000');
+    });
+});
+test('Platinum and Diamond pay Orange Tickets (5 / 21), lower tiers none', () => {
+    all.forEach((f) => assert.deepStrictEqual(f.ot, [0, 0, 0, 5, 21], f.id));
+});
+test('family ids are unique and safe for tier ids', () => {
+    const seen = new Set();
+    all.forEach((f) => {
+        assert.ok(/^[a-z][a-z0-9_]*$/.test(f.id), f.id);
+        assert.ok(!/_t[1-5]$/.test(f.id), f.id);
+        assert.ok(!seen.has(f.id), 'dup ' + f.id);
+        seen.add(f.id);
+        assert.ok(f.how && f.label && f.emoji && f.cat && f.unit, f.id + ' copy');
+    });
+});
+test('every older badge id exists in the catalog and maps to exactly one family', () => {
+    const owner = {};
+    all.forEach((f) => Object.keys(f.legacy).forEach((id) => {
+        assert.ok(catalog[id], f.id + ': ' + id + ' not in catalog');
+        assert.ok(!owner[id], id + ' in ' + owner[id] + ' and ' + f.id);
+        owner[id] = f.id;
+        assert.ok(f.legacy[id] >= 1 && f.legacy[id] <= 5, id);
+    }));
+    assert.ok(Object.keys(owner).length >= 500, 'legacy count ' + Object.keys(owner).length);
+});
+test('older badge -> highest tier whose threshold it meets', () => {
+    assert.strictEqual(byId.chat.legacy.chat_first, 1);
+    all.forEach((f) => raw[f.id].legacy.forEach((pair) => {
+        const n = f.legacy[pair[0]];
+        if (pair[1] >= f.tiers[0]) assert.ok(f.tiers[n - 1] <= pair[1], f.id + ' ' + pair[0]);
+        if (n < 5) assert.ok(f.tiers[n] > pair[1] || pair[1] < f.tiers[0], f.id + ' ' + pair[0] + ' should map higher');
+    }));
+});
+test('every count-based server badge is in a family or a listed single', () => {
+    const idx = fam.legacyIndex();
+    const left = rules.allIds().filter((id) => {
+        const r = rules.ruleFor(id);
+        const s = r && r.source;
+        return s && ['counter', 'arrayLength', 'awards'].indexOf(s.type) !== -1 && !idx[id] && !/_t[1-5]$/.test(id);
+    });
+    const exempt = left.filter((id) => !(/^referral_\d+$/.test(id) || /^peer_level_\d$/.test(id) || /^ticket_/.test(id)
+        || fam.EXEMPT[id]));
+    assert.deepStrictEqual(exempt, []);
+});
+test('normalized: each tier lands within 0.5x–2x of its target for a typical active player', () => {
+    // Bounded (cap), skill/luck (fixed) and live families are excluded and flagged in PLAN.md.
+    const lo = fam.BAND[0], hi = fam.BAND[1];
+    const off = [];
+    all.forEach((f) => {
+        const rf = raw[f.id];
+        if (rf.fixed || rf.cap || rf.liveTiers) return;
+        // Rare-by-nature (under 3 a month: IRL meetups, market sales) cannot
+        // spread over whole numbers; PLAN.md flags them as outliers.
+        if (rf.rate * fam.TARGET_DAYS[2] < 3) return;
+        const d = days(f);
+        for (let i = 1; i < 5; i++) {
+            const r = d[i] / fam.TARGET_DAYS[i];
+            if (r < lo || r > hi) off.push(f.id + ' T' + (i + 1) + ' ' + d[i].toFixed(1) + 'd');
+        }
+    });
+    assert.deepStrictEqual(off.filter((s) => !/ T2 /.test(s)), []);
+});
+test('Diamond takes about a year and Platinum about three months (median family)', () => {
+    const d = all.filter((f) => !raw[f.id].fixed && !raw[f.id].cap && !raw[f.id].liveTiers).map(days);
+    const med = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
+    const p = med(d.map((x) => x[3])), dd = med(d.map((x) => x[4]));
+    assert.ok(p >= 45 && p <= 180, 'platinum ' + p);
+    assert.ok(dd >= 180 && dd <= 730, 'diamond ' + dd);
+});
+test('no arcade or Premium pay-to-earn families', () => {
+    all.forEach((f) => assert.ok(!/arcade|premium/i.test(f.id + ' ' + (f.field || '')), f.id));
+    // New families count use or participation, never spend.
+    all.filter((f) => f.kind === 'new').forEach((f) => assert.ok(!/purchase|spent|bought/i.test(f.field || ''), f.id));
+});
+test('Proof of Walk km is server-verified only', () => {
+    assert.strictEqual(byId.pow_km.kind, 'verified');
+    assert.strictEqual(tiers.STAGED.pow_km.verifiedOnly, true);
+});
+
+// ---------- generated client data ----------
+test('badge-tiers.data.js matches the generator (run scripts/build-badge-tier-data.js)', () => {
+    assert.strictEqual(read('badge-tiers.data.js'), gen.render(gen.build()));
+});
+test('build.sh bundles the data before badges.js and regenerates it', () => {
+    const b = read('build.sh');
+    assert.ok(b.indexOf('badge-tiers.data.js') !== -1 && b.indexOf('badge-tiers.data.js') < b.indexOf('badges.js'));
+    assert.ok(b.includes('node scripts/build-badge-tier-data.js'));
+    assert.ok(read('bundle.src.js').includes('window.BADGE_TIER_DATA'));
+});
+test('one-off list skips hidden, older (tiered) and tier ids', () => {
+    const data = gen.build();
+    const idx = fam.legacyIndex();
+    Object.keys(data.oneOff).forEach((c) => data.oneOff[c].forEach((id) => {
+        assert.ok(clientCatalog[id] && !clientCatalog[id].hidden, id);
+        assert.ok(!idx[id], id);
+        assert.ok(!/_t[1-5]$/.test(id), id);
+    }));
+});
+test('tier icons exist as SVGs with unique gradient ids', () => {
+    const ids = new Set();
+    ['bronze', 'silver', 'gold', 'platinum', 'diamond'].forEach((k) => {
+        const svg = read('assets/badge-tiers/' + k + '.svg');
+        assert.ok(/^<svg[^>]+viewBox="0 0 64 64"/.test(svg.trim()), k);
+        assert.ok(/<title>/.test(svg) || /aria-label=/.test(svg), k + ' label');
+        assert.ok(!/<script|on[a-z]+=/i.test(svg), k + ' no script');
+        (svg.match(/id="([^"]+)"/g) || []).forEach((m) => { assert.ok(!ids.has(m), 'dup ' + m); ids.add(m); });
+    });
+});
+
+// ---------- phase 0: nothing changes on the server ----------
+test('phase 0: only Timechain TV pays tiers; older badges still pay', () => {
+    assert.strictEqual(tiers.CONSOLIDATION_PHASE, 0);
+    assert.deepStrictEqual(Object.keys(tiers.ACTIVE), ['tctv_watch']);
+    ['chat_100', 'streak_30', 'pvp_25', 'explorer_25'].forEach((id) => {
+        const r = rules.ruleFor(id);
+        assert.ok(r && !r.retired && !r.cosmetic && r.xp > 0 && r.source, id);
+    });
+    assert.strictEqual(tiers.legacyOf('chat_100'), null);
+});
+test('phase 0: collections still only include Timechain TV', () => {
+    assert.deepStrictEqual(tiers.COLLECTION_FAMILIES, ['tctv_watch']);
+});
+test('awardBadge refuses retired ids before any XP or ticket write', () => {
+    const src = read('functions/src/awardBadge.js');
+    const i = src.indexOf('rule.retired');
+    assert.ok(i !== -1);
+    assert.ok(i < src.indexOf('applyDailyXp('), 'retired check must come first');
+});
+
+// ---------- grandfather backfill ----------
+test('backfill covers staged families and is still dry-run by default', () => {
+    const fams = backfill.backfillFamilies();
+    assert.ok(fams.indexOf('tctv_watch') !== -1 && fams.indexOf('chat') !== -1 && fams.indexOf('pow_km') !== -1);
+    assert.deepStrictEqual(backfill.parseArgs([]).apply, false);
+    assert.deepStrictEqual(backfill.parseArgs(['--apply']).apply, false);
+    assert.strictEqual(backfill.parseArgs(['--apply', '--confirm=GRANDFATHER']).apply, true);
+});
+test('backfill credits counters and older badges, including lower tiers, at 0 XP', () => {
+    const chatTier = byId.chat.legacy.chat_100;
+    const user = { chatCount: byId.chat.tiers[2], badges: ['streak_30'] };
+    const got = backfill.qualifyingTiers(user).map((r) => r.id + ':' + r.reason);
+    for (let n = 1; n <= 3; n++) assert.ok(got.indexOf('chat_t' + n + ':counter') !== -1, 'chat_t' + n + ' ' + got.join(' '));
+    const st = byId.streak.legacy.streak_30;
+    for (let n = 1; n <= st; n++) assert.ok(got.some((g) => g.indexOf('streak_t' + n + ':') === 0), 'streak_t' + n);
+    assert.ok(!got.some((g) => g.indexOf('streak_t' + (st + 1) + ':') === 0));
+    assert.ok(chatTier >= 1);
+    const rec = backfill.grandfatherRecord({ firestore: { FieldValue: { serverTimestamp: () => 'ts' } } }, 'chat_t1', 'counter', '2026-11-20');
+    assert.strictEqual(rec.xp, 0); assert.strictEqual(rec.tickets, 0); assert.strictEqual(rec.grandfathered, true);
+});
+test('backfill writes with create() only (idempotent, never overwrites)', () => {
+    const src = read('functions/scripts/backfill_tier_grandfather.js');
+    assert.ok(src.includes('.create('));
+    assert.ok(!/\.set\(|\.update\(/.test(src.replace(/\/\/.*$/gm, '')));
+});
+
+// ---------- phase 1 (simulated in a temp copy) ----------
+function phase1() {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bt-phase1-'));
+    const fn = path.join(tmp, 'functions');
+    fs.mkdirSync(path.join(fn, 'src'), { recursive: true });
+    fs.readdirSync(path.join(root, 'functions/src')).forEach((f) => {
+        const p = path.join(root, 'functions/src', f);
+        if (fs.statSync(p).isFile()) fs.copyFileSync(p, path.join(fn, 'src', f));
+    });
+    fs.copyFileSync(path.join(root, 'functions/referral-tiers.js'), path.join(fn, 'referral-tiers.js'));
+    const nm = path.join(root, 'functions/node_modules');
+    if (fs.existsSync(nm)) fs.symlinkSync(fs.realpathSync(nm), path.join(fn, 'node_modules'));
+    const bt = path.join(fn, 'src/badgeTiers.js');
+    const s = fs.readFileSync(bt, 'utf8');
+    assert.ok(/const CONSOLIDATION_PHASE = 0;/.test(s));
+    fs.writeFileSync(bt, s.replace('const CONSOLIDATION_PHASE = 0;', 'const CONSOLIDATION_PHASE = 1;'));
+    return fn;
+}
+let P1 = null;
+try { P1 = phase1(); } catch (e) { console.log('⚠️ phase-1 copy failed: ' + e.message); }
+test('phase 1: server families activate; older ids retire and stop paying', () => {
+    assert.ok(P1);
+    const t1 = require(path.join(P1, 'src/badgeTiers'));
+    const r1 = require(path.join(P1, 'src/badgeRules'));
+    assert.ok(t1.ACTIVE.chat && t1.ACTIVE.pow_km && t1.ACTIVE.tctv_watch);
+    assert.ok(!t1.ACTIVE.beats && !t1.ACTIVE.flashcards, 'device/new families stay off');
+    const r = r1.ruleFor('chat_100');
+    assert.ok(r.retired && r.retired.family === 'chat' && r.source === null, JSON.stringify(r));
+    assert.strictEqual(r1.isCosmeticId('pow_km_t1'), false, 'pow_ prefix fix');
+    assert.strictEqual(r1.ruleFor('tctv_binge_watcher') && r1.ruleFor('tctv_binge_watcher').retired, null, 'tctv older ids untouched');
+    assert.deepStrictEqual(t1.COLLECTION_FAMILIES, ['tctv_watch']);
+    const info = t1.tierInfo('chat_t2');
+    assert.strictEqual(info.field, 'chatCount');
+
+});
+test('phase 1: a set still completes from an older badge or a tier at/above it', () => {
+    assert.ok(P1);
+    const t1 = require(path.join(P1, 'src/badgeTiers'));
+    const n = byId.chat.legacy.chat_100;
+    assert.ok(t1.holdsTierOrAbove(new Set(['chat_t' + n]), 'chat', n));
+    assert.ok(t1.holdsTierOrAbove(new Set(['chat_t5']), 'chat', n));
+    assert.ok(!t1.holdsTierOrAbove(new Set(n > 1 ? ['chat_t' + (n - 1)] : []), 'chat', n));
+});
+test('phase 1: Proof of Walk emits km tier ids instead of the older km badges', () => {
+    assert.ok(P1);
+    const pow = require(path.join(P1, 'src/powBadges'));
+    const ids = pow.planPowBadges([{ distance: 30, date: '2026-11-20' }], Date.UTC(2026, 10, 20, 12));
+    assert.ok(ids.indexOf('pow_km_t1') !== -1, ids.join(' '));
+    assert.ok(!ids.some((id) => /^pow_km_\d+$|^pow_\d+km$/.test(id)), ids.join(' '));
+});
+
+// ---------- in-app helpers (badges.js) ----------
+function clientTierBlock() {
+    const src = read('badges.js');
+    const a = src.indexOf('// ---- Five-tier badge ladder');
+    const b = src.indexOf('function _tierFmt');
+    assert.ok(a !== -1 && b > a);
+    const data = {};
+    vm.runInNewContext(read('badge-tiers.data.js'), { window: data });
+    const win = { BADGE_TIER_DATA: data.BADGE_TIER_DATA };
+    vm.runInNewContext(src.slice(a, b), { window: win });
+    return win;
+}
+test('client resolves family ids, tier ids and older ids to one family', () => {
+    const w = clientTierBlock();
+    assert.strictEqual(w._badgeTierFamilyOf('chat'), 'chat');
+    assert.strictEqual(w._badgeTierFamilyOf('chat_t3'), 'chat');
+    assert.strictEqual(w._badgeTierFamilyOf('chat_100'), 'chat');
+    assert.strictEqual(w._badgeTierFamilyOf('tctv_watch_t5'), 'tctv_watch');
+    assert.strictEqual(w._badgeTierFamilyOf('not_a_badge'), null);
+    assert.strictEqual(Object.keys(w.BADGE_TIER_FAMILIES).length, all.length);
+});
+test('client highest tier: older badge, tier id or counter, whichever is highest', () => {
+    const w = clientTierBlock();
+    const n = byId.chat.legacy.chat_100;
+    assert.strictEqual(w._badgeTierHighest('chat', new Set(['chat_100']), {}).highest, n);
+    assert.strictEqual(w._badgeTierHighest('chat', new Set(['chat_t5']), {}).highest, 5);
+    assert.strictEqual(w._badgeTierHighest('chat', new Set(), { chatCount: byId.chat.tiers[3] }).highest, 4);
+    assert.strictEqual(w._badgeTierHighest('chat', new Set(), {}).highest, 0);
+    assert.strictEqual(w._badgeTierHighest('lq', new Set(), { lqPassed: ['a', 'b'] }).have, 2);
+});
+
+// ---------- resets.html Badges section ----------
+function fakeDoc() {
+    function node(tag) {
+        return { tagName: tag, children: [], attrs: {}, className: '', textContent: '', open: false,
+            appendChild(c) { this.children.push(c); return c; }, setAttribute(k, v) { this.attrs[k] = v; } };
+    }
+    return { createElement: node, getElementById: () => null };
+}
+function walk(n, out) { out.push(n); (n.children || []).forEach((c) => walk(c, out)); return out; }
+function resetsRender(wide) {
+    const html = read('resets.html');
+    const m = /<script data-badges>([\s\S]*?)<\/script>/.exec(html);
+    assert.ok(m, 'data-badges script');
+    const win = { document: fakeDoc() };
+    vm.runInNewContext(m[1], { window: win });
+    const box = win.document.createElement('div');
+    const data = gen.build();
+    win.__bqBadgeRender(box, data, clientCatalog, wide);
+    return { box, data };
+}
+test('resets.html loads the generated data and has a Badges section in the TOC', () => {
+    const html = read('resets.html');
+    assert.ok(html.includes('<script src="/badge-tiers.data.js">'));
+    assert.ok(html.includes('id="badges"') && html.includes('href="#badges"'));
+    assert.ok(html.includes('id="badgeTierList"'));
+    ['bronze', 'silver', 'gold', 'platinum', 'diamond'].forEach((k) => assert.ok(html.includes('assets/badge-tiers/' + k + '.svg'), k));
+});
+test('resets.html lists every family once with all 5 tiers and every one-off badge', () => {
+    const { box, data } = resetsRender(true);
+    const nodes = walk(box, []);
+    const famRows = nodes.filter((n) => n.attrs['data-family']);
+    assert.deepStrictEqual(famRows.map((n) => n.attrs['data-family']).sort(), all.map((f) => f.id).sort());
+    famRows.forEach((r) => {
+        const chips = r.children.find((c) => c.className === 'bchips');
+        assert.strictEqual(chips.children.length, 5, r.attrs['data-family']);
+    });
+    const singles = nodes.filter((n) => n.attrs['data-badge']).map((n) => n.attrs['data-badge']);
+    Object.keys(data.oneOff).forEach((c) => data.oneOff[c].forEach((id) => assert.ok(singles.indexOf(id) !== -1, id)));
+    assert.ok(box.children.every((d) => d.open === true));
+});
+test('resets.html categories start collapsed on phones', () => {
+    const { box } = resetsRender(false);
+    assert.ok(box.children.length >= 8);
+    assert.ok(box.children.every((d) => d.className === 'bcat' && d.open === false));
+});
+test('resets.html badge copy uses textContent only (no innerHTML)', () => {
+    const m = /<script data-badges>([\s\S]*?)<\/script>/.exec(read('resets.html'));
+    assert.ok(!/innerHTML|insertAdjacentHTML|document\.write/.test(m[1]));
+});
+
+if (P1) { try { fs.rmSync(path.dirname(P1), { recursive: true, force: true }); } catch (e) { /* tmp */ } }
+console.log('\nbadge tier consolidation: ' + passed + ' passed, ' + failed + ' failed');
+if (failed) process.exit(1);

@@ -232,7 +232,10 @@ const FAMILY = {
 };
 
 function familyFor(field) {
-    return FAMILY[field] || [];
+    const base = FAMILY[field] || [];
+    // Five-tier ids for switched-on families that read this field.
+    const tiers = require('./badgeTiers').familyForField(field).filter(function (id) { return base.indexOf(id) === -1; });
+    return base.concat(tiers);
 }
 
 module.exports = {

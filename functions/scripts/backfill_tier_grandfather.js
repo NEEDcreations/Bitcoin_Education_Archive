@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * Grandfather backfill for 5-tier badges (badgeTiers ACTIVE families).
+ * Grandfather backfill for 5-tier badges (badgeTiers ACTIVE + STAGED families).
+ * Idempotent: an existing award doc is never touched (create() only), so a
+ * second run writes nothing. Run it before CONSOLIDATION_PHASE goes to 1.
  *
  * For every player, each tier they ALREADY qualify for when this runs is
  * written to the once-per-user award record users/{uid}/badge_awards/{id}
@@ -28,9 +30,29 @@ const PROJECT_ID = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJEC
 const PAGE = 300;
 
 // Older one-off badges that mark the same milestone as a tier.
+// tctv_watch keeps its hand map; consolidated families (Nov 20) derive theirs
+// from badgeTierFamilies.js: a held older badge proves the highest tier whose
+// threshold is at or below the older badge's threshold.
 const LEGACY_MAP = {
     tctv_watch: { 1: ['tctv_tuned_in'], 2: ['tctv_binge_watcher'], 3: ['tctv_satellite'] },
 };
+(function addConsolidated() {
+    const idx = require('../src/badgeTierFamilies').legacyIndex();
+    Object.keys(idx).forEach(function (old) {
+        const hit = idx[old];
+        if (hit.family === 'tctv_watch' || !hit.n || !badgeTiers.STAGED[hit.family]) return;
+        LEGACY_MAP[hit.family] = LEGACY_MAP[hit.family] || {};
+        (LEGACY_MAP[hit.family][hit.n] = LEGACY_MAP[hit.family][hit.n] || []).push(old);
+    });
+})();
+
+// Families this run covers: switched on now, plus staged ones (so the backfill
+// can run BEFORE the phase-1 flip and no existing player is paid twice).
+function backfillFamilies() {
+    const out = Object.keys(badgeTiers.ACTIVE);
+    Object.keys(badgeTiers.STAGED).forEach(function (f) { if (out.indexOf(f) === -1) out.push(f); });
+    return out;
+}
 
 function shortUid(uid) {
     return String(uid || '').slice(0, 6) + '…';
@@ -45,15 +67,17 @@ function parseArgs(argv) {
 // Pure: which tier ids a user doc qualifies for, and why.
 function qualifyingTiers(user) {
     const out = [];
-    Object.keys(badgeTiers.ACTIVE).forEach(function (family) {
+    backfillFamilies().forEach(function (family) {
         const prog = badgeTiers.progress(family, user) || { tier: 0 };
         const legacy = LEGACY_MAP[family] || {};
-        badgeTiers.familyIds(family).forEach(function (id) {
-            const info = badgeTiers.tierInfo(id);
+        badgeTiers.stagedFamilyIds(family).forEach(function (id) {
+            const info = badgeTiers.stagedTierInfo(id);
             let reason = null;
             if (prog.tier >= info.n) reason = 'counter';
             else if (profileHoldsBadge(user, id)) reason = 'profile';
-            else if ((legacy[info.n] || []).some(function (old) { return profileHoldsBadge(user, old); })) reason = 'legacy_badge';
+            else if ([info.n, info.n + 1, info.n + 2, info.n + 3, info.n + 4].some(function (k) {
+                return (legacy[k] || []).some(function (old) { return profileHoldsBadge(user, old); });
+            })) reason = 'legacy_badge';
             if (reason) out.push({ id: id, family: family, n: info.n, reason: reason });
         });
     });
@@ -94,7 +118,7 @@ async function main() {
 
     console.log('mode', args.apply ? 'APPLY' : 'DRY RUN (read-only)', 'project', PROJECT_ID);
     const counts = {};
-    badgeTiers.allIds().forEach(function (id) { counts[id] = { qualify: 0, alreadyRecorded: 0, toWrite: 0, counter: 0, profile: 0, legacy_badge: 0 }; });
+    backfillFamilies().forEach(function (f) { badgeTiers.stagedFamilyIds(f).forEach(function (id) { counts[id] = { qualify: 0, alreadyRecorded: 0, toWrite: 0, counter: 0, profile: 0, legacy_badge: 0 }; }); });
     const samples = [];
     let users = 0; let written = 0; let last = null;
     for (;;) {
@@ -124,14 +148,14 @@ async function main() {
     }
     console.log('users scanned', users);
     Object.keys(counts).forEach(function (id) {
-        const c = counts[id]; const info = badgeTiers.tierInfo(id);
+        const c = counts[id]; const info = badgeTiers.stagedTierInfo(id);
         console.log(id, info.tierName, 'qualify', c.qualify, '(counter', c.counter + ', profile', c.profile + ', legacy', c.legacy_badge + ')', 'already', c.alreadyRecorded, args.apply ? 'written' : 'would write', c.toWrite);
     });
     if (samples.length) console.log('sample:', samples.join('; '));
     console.log(args.apply ? ('written ' + written) : 'No writes made.');
 }
 
-module.exports = { qualifyingTiers: qualifyingTiers, grandfatherRecord: grandfatherRecord, parseArgs: parseArgs, shortUid: shortUid, LEGACY_MAP: LEGACY_MAP };
+module.exports = { backfillFamilies: backfillFamilies, qualifyingTiers: qualifyingTiers, grandfatherRecord: grandfatherRecord, parseArgs: parseArgs, shortUid: shortUid, LEGACY_MAP: LEGACY_MAP };
 
 if (require.main === module) {
     main().catch(function (e) { console.error('failed:', e && e.message); process.exit(1); });

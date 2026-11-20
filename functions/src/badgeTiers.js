@@ -28,6 +28,39 @@ const TIER_TICKETS = { 1: 0, 2: 0, 3: 0, 4: 5, 5: 21 };
 // this many seconds per offset day (plan: "server heartbeat, 3h/day").
 const TCTV_LIFE_DAY_CAP_SECONDS = 3 * 3600;
 
+// Consolidation (Phil, Nov 20 2026): every count-based badge type becomes one
+// badge with five tiers. Families live in badgeTierFamilies.js. Phase 0 (this
+// deploy) changes nothing on the server: the staged families are display-only
+// until the grandfather backfill has run and Phil approves the flip to 1.
+//   0 = staged families are display-only (no tier awards, legacy ids unchanged)
+//   1 = staged server families award tiers; their older one-off ids retire
+const CONSOLIDATION_PHASE = 0;
+
+const families = require('./badgeTierFamilies');
+
+// Server-side families that are ready to switch on (counter already written
+// by the server, or awarded by a verified server job like Proof of Walk).
+function buildStaged() {
+    const out = {};
+    families.resolved().forEach(function (f) {
+        if (f.kind !== 'server' && f.kind !== 'verified') return;
+        out[f.id] = {
+            label: f.label,
+            emoji: f.emoji,
+            category: f.cat.replace(/^[^A-Za-z]+/, ''),
+            field: f.field,
+            unit: f.fieldUnit || 1,
+            unitLabel: f.unit,
+            verifiedOnly: f.kind === 'verified',
+            array: !!f.array, // counter is the length of a server-written array
+            awards: !!f.awards, // counter is the number of paying award docs
+            tiers: f.tiers.map(function (t, i) { return [t, f.xp[i]]; }),
+        };
+    });
+    return out;
+}
+const STAGED = buildStaged();
+
 const ACTIVE = {
     tctv_watch: {
         label: 'Timechain TV Watcher',
@@ -40,6 +73,12 @@ const ACTIVE = {
         tiers: [[10, 10], [300, 150], [6000, 1000], [30000, 2500], [126000, 5000]],
     },
 };
+if (CONSOLIDATION_PHASE >= 1) Object.assign(ACTIVE, STAGED);
+
+// Tier collections count these families only. Kept to the live family until
+// Phil picks how All Platinum / All Diamond should work with ~50 families
+// (PLAN.md decision D4), so switching families on cannot move the goalposts.
+const COLLECTION_FAMILIES = ['tctv_watch'];
 
 // Remaining plan families (thresholds I..V). Not active: their counters are
 // localStorage today or the mapping onto existing badges needs a migration.
@@ -151,7 +190,7 @@ function isCollectionId(id) {
 function collectionMembers(id) {
     const c = COLLECTIONS[id];
     if (!c) return [];
-    return Object.keys(ACTIVE).map(function (f) { return badgeId(f, c.n); });
+    return COLLECTION_FAMILIES.filter(function (f) { return !!ACTIVE[f]; }).map(function (f) { return badgeId(f, c.n); });
 }
 
 function collectionInfo(id) {
@@ -192,9 +231,28 @@ function tierInfo(id) {
         threshold: row[0],
         gte: row[0] * (fam.unit || 1),
         field: fam.field,
+        array: !!fam.array,
+        awards: !!fam.awards,
         xp: row[1],
         tickets: TIER_TICKETS[p.n] || 0,
     };
+}
+
+// Ids for a family that is switched on, or staged when `staged` is true
+// (grandfather backfill only; staged ids are never awarded in phase 0).
+function stagedFamilyIds(family) {
+    if (!ACTIVE[family] && !STAGED[family]) return [];
+    return TIERS.map(function (t) { return badgeId(family, t.n); });
+}
+
+function stagedTierInfo(id) {
+    const m = /^([a-z_]+)_t([1-5])$/.exec(String(id || ''));
+    if (!m) return null;
+    const fam = ACTIVE[m[1]] || STAGED[m[1]];
+    if (!fam) return null;
+    const n = Number(m[2]);
+    const row = fam.tiers[n - 1];
+    return { id: id, family: m[1], n: n, tierName: TIERS[n - 1].name, threshold: row[0], gte: row[0] * (fam.unit || 1), field: fam.field, xp: row[1], tickets: TIER_TICKETS[n] || 0 };
 }
 
 function familyIds(family) {
@@ -204,6 +262,7 @@ function familyIds(family) {
 
 function familyForField(field) {
     const out = [];
+    if (!field) return out;
     Object.keys(ACTIVE).forEach(function (f) {
         if (ACTIVE[f].field === field) out.push.apply(out, familyIds(f));
     });
@@ -232,10 +291,13 @@ function catalogExtras(xpCap) {
                 : fmt(info.threshold) + ' minutes';
             const xp = xpCap ? Math.min(info.xp, xpCap) : info.xp;
             const otBit = info.tickets ? ' (+' + info.tickets + ' orange tickets)' : '';
+            const desc = f === 'tctv_watch'
+                ? 'Watched ' + hours + ' of Timechain TV (server-verified, up to 3 hours a day)'
+                : 'Reached ' + fmt(info.threshold) + ' ' + fam.unitLabel;
             out[id] = {
                 name: fam.label + ' · ' + info.tierName,
                 emoji: TIERS[info.n - 1].emoji,
-                desc: 'Watched ' + hours + ' of Timechain TV (server-verified, up to 3 hours a day)' + otBit,
+                desc: desc + otBit,
                 xp: xp,
                 category: fam.category,
             };
@@ -258,9 +320,10 @@ function catalogExtras(xpCap) {
 // Progress for a family from a user doc: current tier, next threshold, and
 // the live running total shown after tier V (display only, no XP).
 function progress(family, user) {
-    const fam = ACTIVE[family];
-    if (!fam) return null;
-    const raw = Math.max(0, Math.floor(Number((user || {})[fam.field]) || 0));
+    const fam = ACTIVE[family] || STAGED[family];
+    if (!fam || !fam.field) return null;
+    const v = (user || {})[fam.field];
+    const raw = Math.max(0, Math.floor(fam.array ? (Array.isArray(v) ? v.length : 0) : (Number(v) || 0)));
     const value = Math.floor(raw / (fam.unit || 1));
     let tier = 0;
     fam.tiers.forEach(function (row, i) { if (value >= row[0]) tier = i + 1; });
@@ -268,7 +331,30 @@ function progress(family, user) {
     return { family: family, value: value, tier: tier, next: next, maxed: tier === 5 };
 }
 
+// Older one-off badge -> the family tier it proves, for families that are
+// switched on (ACTIVE). Display uses badgeTierFamilies.legacyIndex() directly.
+const LEGACY_INDEX = families.legacyIndex();
+function legacyOf(id) {
+    const hit = LEGACY_INDEX[String(id || '')];
+    if (!hit || !ACTIVE[hit.family] || hit.family === 'tctv_watch') return null;
+    return { family: hit.family, n: hit.n, tierId: hit.n ? badgeId(hit.family, hit.n) : null };
+}
+
+// True when the profile/award set holds the tier (or a higher one) of a family.
+function holdsTierOrAbove(held, family, n) {
+    if (!held || !n) return false;
+    for (let k = n; k <= 5; k++) if (held.has(badgeId(family, k))) return true;
+    return false;
+}
+
 module.exports = {
+    CONSOLIDATION_PHASE: CONSOLIDATION_PHASE,
+    STAGED: STAGED,
+    COLLECTION_FAMILIES: COLLECTION_FAMILIES,
+    legacyOf: legacyOf,
+    stagedFamilyIds: stagedFamilyIds,
+    stagedTierInfo: stagedTierInfo,
+    holdsTierOrAbove: holdsTierOrAbove,
     TIERS: TIERS,
     TIER_TICKETS: TIER_TICKETS,
     TCTV_LIFE_DAY_CAP_SECONDS: TCTV_LIFE_DAY_CAP_SECONDS,

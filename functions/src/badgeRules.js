@@ -238,6 +238,9 @@ function counter(field, gte) {
 }
 
 function isCosmeticId(id) {
+    // Server-tracked 5-tier families (badgeTiers) always pay, even when their
+    // family id shares a cosmetic prefix (pow_km_t1 vs the pow_ prefix).
+    if (badgeTiers.isTierId(id) || badgeTiers.isCollectionId(id)) return false;
     if (COSMETIC_EXACT.has(id)) return true;
     for (let i = 0; i < COSMETIC_PREFIXES.length; i++) {
         if (id.indexOf(COSMETIC_PREFIXES[i]) === 0) return true;
@@ -350,6 +353,12 @@ function lqSource(id) {
 
 function sourceFor(id) {
     const tier = badgeTiers.tierInfo(id);
+    // Verified-only families (Proof of Walk) are granted by their server job;
+    // meets() never passes this type, so a client claim cannot award it.
+    if (tier && !tier.field) return { type: 'serverPlan', family: tier.family };
+    if (tier && tier.array) return { type: 'arrayLength', field: tier.field, gte: tier.gte };
+    // Badge Collector counts paying award docs (same as the old milestones).
+    if (tier && tier.awards) return { type: 'awards', gte: tier.gte };
     if (tier) return counter(tier.field, tier.gte);
     if (badgeTiers.isCollectionId(id)) return { type: 'tierSet', members: badgeTiers.collectionMembers(id) };
     if (NEW_SOURCES[id]) return NEW_SOURCES[id];
@@ -478,9 +487,12 @@ function tallyFlexClaims(ids) {
 function ruleFor(id) {
     if (!id || !catalog.badges[id]) return null;
     const row = catalog.badges[id];
+    // Consolidated (phase 1): an older one-off id whose family is switched on
+    // no longer awards or pays. Holders keep it; the family tier replaces it.
+    const retired = badgeTiers.legacyOf(id);
     const cosmetic = isCosmeticId(id);
-    const source = cosmetic ? { type: 'cosmetic' } : sourceFor(id);
-    const pays = !cosmetic && !!source;
+    const source = retired ? null : (cosmetic ? { type: 'cosmetic' } : sourceFor(id));
+    const pays = !retired && !cosmetic && !!source;
     const referralTier = require('../referral-tiers').badgeById(id);
     const xp = referralTier ? referralTier.xp : (pays ? fairXp(id, row.xp, false) : 0);
     return {
@@ -494,6 +506,7 @@ function ruleFor(id) {
         tickets: referralTier ? referralTier.tickets : (pays && badgeTiers.isTierId(id) ? badgeTiers.tierInfo(id).tickets : (pays && badgeTiers.isCollectionId(id) ? badgeTiers.collectionInfo(id).tickets : 0)),
         displayXp: badgeXp.has(id) ? badgeXp.xpOf(id) : (Number(row.displayXp != null ? row.displayXp : row.xp) || 0),
         cosmetic: !pays,
+        retired: retired ? retired : null,
         source: source,
         sf: pays && xp >= SF_MIN_XP,
     };
@@ -586,13 +599,18 @@ function meets(rule, user, ctx) {
     if (src.type === 'set') {
         const held = bag.awardSet;
         if (!held) return false;
+        // A retired older id still counts when it is held, or when the family
+        // tier it maps to (or a higher one) is held.
         return src.members.every(function (member) {
             const memberRule = ruleFor(member);
+            if (memberRule && memberRule.retired) {
+                return held.has(member) || badgeTiers.holdsTierOrAbove(held, memberRule.retired.family, memberRule.retired.n);
+            }
             if (!memberRule || memberRule.cosmetic) return true;
             return held.has(member);
         }) && src.members.some(function (member) {
             const memberRule = ruleFor(member);
-            return memberRule && !memberRule.cosmetic;
+            return memberRule && (!memberRule.cosmetic || !!memberRule.retired);
         });
     }
     if (src.type === 'accuracy') {
