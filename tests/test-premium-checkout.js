@@ -5,6 +5,8 @@
 // charge-at-purchase + Jan 3 perks, no-refund terms, kill switch, public /premium checkout, allowance and fail-closed checks.
 // Offline: in-memory Firestore fake, mocked Stripe and BTCPay. No network and
 // no real keys (the fake values below are not secrets).
+// Needs functions/node_modules (the "No BTCPay on staging" test loads firebase-functions/v1 from
+// functions/): run `cd functions && npm ci` once in a fresh checkout, or that one test fails.
 const assert = require('assert');
 const crypto = require('crypto');
 const path = require('path');
@@ -153,7 +155,11 @@ function setup(opts) {
             let fp;
             if (o.cardFp && Object.prototype.hasOwnProperty.call(o.cardFp, sm[1])) fp = o.cardFp[sm[1]];
             else fp = o.defaultCardFp || 'fp_default_card';
+            const pmType = (o.pmType && Object.prototype.hasOwnProperty.call(o.pmType, sm[1])) ? o.pmType[sm[1]] : (o.defaultPmType === undefined ? 'card' : o.defaultPmType);
             const pm = (fp == null) ? { card: {} } : { card: { fingerprint: fp } };
+            if (pmType !== null) pm.type = pmType; // null = Stripe sent no type (unreadable)
+            if (pmType === 'us_bank_account') { delete pm.card; pm.us_bank_account = { last4: '6789' }; }
+            if (o.noPm) return { ok: true, status: 200, json: async function () { return { id: sm[1], payment_intent: null, setup_intent: null, subscription: null }; } };
             return { ok: true, status: 200, json: async function () { return { id: sm[1], payment_intent: { payment_method: pm }, setup_intent: null, subscription: { default_payment_method: pm } }; } };
         }
         const subDel = url.match(/^https:\/\/api\.stripe\.com\/v1\/subscriptions\/([A-Za-z0-9_]+)$/);
@@ -174,7 +180,9 @@ function setup(opts) {
         const pm = url.match(/\/api\/v1\/stores\/StoreABC12345\/invoices\/([A-Za-z0-9]+)\/payment-methods$/);
         if (pm && init.method === 'GET') {
             const method = (o.btcMethod && o.btcMethod[pm[1]]) || 'BTC-LN';
-            return { ok: true, status: 200, json: async function () { return [{ paymentMethodId: method, payments: [{ id: 'p1', value: '0.0001', status: 'Settled' }] }, { paymentMethodId: method === 'BTC-LN' ? 'BTC-CHAIN' : 'BTC-LN', payments: [] }]; } };
+            // o.btcPms[invoiceId]: full override of the payment-methods reply (L3-1 tests).
+            if (o.btcPms && Object.prototype.hasOwnProperty.call(o.btcPms, pm[1])) return { ok: true, status: 200, json: async function () { return clone(o.btcPms[pm[1]]); } };
+            return { ok: true, status: 200, json: async function () { return [{ paymentMethodId: method, amount: '0.0001', due: '0', payments: [{ id: 'p1', value: '0.0001', status: 'Settled' }] }, { paymentMethodId: method === 'BTC-LN' ? 'BTC-CHAIN' : 'BTC-LN', payments: [] }]; } };
         }
         if (m && init.method === 'GET') {
             const inv = btcInvoices[m[1]];
@@ -964,6 +972,231 @@ test('BTCPay Founders (mock store): $135 / $127.50, 15-min invoice + hold, final
     d.btcInvoices[li].status = 'Settled';
     assert.strictEqual((await btcPost(d, { type: 'InvoiceSettled', invoiceId: li, storeId: 'StoreABC12345' })).body.outcome, 'review');
     assert.strictEqual(d.db.store.get('premium_counters/founders').sold, 500);
+});
+
+// ---------- Red Team re-review L3-1: Settled alone is not proof of a Lightning payment
+test('L3-1: lightningSettlement needs Settled Lightning payments that cover the method amount', function () {
+    const ln = function (payments, extra) { return [Object.assign({ paymentMethodId: 'BTC-LN', amount: '0.0001', payments: payments }, extra || {})]; };
+    const pay = function (v, st) { return { id: 'p', value: v, status: st || 'Settled' }; };
+    assert.strictEqual(premium.lightningSettlement(ln([pay('0.0001')])).ok, true);
+    assert.strictEqual(premium.lightningSettlement(ln([pay('0.00006'), pay('0.00004')])).count, 2);
+    assert.strictEqual(premium.lightningSettlement(ln([pay('0.00006'), pay('0.00004')])).ok, true);
+    assert.strictEqual(premium.lightningSettlement(ln([pay('0.00020')])).ok, true); // overpaid
+    assert.strictEqual(premium.lightningSettlement(ln([])).ok, false);
+    assert.strictEqual(premium.lightningSettlement(ln([])).reason, 'no_lightning_payment');
+    assert.strictEqual(premium.lightningSettlement(ln([pay('0.0001', 'Processing')])).ok, false);
+    assert.strictEqual(premium.lightningSettlement(ln([pay('0.0001', 'Invalid')])).ok, false);
+    assert.strictEqual(premium.lightningSettlement(ln([pay('0.00009999')])).reason, 'underpaid');
+    assert.strictEqual(premium.lightningSettlement(ln([pay('0.0001')], { amount: undefined })).ok, false); // method amount unknown
+    assert.strictEqual(premium.lightningSettlement(ln([pay('1e-4')])).ok, false); // not a plain decimal
+    assert.strictEqual(premium.lightningSettlement(ln([pay('-0.0001'), pay('0.0002')])).ok, false);
+    assert.strictEqual(premium.lightningSettlement(ln([pay(0.0001)])).ok, true); // JSON number tolerated
+    assert.strictEqual(premium.lightningSettlement([{ paymentMethodId: 'BTC-CHAIN', amount: '0.0001', payments: [pay('0.0001')] }]).ok, false); // on-chain never counts
+    assert.strictEqual(premium.lightningSettlement(null).ok, false);
+    assert.strictEqual(premium.lightningSettlement([]).ok, false);
+    ['None', 'PaidOver', null, undefined, ''].forEach(function (v) { assert.strictEqual(premium.btcAdditionalStatusOk(v), true, String(v)); });
+    ['Marked', 'PaidLate', 'PaidPartial', 'Invalid', 'Weird'].forEach(function (v) { assert.strictEqual(premium.btcAdditionalStatusOk(v), false, v); });
+});
+
+async function btcLive(opts) {
+    const a = setup(Object.assign({ projectId: 'bitcoin-education-archive', env: { STRIPE_SECRET_KEY: 'sk_' + 'live_' + 'z'.repeat(24) } }, opts || {}));
+    const ord = await a.h.createPremiumCheckout({ plan: 'yearly', rail: 'lightning' }, ctx('old'));
+    const invId = a.db.store.get('premium_orders/' + ord.orderId).providerInvoiceId;
+    a.btcInvoices[invId].status = 'Settled';
+    return { a: a, ord: ord, invId: invId, ev: { type: 'InvoiceSettled', invoiceId: invId, storeId: 'StoreABC12345' } };
+}
+function ent(a) { return a.db.store.get('premium_entitlements/old'); }
+
+test('L3-1 live: Settled invoice with NO payments (manual mark or bad plugin) goes to review, nothing granted', async function () {
+    const b = await btcLive({ btcPms: { Inv00000001: [{ paymentMethodId: 'BTC-LN', amount: '0.0001', payments: [] }] } });
+    assert.strictEqual(b.invId, 'Inv00000001');
+    assert.strictEqual((await btcPost(b.a, b.ev)).body.outcome, 'review');
+    const o = b.a.db.store.get('premium_orders/' + b.ord.orderId);
+    assert.strictEqual(o.status, 'review');
+    assert.strictEqual(o.reviewReason, 'no_lightning_payment');
+    assert.ok(!ent(b.a) || !premium.isPremiumActive(ent(b.a), T0));
+    const rows = [...b.a.db.store.entries()].filter(function (e) { return e[0].indexOf('premium_review/') === 0 && e[1].reason === 'btcpay_no_lightning_payment'; });
+    assert.strictEqual(rows.length, 1);
+    // A manual mark on live (additionalStatus Marked) with no payments is also review, by status.
+    b.a.btcInvoices[b.invId].additionalStatus = 'Marked';
+    const dup = await btcPost(b.a, b.ev);
+    assert.strictEqual(dup.body.outcome, 'duplicate'); // the first review outcome is final for this event
+});
+
+test('L3-1 live: Marked, PaidLate, PaidPartial and unknown additionalStatus go to review even with a payment', async function () {
+    for (const st of ['Marked', 'PaidLate', 'PaidPartial', 'Invalid', 'Strange']) {
+        const t = await btcLive();
+        t.a.btcInvoices[t.invId].additionalStatus = st;
+        assert.strictEqual((await btcPost(t.a, t.ev)).body.outcome, 'review', st);
+        const o = t.a.db.store.get('premium_orders/' + t.ord.orderId);
+        assert.strictEqual(o.reviewReason, 'btcpay_additional_status', st);
+        assert.ok(!ent(t.a) || !premium.isPremiumActive(ent(t.a), T0), st);
+    }
+});
+
+test('L3-1 live: underpaid, Processing or Invalid payments go to review; on-chain payment still not_lightning', async function () {
+    const cases = {
+        underpaid: [{ paymentMethodId: 'BTC-LN', amount: '0.0001', payments: [{ id: 'p', value: '0.00005', status: 'Settled' }] }],
+        processing: [{ paymentMethodId: 'BTC-LN', amount: '0.0001', payments: [{ id: 'p', value: '0.0001', status: 'Processing' }] }],
+        invalid: [{ paymentMethodId: 'BTC-LN', amount: '0.0001', payments: [{ id: 'p', value: '0.0001', status: 'Invalid' }] }],
+        noamount: [{ paymentMethodId: 'BTC-LN', payments: [{ id: 'p', value: '0.0001', status: 'Settled' }] }],
+        unreadable: { not: 'an array' },
+    };
+    for (const k of Object.keys(cases)) {
+        const t = await btcLive({ btcPms: { Inv00000001: cases[k] } });
+        const out = (await btcPost(t.a, t.ev)).body.outcome;
+        assert.strictEqual(out, 'review', k);
+        const o = t.a.db.store.get('premium_orders/' + t.ord.orderId);
+        assert.ok(o.reviewReason === 'no_lightning_payment' || o.reviewReason === 'not_lightning', k + ' ' + o.reviewReason);
+        assert.ok(!ent(t.a) || !premium.isPremiumActive(ent(t.a), T0), k);
+    }
+});
+
+test('L3-1 live: a real settled Lightning payment (also PaidOver) grants and records paymentsSettledCount', async function () {
+    const t = await btcLive();
+    t.a.btcInvoices[t.invId].additionalStatus = 'None';
+    assert.strictEqual((await btcPost(t.a, t.ev)).body.outcome, 'granted');
+    const o = t.a.db.store.get('premium_orders/' + t.ord.orderId);
+    assert.strictEqual(o.status, 'paid');
+    assert.strictEqual(o.paymentsSettledCount, 1);
+    assert.strictEqual(o.settlementProof, 'lightning_payment');
+    assert.ok(premium.isPremiumActive(ent(t.a), T0));
+    const two = await btcLive({ btcPms: { Inv00000001: [{ paymentMethodId: 'BTC-LN', amount: '0.0001', payments: [{ id: 'a', value: '0.00006', status: 'Settled' }, { id: 'b', value: '0.00005', status: 'Settled' }] }] } });
+    two.a.btcInvoices[two.invId].additionalStatus = 'PaidOver';
+    assert.strictEqual((await btcPost(two.a, two.ev)).body.outcome, 'granted');
+    assert.strictEqual(two.a.db.store.get('premium_orders/' + two.ord.orderId).paymentsSettledCount, 2);
+    // Founders (lifetime) path records it as well.
+    const f = setup({ projectId: 'bitcoin-education-archive', env: { STRIPE_SECRET_KEY: 'sk_' + 'live_' + 'z'.repeat(24) } });
+    const fo = await f.h.createPremiumCheckout({ plan: 'founders', rail: 'lightning' }, ctx('old'));
+    const fi = f.db.store.get('premium_orders/' + fo.orderId).providerInvoiceId;
+    f.btcInvoices[fi].status = 'Settled';
+    assert.strictEqual((await btcPost(f, { type: 'InvoiceSettled', invoiceId: fi, storeId: 'StoreABC12345' })).body.outcome, 'granted');
+    assert.strictEqual(f.db.store.get('premium_orders/' + fo.orderId).settlementProof, 'lightning_payment');
+    assert.strictEqual(f.db.store.get('premium_entitlements/old').founders, true);
+});
+
+test('L3-1 test mode only: a manual "Marked" invoice with no payments is accepted; plain Settled with no payments is not', async function () {
+    const empty = [{ paymentMethodId: 'BTC-LN', amount: '0.0001', payments: [] }];
+    const a = setup({ btcPms: { Inv00000001: empty } });
+    const ord = await a.h.createPremiumCheckout({ plan: 'yearly', rail: 'lightning' }, ctx('old'));
+    const id = a.db.store.get('premium_orders/' + ord.orderId).providerInvoiceId;
+    a.btcInvoices[id].status = 'Settled';
+    a.btcInvoices[id].additionalStatus = 'Marked';
+    assert.strictEqual((await btcPost(a, { type: 'InvoiceSettled', invoiceId: id, storeId: 'StoreABC12345' })).body.outcome, 'granted');
+    const o = a.db.store.get('premium_orders/' + ord.orderId);
+    assert.strictEqual(o.settlementProof, 'manual_mark_test');
+    assert.strictEqual(o.paymentsSettledCount, 0);
+    // Same shape on test mode but additionalStatus None (no payments, not a manual mark): review.
+    const b = setup({ btcPms: { Inv00000001: empty } });
+    const ob = await b.h.createPremiumCheckout({ plan: 'yearly', rail: 'lightning' }, ctx('old'));
+    const ib = b.db.store.get('premium_orders/' + ob.orderId).providerInvoiceId;
+    b.btcInvoices[ib].status = 'Settled';
+    assert.strictEqual((await btcPost(b, { type: 'InvoiceSettled', invoiceId: ib, storeId: 'StoreABC12345' })).body.outcome, 'review');
+    // Test mode still sends PaidLate to review.
+    const c = setup({ btcPms: { Inv00000001: empty } });
+    const oc = await c.h.createPremiumCheckout({ plan: 'yearly', rail: 'lightning' }, ctx('old'));
+    const ic = c.db.store.get('premium_orders/' + oc.orderId).providerInvoiceId;
+    c.btcInvoices[ic].status = 'Settled';
+    c.btcInvoices[ic].additionalStatus = 'PaidLate';
+    assert.strictEqual((await btcPost(c, { type: 'InvoiceSettled', invoiceId: ic, storeId: 'StoreABC12345' })).body.outcome, 'review');
+});
+
+// ---------- Red Team re-review L2-1: offer videos are not public
+test('L2-1: getPremiumStatus.video only for eligible players, from config, random names only', async function () {
+    const OV = { src: '/assets/video/pv-' + 'a1'.repeat(16) + '.mp4', poster: '/assets/video/pv-' + 'b2'.repeat(16) + '.jpg' };
+    const JV = { src: '/assets/video/pv-' + 'c3'.repeat(16) + '.mp4', poster: '/assets/video/pv-' + 'd4'.repeat(16) + '.webp' };
+    const a = setup({ config: { offerVideo: OV, jan3Video: JV } });
+    const old = await a.h.getPremiumStatus({}, ctx('old'));
+    assert.ok(old.existingUserOffer, 'old account has the offer');
+    assert.deepStrictEqual(old.video, { src: OV.src, poster: OV.poster, title: 'Premium offer for verified players' });
+    const nw = await a.h.getPremiumStatus({}, ctx('new'));
+    assert.strictEqual(nw.existingUserOffer, null);
+    assert.strictEqual(nw.video, null, 'players without the offer get no offer video before Jan 1 ET');
+    // From Jan 1 ET everyone signed in gets the Jan 3 video; the offer video is gone.
+    a.clock.now = Date.parse('2027-01-01T05:00:00.000Z');
+    const o2 = await a.h.getPremiumStatus({}, ctx('old'));
+    const n2 = await a.h.getPremiumStatus({}, ctx('new'));
+    assert.strictEqual(o2.video.src, JV.src);
+    assert.strictEqual(n2.video.src, JV.src);
+    assert.strictEqual(n2.video.title, 'What you unlock on January 3');
+    a.clock.now = Date.parse('2027-01-01T04:59:59.000Z');
+    assert.strictEqual((await a.h.getPremiumStatus({}, ctx('new'))).video, null);
+    // Anonymous: refused before any video.
+    await rejects(a.h.getPremiumStatus({}, ctx('guest', { firebase: { sign_in_provider: 'anonymous' } })), 'anonymous');
+    // Not configured: no video. Guessable or off-path names in config are dropped.
+    const none = setup();
+    assert.strictEqual((await none.h.getPremiumStatus({}, ctx('old'))).video, null);
+    const bad = setup({ config: { offerVideo: { src: '/assets/video/premium-inapp-v3.mp4' }, jan3Video: { src: 'https://evil.example/pv-' + 'c3'.repeat(16) + '.mp4' } } });
+    assert.strictEqual((await bad.h.getPremiumStatus({}, ctx('old'))).video, null);
+    bad.clock.now = Date.parse('2027-02-01T00:00:00.000Z');
+    assert.strictEqual((await bad.h.getPremiumStatus({}, ctx('old'))).video, null);
+    // Closed checkout or an active member: no video.
+    const closed = setup({ config: { checkoutEnabled: false, offerVideo: OV } });
+    assert.strictEqual((await closed.h.getPremiumStatus({}, ctx('old'))).video, null);
+    const act = setup({ config: { offerVideo: OV } });
+    act.db.store.set('premium_entitlements/old', { prepaidUntilMs: T0 + 86400000 * 400 });
+    assert.strictEqual((await act.h.getPremiumStatus({}, ctx('old'))).video, null);
+    // The video path never appears in the repo's public scripts.
+    const fs = require('fs');
+    ['premium-buy.js', 'premium.js'].forEach(function (f) {
+        const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+        assert.ok(!/premium-inapp|premium-jan3|pv-[a-f0-9]{32}\.mp4/.test(src), f);
+    });
+});
+
+// ---------- Red Team re-review L2-4: only a card grants
+test('L2-4: a non-card payment method (bank debit, Link, unreadable) goes to review; no grant', async function () {
+    const cases = { us_bank_account: 'us_bank_account', link: 'link', cashapp: 'cashapp', notype: null };
+    for (const k of Object.keys(cases)) {
+        const a = setup({ defaultPmType: cases[k] });
+        const out = await a.h.createPremiumCheckout({ plan: 'yearly', rail: 'card' }, ctx('old'));
+        const r1 = await stripePost(a, completed(out.orderId, 'cs_test_1'));
+        assert.strictEqual(r1.body.outcome, 'review', k);
+        const o = a.db.store.get('premium_orders/' + out.orderId);
+        assert.strictEqual(o.status, 'review', k);
+        assert.strictEqual(o.reviewReason, 'not_card', k);
+        assert.ok(!a.db.store.has('premium_entitlements/old') || !premium.isPremiumActive(a.db.store.get('premium_entitlements/old'), T0), k);
+        const rows = [...a.db.store.entries()].filter(function (e) { return e[0].indexOf('premium_review/') === 0 && e[1].reason === 'stripe_not_card'; });
+        assert.strictEqual(rows.length, 1, k);
+        assert.ok(!/4242|6789/.test(JSON.stringify(rows[0][1])), 'no payment details in the review row');
+        // The later invoice.paid for the same order stays in review too.
+        const periodEnd = Math.floor(Date.parse('2027-11-20T15:00:00Z') / 1000);
+        const inv = { id: 'evt_inv_' + k, type: 'invoice.paid', livemode: false, data: { object: { id: 'in_' + k, currency: 'usd', amount_paid: 4750, customer: 'cus_1', parent: { subscription_details: { subscription: 'sub_1', metadata: { orderId: out.orderId } } }, lines: { data: [{ period: { end: periodEnd } }] } } } };
+        assert.strictEqual((await stripePost(a, inv)).body.outcome, 'review', k + ' invoice');
+        assert.ok(!a.db.store.has('premium_entitlements/old') || !premium.isPremiumActive(a.db.store.get('premium_entitlements/old'), T0), k + ' invoice');
+    }
+});
+test('L2-4: invoice.paid arriving BEFORE checkout.session.completed also needs a card; async_payment_succeeded too', async function () {
+    const a = setup({ defaultPmType: 'us_bank_account' });
+    const out = await a.h.createPremiumCheckout({ plan: 'yearly', rail: 'card' }, ctx('old'));
+    const periodEnd = Math.floor(Date.parse('2027-11-20T15:00:00Z') / 1000);
+    const inv = { id: 'evt_inv_first', type: 'invoice.paid', livemode: false, data: { object: { id: 'in_first', currency: 'usd', amount_paid: 4750, customer: 'cus_1', parent: { subscription_details: { subscription: 'sub_1', metadata: { orderId: out.orderId } } }, lines: { data: [{ period: { end: periodEnd } }] } } } };
+    assert.strictEqual((await stripePost(a, inv)).body.outcome, 'review');
+    assert.ok(!a.db.store.has('premium_entitlements/old') || !premium.isPremiumActive(a.db.store.get('premium_entitlements/old'), T0));
+    const b = setup({ defaultPmType: 'us_bank_account' });
+    const o2 = await b.h.createPremiumCheckout({ plan: 'yearly', rail: 'card' }, ctx('old'));
+    const ev = completed(o2.orderId, 'cs_test_1');
+    ev.type = 'checkout.session.async_payment_succeeded';
+    assert.strictEqual((await stripePost(b, ev)).body.outcome, 'review');
+    assert.strictEqual(b.db.store.get('premium_orders/' + o2.orderId).reviewReason, 'not_card');
+    // Card still grants through both paths.
+    const c = setup();
+    const o3 = await c.h.createPremiumCheckout({ plan: 'yearly', rail: 'card' }, ctx('old'));
+    assert.strictEqual((await stripePost(c, completed(o3.orderId, 'cs_test_1'))).body.outcome, 'granted');
+    const d = setup();
+    const o4 = await d.h.createPremiumCheckout({ plan: 'yearly', rail: 'card' }, ctx('old'));
+    const inv4 = { id: 'evt_inv_ok', type: 'invoice.paid', livemode: false, data: { object: { id: 'in_ok', currency: 'usd', amount_paid: 4750, customer: 'cus_1', parent: { subscription_details: { subscription: 'sub_1', metadata: { orderId: o4.orderId } } }, lines: { data: [{ period: { end: periodEnd } }] } } } };
+    assert.strictEqual((await stripePost(d, inv4)).body.outcome, 'granted');
+});
+test('L2-4: Founders (lifetime) with a non-card payment method goes to review and keeps no seat', async function () {
+    const a = setup({ defaultPmType: 'link' });
+    const f = await a.h.createPremiumCheckout({ plan: 'founders', rail: 'card' }, ctx('old'));
+    const ev = completed(f.orderId, 'cs_test_1', { mode: 'payment', amount_total: f.amountCents, subscription: null });
+    assert.strictEqual((await stripePost(a, ev)).body.outcome, 'review');
+    assert.strictEqual(a.db.store.get('premium_orders/' + f.orderId).reviewReason, 'not_card');
+    const c = a.db.store.get('premium_counters/founders');
+    assert.ok(!c || !Number(c.sold));
+    assert.ok(!a.db.store.has('premium_entitlements/old') || !a.db.store.get('premium_entitlements/old').founders);
 });
 
 // ---------- entitlement + sweep + allowance

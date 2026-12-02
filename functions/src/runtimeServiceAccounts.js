@@ -99,6 +99,8 @@ const RUNTIME_SERVICE_ACCOUNTS = Object.freeze({
     setTelegramWebhook: { id: 'fn-set-telegram-webhook', extra: [] },
     setUsername: { id: 'fn-set-username', extra: ['auth'] },
     stravaAuth: { id: 'fn-strava-auth', extra: [] },
+    // Reads the caller's Auth record (account age) with the HMAC secret; no Auth writes.
+    submitSurvey: { id: 'fn-submit-survey', extra: ['authViewer'] },
     syncEmailChange: { id: 'fn-sync-email-change', extra: ['auth'] },
     syncStravaWalks: { id: 'fn-sync-strava-walks', extra: [] },
     tctvDripTick: { id: 'fn-tctv-drip-tick', extra: ['auth'] },

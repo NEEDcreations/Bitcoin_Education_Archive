@@ -10138,7 +10138,7 @@ exports.adminSetSitewideCaps = sitewideCaps.makeAdminSetSitewideCaps({
 // ================================================================
 exports.submitSurvey = require('./src/survey').makeSubmitSurvey({
     // deletionHmacSecret: the deleted_accounts tombstone lookup (re-created accounts get no grant).
-    runWith: { enforceAppCheck: true, secrets: [deletionHmacSecret] },
+    runWith: { enforceAppCheck: true, secrets: [deletionHmacSecret], serviceAccount: runtimeSa('submitSurvey') },
     functionsV1: functionsV1,
     admin: admin,
     getDb: function () { return db; },

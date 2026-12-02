@@ -44,6 +44,41 @@ globalThis.fetch = function (input) {
             assert.ok((res.headers.get('content-security-policy') || '').includes('https://challenges.cloudflare.com'));
         });
     }
+    for (const p of ['/premium/index.html', '/Premium', '/PREMIUM/', '/Premium.html', '/premium/Index.html', '/premium//']) {
+        await test(p + ' variant gets noindex + no-store, the premium CSP, and is fetched as /premium (L2-2)', async function () {
+            calls.length = 0;
+            const res = await hit('https://bitcoineducation.quest' + p + '?src=yt-1217');
+            assert.strictEqual(res.status, 200);
+            assert.ok(calls[0].indexOf('https://bitcoin-quest.pages.dev/premium') === 0, calls[0]);
+            assert.ok(!/premium\/|Premium|PREMIUM/.test(calls[0].replace('https://bitcoin-quest.pages.dev', '')), calls[0]);
+            assert.strictEqual(res.headers.get('x-robots-tag'), 'noindex, nofollow');
+            assert.strictEqual(res.headers.get('cache-control'), 'private, no-store');
+            assert.strictEqual(res.headers.get('cdn-cache-control'), 'no-store');
+            assert.ok((res.headers.get('content-security-policy') || '').startsWith("default-src 'none'"));
+        });
+    }
+    await test('/premium has its own tight CSP and COOP (L2-3, L1)', async function () {
+        const res = await hit('https://bitcoineducation.quest/premium');
+        const csp = res.headers.get('content-security-policy') || '';
+        const d = {};
+        csp.split(';').forEach(function (x) { const t = x.trim().split(/\s+/); if (t[0]) d[t[0]] = t.slice(1).join(' '); });
+        assert.strictEqual(d['default-src'], "'none'");
+        assert.strictEqual(d['script-src'], "'self' https://challenges.cloudflare.com");
+        assert.strictEqual(d['connect-src'], "'self' https://us-central1-bitcoin-education-archive.cloudfunctions.net");
+        assert.strictEqual(d['frame-src'], 'https://challenges.cloudflare.com');
+        assert.strictEqual(d['base-uri'], "'none'");
+        assert.strictEqual(d['frame-ancestors'], "'self'");
+        assert.strictEqual(d['object-src'], "'none'");
+        assert.strictEqual(d['form-action'], "'self'");
+        assert.ok(!/unsafe-inline/.test(d['script-src']) && !/unsafe-eval/.test(csp), 'no unsafe script');
+        assert.ok(!/\*|https:(?!\/)|http:|google|facebook|twitter|jsdelivr|doubleclick|googlesyndication|ppq|mempool/.test(csp.replace(/https:\/\/challenges\.cloudflare\.com|https:\/\/us-central1-bitcoin-education-archive\.cloudfunctions\.net/g, '')), 'no wildcard or app hosts: ' + csp);
+        assert.strictEqual(res.headers.get('cross-origin-opener-policy'), 'same-origin');
+        // Other pages keep the app-wide policy and get no COOP.
+        const other = await hit('https://bitcoineducation.quest/premium-other');
+        assert.ok(!other.headers.get('cross-origin-opener-policy'));
+        const oc = other.headers.get('content-security-policy');
+        assert.ok(!oc || oc.indexOf("default-src 'self'") === 0);
+    });
     await test('bots get the same noindex page (no SPA redirect)', async function () {
         const res = await hit('https://bitcoineducation.quest/premium', 'Twitterbot/1.0');
         assert.strictEqual(res.status, 200);

@@ -99,7 +99,7 @@ buys with the existing-player 5% before Jan 1 keeps that price on renewals.
 
 ## Data model (all server-only)
 
-- `premium_entitlements/{uid}`: founders, subscriptionUntilMs, prepaidUntilMs, startsAtMs, trialUsed, trialUntilMs, stripeCustomerId, stripeSubscriptionId, autoRenew, active, pendingStart. Owner can read.
+- `premium_entitlements/{uid}`: founders, subscriptionUntilMs, prepaidUntilMs, startsAtMs, trialUsed, trialUntilMs, stripeCustomerId, stripeSubscriptionId, autoRenew, active, pendingStart. Server-only: clients read a summary through `getPremiumStatus` and the `users/{uid}.premium` mirror (Red Team L1-1).
 - `users/{uid}.premium`: read-only mirror for the client (rules already deny client writes).
 - `premium_email_entitlements/{keyed hash}`: purchases from the public page, claimed by `claimPremiumByEmail` once the buyer signs in with that exact verified email (`normalizeEmail`, no `+tag` or Gmail-dot folding). No plain email is stored here.
 - `premium_orders/{orderId}`, `premium_counters/founders` (sold + holds), `premium_events/{id}` (once-only webhook markers), `premium_review/{id}`, `premium_rate/{key}`, `premium_allowance/{uid}`, `premium_allowance_ledger/{id}`.
@@ -410,3 +410,40 @@ entitlement, allowance and per-account rate docs are deleted, as before.
   with the allowlisted plan only). Light and dark themes, 44px controls, and
   4.5:1 contrast; the card is capped at 460px so it holds at 375px and 1280px.
 - Cache bump `btc-archive-v2613` (premium-buy.js and premium.js `20261119_v2613`).
+
+## Round 12 (Dec 2, Red Team #322 re-review at abaa133a)
+
+- **L3-1 BTCPay proof of payment.** A Settled invoice grants only if (a) `additionalStatus` is None, PaidOver or absent
+  and (b) one Lightning payment-method entry has Settled payments whose values add up to that entry's `amount`
+  (decimal BTC, exact math to 11 places). Otherwise the order goes to review (`btcpay_additional_status`,
+  `btcpay_no_lightning_payment`) and nothing is granted. A manual "mark as settled" (`additionalStatus: Marked`, no
+  payments) is accepted only when `providerMode()` is `test` (the staging project). The order records
+  `paymentsSettledCount` and `settlementProof` (`lightning_payment` or `manual_mark_test`).
+- **L2-4 card only.** Before any Stripe grant (checkout.session.completed, async_payment_succeeded, and the first
+  invoice.paid) the expanded payment method must have `type === 'card'`. Anything else, or an unreadable method, goes to
+  review (`stripe_not_card`). Also switch off bank / Link bank in the Stripe Dashboard (payment_method_types).
+- **L2-1 offer videos are not public.** `premium-buy.js` names no video and no offer percentage. `getPremiumStatus.video`
+  returns `{src, poster, title}` only to a signed-in player on an open checkout who is not already a member: the
+  offer video before Jan 1, 2027 12:00 AM ET for players who have the existing-player offer, the Jan 3 video for everyone from
+  Jan 1 ET. Paths come from `premium_config/settings.offerVideo` and `.jan3Video` and must match
+  `/assets/video/pv-<32 hex>.mp4` (poster `.jpg` or `.webp`); anything else is ignored. Never commit these file names.
+- **L2-3 /premium CSP.** The Worker serves /premium with its own policy (default-src none; script self + Turnstile; connect
+  self + the functions host; frame Turnstile; base-uri none; frame-ancestors self) and `Cross-Origin-Opener-Policy: same-origin`.
+  `/premium/index.html`, trailing-slash and case variants get the same headers and are fetched as `/premium`.
+- **L2-5** `submitSurvey` is in the runtime service-account manifest (`fn-submit-survey`, Auth viewer) and the plan has a
+  batch for it. Create the account (plan script) before any deploy that names it.
+- **L1** `premium_entitlements/{uid}` is server-only in firestore.rules (no client reads it; use `getPremiumStatus`).
+  Manual revoke runbook: `docs/payments/premium-manual-revoke-runbook.md`.
+
+## Running the tests
+
+`tests/test-premium-checkout.js` needs `functions/node_modules`: the test "No BTCPay on staging: secrets unbound and webhook
+not exported there" loads `firebase-functions/v1` from `functions/`. Without it that one test fails (Cannot find module
+'firebase-functions/v1') and the rest pass. From a fresh checkout run `cd functions && npm ci` first. The other four Premium suites (page, buy, route, busters) need nothing installed.
+```
+node tests/busters.js
+node tests/test-premium-checkout.js
+node tests/test-premium-page.js
+node tests/test-premium-buy.js
+node tests/test-premium-route.js
+```

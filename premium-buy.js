@@ -1,7 +1,7 @@
 // In-app Premium buy screen (signed-in, non-guest accounts only).
 // Opens from /?premium=buy, /?premium=founders, or window.bqOpenPremium().
-// This is the only place the existing-player 5% (15% with bitcoin) and the
-// Founders seat can be bought. The server decides every price; this screen
+// This is the only place the existing-player offer and the Founders seat can
+// be bought. The server decides every price; this screen
 // only shows what getPremiumStatus returns. All text goes in via textContent.
 // Charging: everyone is charged at purchase (trials are off server-side). All sales final.
 (function () {
@@ -198,21 +198,21 @@
     }
 
 
-    // ---- Offer video (Phil via Quest Tube, Dec 2). 9:16 MP4 self-hosted under /assets/video/.
-    // Until Jan 1, 2027 12:00 AM ET only players who actually have the existing-player offer
-    // see inapp-premium-v3 (it names that offer); from Jan 1 everyone sees the Jan 3 video.
+    // ---- Offer video (Phil via Quest Tube, Dec 2). 9:16 MP4, not public: the server
+    // (getPremiumStatus.video) returns the path only to players it is meant for, under a random
+    // object name. Nothing about the files or the offer is hard-coded here (Red Team L2-1).
     // Lazy: nothing is fetched until the player is on screen and expanded (preload none).
     // No autoplay under prefers-reduced-motion. Any load error removes the player entirely.
-    var VIDEO_SWITCH_MS = Date.parse('2027-01-01T05:00:00.000Z');
-    var VIDEOS = {
-        offer: { src: '/assets/video/premium-inapp-v3.mp4', poster: '/assets/video/premium-inapp-v3.jpg', title: 'Premium offer for verified players' },
-        jan3: { src: '/assets/video/premium-jan3.mp4', poster: '/assets/video/premium-jan3.jpg', title: 'What you unlock on January 3' }
-    };
-    function videoFor(st, nowMs) {
-        if (nowMs >= VIDEO_SWITCH_MS) return VIDEOS.jan3;
-        var o = st && st.existingUserOffer;
-        if (o && nowMs < (Number(o.endsAtMs) || VIDEO_SWITCH_MS)) return VIDEOS.offer;
-        return null;
+    var VIDEO_SRC_RE = /^\/assets\/video\/pv-[a-f0-9]{32}\.mp4$/;
+    var VIDEO_POSTER_RE = /^\/assets\/video\/pv-[a-f0-9]{32}\.(jpg|webp)$/;
+    function videoFor(st) {
+        var v = st && st.video;
+        if (!v || typeof v.src !== 'string' || !VIDEO_SRC_RE.test(v.src)) return null;
+        return {
+            src: v.src,
+            poster: typeof v.poster === 'string' && VIDEO_POSTER_RE.test(v.poster) ? v.poster : '',
+            title: typeof v.title === 'string' && v.title && v.title.length <= 80 ? v.title : 'Watch'
+        };
     }
     function prefersReducedMotion() {
         try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
@@ -221,7 +221,7 @@
         try { return (window.innerHeight || 800) < 700; } catch (e) { return false; }
     }
     function videoBlock(st) {
-        var v = videoFor(st, Date.now());
+        var v = videoFor(st);
         if (!v) return null;
         var reduce = prefersReducedMotion();
         var open = !smallScreen();
@@ -239,7 +239,7 @@
         vid.playsInline = true; vid.loop = false; vid.controls = false;
         vid.preload = 'none';
         vid.setAttribute('preload', 'none');
-        vid.setAttribute('poster', v.poster);
+        if (v.poster) vid.setAttribute('poster', v.poster);
         vid.setAttribute('aria-label', v.title);
         // Height cap keeps the plan buttons on screen: 9:16 at no more than 34% of the viewport (max 300px).
         vid.style.cssText = 'display:block;height:min(34vh,300px);aspect-ratio:9/16;width:auto;max-width:100%;object-fit:cover;background:#000;cursor:pointer';
@@ -675,7 +675,7 @@
             setTimeout(wait, 500);
         })();
     }
-    window._bqPremiumBuyTest = { safeCheckoutUrl: safeCheckoutUrl, safePortalUrl: safePortalUrl, usd: usd, REASONS: REASONS, holdText: holdText, holdMinutesLeft: holdMinutesLeft, isCardSubscriber: isCardSubscriber, mountSettingsBilling: mountSettingsBilling, render: render, watchReturn: watchReturn, boot: boot, allowlistedPlan: allowlistedPlan, isLightTheme: isLightTheme, showPaymentReceived: showPaymentReceived, handleSuccessReturn: handleSuccessReturn, PLAN_NAMES: PLAN_NAMES, close: close, videoFor: videoFor, videoBlock: videoBlock, VIDEO_SWITCH_MS: VIDEO_SWITCH_MS };
+    window._bqPremiumBuyTest = { safeCheckoutUrl: safeCheckoutUrl, safePortalUrl: safePortalUrl, usd: usd, REASONS: REASONS, holdText: holdText, holdMinutesLeft: holdMinutesLeft, isCardSubscriber: isCardSubscriber, mountSettingsBilling: mountSettingsBilling, render: render, watchReturn: watchReturn, boot: boot, allowlistedPlan: allowlistedPlan, isLightTheme: isLightTheme, showPaymentReceived: showPaymentReceived, handleSuccessReturn: handleSuccessReturn, PLAN_NAMES: PLAN_NAMES, close: close, videoFor: videoFor, videoBlock: videoBlock };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
     else boot();
 })();

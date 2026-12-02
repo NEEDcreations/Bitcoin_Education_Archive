@@ -266,6 +266,45 @@ function nonLightningPayments(pms) {
     }).map(function (m) { return String(m.paymentMethodId || m.paymentMethod || 'unknown'); });
 }
 
+// Proof of a real Lightning payment (Red Team L3-1). BTCPay reports an invoice
+// as Settled for a manual "mark as settled" or a bad plugin as well, so a
+// Settled status alone is never enough: one Lightning method entry must hold
+// Settled payments that add up to the amount that method asked for.
+// Decimal strings only (BTC, up to 11 places = msat); anything else = no proof.
+function btcDecimalToUnits(v) {
+    const t = typeof v === 'number' && isFinite(v) ? String(v) : v;
+    if (typeof t !== 'string' || !/^\d{1,12}(\.\d{1,11})?$/.test(t)) return null;
+    const parts = t.split('.');
+    return BigInt(parts[0]) * 100000000000n + BigInt((parts[1] || '').padEnd(11, '0'));
+}
+function lightningSettlement(pms) {
+    if (!Array.isArray(pms)) return { ok: false, count: 0, reason: 'unreadable' };
+    let best = { ok: false, count: 0, reason: 'no_lightning_payment' };
+    for (const m of pms) {
+        const id = m && (m.paymentMethodId || m.paymentMethod);
+        if (!m || !isLightningMethod(id) || !Array.isArray(m.payments)) continue;
+        const settled = m.payments.filter(function (p) { return p && p.status === 'Settled'; });
+        if (!settled.length) continue;
+        let sum = 0n;
+        let bad = false;
+        for (const p of settled) {
+            const u = btcDecimalToUnits(p.value);
+            if (u === null || u <= 0n) { bad = true; break; }
+            sum += u;
+        }
+        const need = btcDecimalToUnits(m.amount);
+        if (bad || need === null || need <= 0n) { best = { ok: false, count: settled.length, reason: 'unreadable' }; continue; }
+        if (sum >= need) return { ok: true, count: settled.length, reason: null };
+        best = { ok: false, count: settled.length, reason: 'underpaid' };
+    }
+    return best;
+}
+// Invoice.additionalStatus: None and PaidOver are normal. Marked (manual),
+// PaidLate, PaidPartial, Invalid and anything unknown go to review.
+function btcAdditionalStatusOk(s) {
+    return s == null || s === '' || s === 'None' || s === 'PaidOver';
+}
+
 function emailKey(email, key) {
     const e = normalizeEmail(email);
     return e ? keyedHash(key, 'email', e) : null;
@@ -1361,29 +1400,47 @@ function createPremiumHandlers(deps) {
         return 'granted';
     }
 
-    function grantPrepaid(tx, r, orderId, providerRef) {
+    function grantPrepaid(tx, r, orderId, providerRef, extraPatch) {
         setStart(r, r.order);
         const from = Math.max(r.nowMs, Number(r.order.startsAtMs) || 0, Number(r.ent.prepaidUntilMs) || 0);
         r.ent.prepaidUntilMs = pricing.addMonths(from, Number(r.order.termMonths) || 0);
         r.ent.prepaidPlan = r.order.plan;
         writeEntitlement(tx, r);
-        tx.update(r.orderRef, { status: 'paid', paidAtMs: r.nowMs, providerRef: providerRef });
+        tx.update(r.orderRef, Object.assign({ status: 'paid', paidAtMs: r.nowMs, providerRef: providerRef }, extraPatch || {}));
         return 'granted';
     }
 
-    async function sessionCardFingerprint(sessionId) {
-        if (typeof sessionId !== 'string' || !/^cs_[A-Za-z0-9_]{6,200}$/.test(sessionId)) return null;
+    // Payment method behind a Checkout Session, read back expanded. type is the
+    // method's own `type` ('card' for a card); null when none could be read.
+    // fp is the card fingerprint (trial-reuse checks). Red Team L2-4: a grant
+    // needs type === 'card', so bank debits, Link bank and any other method go
+    // to review even if one is switched on in the Stripe Dashboard.
+    async function sessionPaymentInfo(sessionId) {
+        if (typeof sessionId !== 'string' || !/^cs_[A-Za-z0-9_]{6,200}$/.test(sessionId)) return { fp: null, type: null };
         const q = '?expand[]=setup_intent.payment_method&expand[]=payment_intent.payment_method&expand[]=subscription.default_payment_method';
         const s = await stripeRequest('GET', '/v1/checkout/sessions/' + encodeURIComponent(sessionId) + q);
         const pms = [
             s && s.subscription && s.subscription.default_payment_method,
             s && s.setup_intent && s.setup_intent.payment_method,
             s && s.payment_intent && s.payment_intent.payment_method,
-        ];
+        ].filter(function (pm) { return pm && typeof pm === 'object'; });
+        let fp = null;
+        let type = null;
         for (const pm of pms) {
-            if (pm && pm.card && typeof pm.card.fingerprint === 'string' && pm.card.fingerprint) return pm.card.fingerprint;
+            // Any non-card method on the session wins: it must never be granted.
+            if (typeof pm.type === 'string' && pm.type !== 'card') { type = pm.type; break; }
         }
-        return null;
+        if (type === null) {
+            for (const pm of pms) {
+                if (pm.type === 'card') type = 'card';
+                if (pm.card && typeof pm.card.fingerprint === 'string' && pm.card.fingerprint && !fp) fp = pm.card.fingerprint;
+            }
+        }
+        if (type !== null && type !== 'card') return { fp: null, type: type };
+        return { fp: fp, type: type };
+    }
+    async function sessionCardFingerprint(sessionId) {
+        return (await sessionPaymentInfo(sessionId)).fp;
     }
 
     // Stripe GET for an optional lookup: a 4xx (missing object, field not on
@@ -1653,7 +1710,8 @@ function createPremiumHandlers(deps) {
             // Card fingerprint (hashed) for trial-reuse checks. Webhook payloads
             // never carry the payment method, so read the session back expanded.
             // A failed read throws, the webhook answers 500 and Stripe retries.
-            const fp = await sessionCardFingerprint(obj.id);
+            const pmi = await sessionPaymentInfo(obj.id);
+            const fp = pmi.fp;
             const fpHash = fp ? H('card', fp) : null;
             let trialReuseReviewId = null;
             let trialReuseSubId = null;
@@ -1671,6 +1729,13 @@ function createPremiumHandlers(deps) {
                 }
                 const settled = obj.payment_status === 'paid' || (want === 0 && obj.payment_status === 'no_payment_required');
                 if (!settled) return 'not_paid_yet';
+                // Red Team L2-4: only a card grants. Anything else (or an unreadable
+                // payment method) waits in review for a person; no time is granted.
+                if (o.status !== 'paid' && o.status !== 'review' && pmi.type !== 'card') {
+                    review(tx, 'stripe_not_card', { orderId: orderId, uid: o.uid, sessionId: obj.id, eventId: event.id, paymentMethodType: String(pmi.type || 'unreadable').slice(0, 40) }, r.nowMs);
+                    tx.update(r.orderRef, { status: 'review', reviewReason: 'not_card' });
+                    return 'review';
+                }
                 const subId = stripeSubId(obj) || o.stripeSubscriptionId || null;
                 const customerId = typeof obj.customer === 'string' ? obj.customer : (o.stripeCustomerId || null);
                 // already_paid must never skip the trial gate.
@@ -1749,10 +1814,18 @@ function createPremiumHandlers(deps) {
             // gate. Fetch the session fingerprint before the transaction, in
             // case this event arrives before checkout.session.completed.
             let fpHash = null;
-            if (orderId && Number(obj.amount_paid) === 0 && obj.billing_reason === 'subscription_create') {
+            // Payment method type (Red Team L2-4): read before the transaction for
+            // any invoice that would still grant time (order not paid yet).
+            let invPm = null;
+            if (orderId) {
                 const pre = await ref(COL.orders, orderId).get();
                 const po = pre.exists ? pre.data() : null;
-                if (po && po.trialEndMs && po.trialDays > 0) {
+                if (po && po.provider === 'stripe' && po.status !== 'paid' && po.status !== 'review' && po.providerSessionId) {
+                    invPm = await sessionPaymentInfo(po.providerSessionId);
+                    if (Number(obj.amount_paid) === 0 && obj.billing_reason === 'subscription_create' && po.trialEndMs && po.trialDays > 0) {
+                        fpHash = invPm.fp ? H('card', invPm.fp) : null;
+                    }
+                } else if (po && Number(obj.amount_paid) === 0 && obj.billing_reason === 'subscription_create' && po.trialEndMs && po.trialDays > 0) {
                     if (!po.providerSessionId) return { status: 500, outcome: 'session_missing' };
                     const fp = await sessionCardFingerprint(po.providerSessionId);
                     fpHash = fp ? H('card', fp) : null;
@@ -1778,6 +1851,15 @@ function createPremiumHandlers(deps) {
                 if (o.stripeSubscriptionId && o.stripeSubscriptionId !== subId) {
                     review(tx, 'stripe_subscription_mismatch', { orderId: orderId, uid: o.uid, invoiceId: obj.id }, r.nowMs);
                     return 'review';
+                }
+                if (o.status !== 'paid') {
+                    // Not read before the transaction (the order changed meanwhile): retry.
+                    if (!invPm) return 'not_paid_yet';
+                    if (invPm.type !== 'card') {
+                        review(tx, 'stripe_not_card', { orderId: orderId, uid: o.uid, invoiceId: obj.id, eventId: event.id, paymentMethodType: String(invPm.type || 'unreadable').slice(0, 40) }, r.nowMs);
+                        tx.update(r.orderRef, { status: 'review', reviewReason: 'not_card' });
+                        return 'review';
+                    }
                 }
                 if (obj.currency !== 'usd' || (Number(obj.amount_paid) !== o.unitCents && Number(obj.amount_paid) !== 0)) {
                     review(tx, 'stripe_invoice_amount_mismatch', { orderId: orderId, uid: o.uid, invoiceId: obj.id, got: obj.amount_paid, want: o.unitCents }, r.nowMs);
@@ -2118,6 +2200,8 @@ function createPremiumHandlers(deps) {
             // non-Lightning method (on-chain) goes to review, no grant.
             const pms = await btcpayRequest('GET', '/invoices/' + encodeURIComponent(body.invoiceId) + '/payment-methods');
             const offRail = nonLightningPayments(pms);
+            const proof = lightningSettlement(pms);
+            const testMode = mode() === 'test';
             const outcome = await once(key, orderId || null, async function (tx, r) {
                 const o = r.order;
                 if (!o || o.provider !== 'btcpay' || o.providerInvoiceId !== inv.id || inv.id !== body.invoiceId || !r.entRef) {
@@ -2131,13 +2215,28 @@ function createPremiumHandlers(deps) {
                     tx.update(r.orderRef, { status: 'review', reviewReason: 'not_lightning' });
                     return 'review';
                 }
+                // Red Team L3-1: a Settled invoice is not proof of payment. Live
+                // needs a real Lightning payment; only the test project accepts
+                // a manual "mark as settled" (staging store has no wallet).
+                const manualTestMark = testMode && inv.additionalStatus === 'Marked';
+                if (!manualTestMark && !btcAdditionalStatusOk(inv.additionalStatus)) {
+                    review(tx, 'btcpay_additional_status', { orderId: orderId, uid: o.uid, invoiceId: inv.id, additionalStatus: String(inv.additionalStatus).slice(0, 40) }, r.nowMs);
+                    tx.update(r.orderRef, { status: 'review', reviewReason: 'btcpay_additional_status' });
+                    return 'review';
+                }
+                if (!manualTestMark && !proof.ok) {
+                    review(tx, 'btcpay_no_lightning_payment', { orderId: orderId, uid: o.uid, invoiceId: inv.id, why: proof.reason, paymentsSettledCount: proof.count }, r.nowMs);
+                    tx.update(r.orderRef, { status: 'review', reviewReason: 'no_lightning_payment', paymentsSettledCount: proof.count });
+                    return 'review';
+                }
+                const settleAudit = { paymentsSettledCount: proof.count, settlementProof: manualTestMark ? 'manual_mark_test' : 'lightning_payment' };
                 if (String(inv.currency).toUpperCase() !== 'USD' || usdToCents(inv.amount) !== o.amountCents) {
                     review(tx, 'btcpay_amount_mismatch', { orderId: orderId, uid: o.uid, invoiceId: inv.id, got: String(inv.amount), want: o.amountCents }, r.nowMs);
                     tx.update(r.orderRef, { status: 'review', reviewReason: 'amount_mismatch' });
                     return 'review';
                 }
-                if (o.lifetime) return grantFounders(tx, r, orderId, inv.id);
-                return grantPrepaid(tx, r, orderId, inv.id);
+                if (o.lifetime) return grantFounders(tx, r, orderId, inv.id, settleAudit);
+                return grantPrepaid(tx, r, orderId, inv.id, settleAudit);
             });
             return { status: 200, outcome: outcome };
         }
@@ -2234,6 +2333,18 @@ function createPremiumHandlers(deps) {
     }
 
     // ---- Status + server prices for this player (in-app; may include the 5%)
+    // Offer video (not public): the path comes only from this answer, only for a
+    // signed-in non-anonymous player on an open checkout. Before Jan 1 ET only a
+    // player who has the existing-player offer gets the offer video; from Jan 1 ET
+    // everyone gets the Jan 3 one. Names are random and live in premium_config.
+    function videoFor(cfg, eligible, nowMs) {
+        let v = null;
+        let title = null;
+        if (nowMs >= pricing.VIDEO_SWITCH_MS) { v = cfg.jan3Video; title = 'What you unlock on January 3'; }
+        else if (eligible && nowMs < cfg.existingUserDiscountEndsAtMs) { v = cfg.offerVideo; title = 'Premium offer for verified players'; }
+        return v ? { src: v.src, poster: v.poster, title: title } : null;
+    }
+
     async function getPremiumStatus(data, context) {
         const auth = requireUser(context);
         const nowMs = now();
@@ -2256,7 +2367,9 @@ function createPremiumHandlers(deps) {
             const q = pricing.quote({ plan: p[0], rail: p[1], months: p[0] === 'months' ? 1 : undefined, nowMs: nowMs, existingUserEligible: elig.ok }, cfg);
             offers.push({ plan: q.plan, rail: q.rail, amountCents: q.amountCents, baseCents: q.baseCents, discounts: q.discounts });
         });
+        const checkoutOpenNow = cfg.checkoutEnabled === true && !paused;
         return {
+            video: (checkoutOpenNow && !s.active) ? videoFor(cfg, elig.ok, nowMs) : null,
             active: s.active,
             plan: s.plan,
             founders: s.founders,
@@ -2276,7 +2389,7 @@ function createPremiumHandlers(deps) {
             trialsOpen: cfg.trialsEnabled === true && cfg.trialDays > 0,
             trialDays: cfg.trialsEnabled === true ? cfg.trialDays : 0,
             refundPolicy: { id: pricing.REFUND_POLICY.id, text: pricing.REFUND_POLICY.text },
-            checkoutOpen: cfg.checkoutEnabled === true && !paused,
+            checkoutOpen: checkoutOpenNow,
             lightningOpen: cfg.lightningEnabled === true && !!cfg.btcpayHost && !paused,
             checkoutPaused: paused,
             pausedReason: paused ? 'kill_switch' : null,
@@ -2666,6 +2779,8 @@ module.exports = {
     clientIp,
     maskDeletedUid,
     nonLightningPayments,
+    lightningSettlement,
+    btcAdditionalStatusOk,
     purgePremiumForAccount,
     btcpayOff,
     PERMANENT_COLLECTIONS,

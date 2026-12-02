@@ -289,6 +289,29 @@ function buildCSP(nonce, opts) {
     ].join('; ');
 }
 
+/**
+ * /premium gets its own tight policy (Red Team L2-3): it takes an email and
+ * sends the buyer to a payment page, and it has no inline script. Scripts: its
+ * own /premium.js plus Turnstile. No ad, social or Google hosts. Turnstile needs
+ * only script-src and frame-src (Cloudflare docs). Inline <style> stays allowed
+ * (the page's CSS is in a <style> block).
+ */
+function buildPremiumCSP() {
+    return [
+        "default-src 'none'",
+        "script-src 'self' https://challenges.cloudflare.com",
+        "connect-src 'self' https://us-central1-bitcoin-education-archive.cloudfunctions.net",
+        "frame-src https://challenges.cloudflare.com",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data:",
+        "media-src 'self'",
+        "object-src 'none'",
+        "form-action 'self'",
+        "base-uri 'none'",
+        "frame-ancestors 'self'",
+    ].join('; ');
+}
+
 /** Static headers applied to every HTML response (no nonce dependence) */
 const STATIC_HEADERS = {
     'X-Content-Type-Options':  'nosniff',
@@ -600,20 +623,37 @@ async function fetchOrigin(request, url) {
 // checkout form closed (PAGE_OPEN_ON_LIVE). Flip both together.
 const PREMIUM_PAGE_PUBLIC = false;
 const PREMIUM_PATHS = new Set(['/premium', '/premium/', '/premium.html']);
+// Case and index.html variants (Red Team L2-2) are the same page: they get the
+// same noindex/no-store headers and the premium CSP, and are fetched from the
+// canonical /premium so a variant can never fall through to the app shell.
+const PREMIUM_VARIANTS = new Set(['/premium', '/premium.html', '/premium/index.html']);
 
 function isPremiumPath(path) {
-    return PREMIUM_PATHS.has(path);
+    if (PREMIUM_PATHS.has(path)) return true;
+    const p = String(path).toLowerCase().replace(/\/+$/, '');
+    return PREMIUM_VARIANTS.has(p);
 }
 
 async function servePremium(request, url, nonce, ref) {
-    const resp = await fetchOrigin(request, url);
+    let originUrl = url;
+    if (!PREMIUM_PATHS.has(url.pathname)) {
+        originUrl = new URL(url.toString());
+        originUrl.pathname = '/premium';
+    }
+    const resp = await fetchOrigin(request, originUrl);
     const ct = resp.headers.get('content-type') || '';
     const out = ct.includes('text/html') ? applySecurityHeaders(resp, nonce, ref) : resp;
-    if (PREMIUM_PAGE_PUBLIC) return out;
     const headers = new Headers(out.headers);
-    headers.set('X-Robots-Tag', 'noindex, nofollow');
-    headers.set('Cache-Control', 'private, no-store');
-    headers.set('CDN-Cache-Control', 'no-store');
+    if (ct.includes('text/html')) {
+        // Own CSP (replaces the app-wide one) and a separate browsing context group.
+        headers.set('Content-Security-Policy', buildPremiumCSP());
+        headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+    }
+    if (!PREMIUM_PAGE_PUBLIC) {
+        headers.set('X-Robots-Tag', 'noindex, nofollow');
+        headers.set('Cache-Control', 'private, no-store');
+        headers.set('CDN-Cache-Control', 'no-store');
+    }
     return new Response(out.body, { status: out.status, statusText: out.statusText, headers });
 }
 

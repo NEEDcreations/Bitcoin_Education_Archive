@@ -95,6 +95,11 @@ const DEFAULT_CONFIG = Object.freeze({
     // Exact BTCPay host (e.g. "pay.example.com"). The app only follows a
     // bitcoin checkout link on this host; unset means bitcoin links are refused.
     btcpayHost: null,
+    // { src: '/assets/video/pv-<32 hex>.mp4', poster: '/assets/video/pv-<32 hex>.jpg' }.
+    // offerVideo: eligible existing players until Jan 1 ET; jan3Video: any
+    // signed-in player on the buy sheet from Jan 1 ET. null = no video.
+    offerVideo: null,
+    jan3Video: null,
     // Stripe billing portal configuration id (bpc_...). Required: the portal
     // refuses to open without it, so promotion codes and plan switches stay
     // off (see functions/scripts/premium-portal-config.js).
@@ -103,6 +108,19 @@ const DEFAULT_CONFIG = Object.freeze({
     // public page still refuses Founders with founders_sign_in). Default on.
     foundersRequireVerifiedEmail: true,
 });
+
+// Offer videos are not public (Phil, Dec 2). Their object names are random
+// (pv-<32 hex>) and live only in premium_config, never in the repo or in any
+// client script: getPremiumStatus hands the path to eligible players only.
+const VIDEO_SWITCH_MS = Date.parse('2027-01-01T05:00:00.000Z'); // Jan 1, 2027 12:00 AM ET
+const VIDEO_SRC_RE = /^\/assets\/video\/pv-[a-f0-9]{32}\.mp4$/;
+const VIDEO_POSTER_RE = /^\/assets\/video\/pv-[a-f0-9]{32}\.(jpg|webp)$/;
+function normalizeVideo(v) {
+    if (!v || typeof v !== 'object') return null;
+    if (typeof v.src !== 'string' || !VIDEO_SRC_RE.test(v.src)) return null;
+    const poster = typeof v.poster === 'string' && VIDEO_POSTER_RE.test(v.poster) ? v.poster : null;
+    return { src: v.src, poster: poster };
+}
 
 function intIn(v, lo, hi, dflt) {
     const n = Number(v);
@@ -155,6 +173,8 @@ function normalizeConfig(raw) {
         foundersHoldCooldownMinutes: intIn(r.foundersHoldCooldownMinutes, 0, 240, DEFAULT_CONFIG.foundersHoldCooldownMinutes),
         foundersIpHoldCooldownMinutes: intIn(r.foundersIpHoldCooldownMinutes, 0, 240, DEFAULT_CONFIG.foundersIpHoldCooldownMinutes),
         btcpayHost: normalizeHost(r.btcpayHost),
+        offerVideo: normalizeVideo(r.offerVideo),
+        jan3Video: normalizeVideo(r.jan3Video),
         stripePortalConfigId: typeof r.stripePortalConfigId === 'string' && /^bpc_[A-Za-z0-9]{6,80}$/.test(r.stripePortalConfigId) ? r.stripePortalConfigId : null,
         // Absent or any value other than false stays on (Red Team, Nov 14).
         foundersRequireVerifiedEmail: r.foundersRequireVerifiedEmail !== false,
@@ -270,6 +290,8 @@ module.exports = {
     PricingError,
     normalizeConfig,
     normalizeHost,
+    normalizeVideo,
+    VIDEO_SWITCH_MS,
     isExistingUser,
     existingUserCutoff,
     applyDiscounts,

@@ -3182,13 +3182,15 @@ service cloud.firestore {
     }
 
     // Premium (functions/src/premium.js). Only the Admin SDK writes any of
-    // these. A player may read their own entitlement and cosmetic allowance.
-    // Orders, email-held entitlements, the Founders seat counter, webhook
+    // these. A player may read their own cosmetic allowance. Entitlements,
+    // orders, email-held entitlements, the Founders seat counter, webhook
     // markers, review rows, rate limits, config and the allowance ledger are
     // server-only.
+    // Server-only (Red Team L1-1): the doc holds Stripe ids and the frozen
+    // reason. Players read a summary through getPremiumStatus (and the
+    // users/{uid}.premium mirror); no client code reads this doc.
     match /premium_entitlements/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
-      allow create, update, delete: if false;
+      allow read, write: if false;
     }
     match /premium_allowance/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Premium entitlements, orders, counters and config are server-only.
-// Players may read their own entitlement and allowance docs, nothing else.
+// Players may read their own allowance doc, nothing else. The entitlement doc is
+// server-only (Stripe ids, frozen reason): getPremiumStatus is the client read path.
 // Starts the Firestore emulator when FIRESTORE_EMULATOR_HOST is not set.
 'use strict';
 const { spawnSync } = require('child_process');
@@ -69,7 +70,7 @@ const parts = emu.split(':');
             await setDoc(doc(a, 'premium_trial_markers', 'c_abc'), { orderId: 'o1' });
             await setDoc(doc(a, 'premium_admin_audit', 'a1'), { action: 'revoke' });
         });
-        await expect('own entitlement readable', function () { return getDoc(doc(me, 'premium_entitlements', 'p1')); }, true);
+        await expect('own entitlement NOT readable (server-only; getPremiumStatus is the read path)', function () { return getDoc(doc(me, 'premium_entitlements', 'p1')); }, false);
         await expect('own allowance readable', function () { return getDoc(doc(me, 'premium_allowance', 'p1')); }, true);
         await expect('other player entitlement', function () { return getDoc(doc(other, 'premium_entitlements', 'p1')); }, false);
         await expect('signed-out entitlement read', function () { return getDoc(doc(anon, 'premium_entitlements', 'p1')); }, false);
