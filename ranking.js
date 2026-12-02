@@ -11236,7 +11236,7 @@ function accountDeleteRowHtml(user) {
                 return;
             }
             var s = document.createElement('script');
-            s.src = 'notifications.js?v=20261105_v2497';
+            s.src = 'notifications.js?v=20261202_v2752';
             s.onload = fill;
             document.body.appendChild(s);
         }, 0);
@@ -11927,11 +11927,11 @@ window.showArtistProfileModal = function() {
     var overlay = document.createElement('div');
     overlay.id = 'artistProfileModal';
     var artistZ = (typeof window._bqAboveModalsZ === 'function') ? window._bqAboveModalsZ(2100010) : 2100010;
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:' + artistZ + ';background:rgba(0,0,0,0.85);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:' + artistZ + ';background:rgba(0,0,0,0.85);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:flex-start;justify-content:center;padding:calc(20px + env(safe-area-inset-top, 0px)) 20px 20px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
     overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
 
     overlay.innerHTML = '<div style="background:var(--bg-side);border:1px solid var(--border);border-radius:24px;padding:28px;max-width:440px;width:100%;margin:40px auto;animation:fadeSlideIn 0.3s ease-out;">' +
-        '<button onclick="document.getElementById(\'artistProfileModal\').remove()" style="float:right;background:none;border:1px solid var(--border);color:var(--text-muted);width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:1rem;display:flex;align-items:center;justify-content:center;">✕</button>' +
+        '<button class="bq-top-close" aria-label="Close" onclick="document.getElementById(\'artistProfileModal\').remove()" style="float:right;background:none;border:1px solid var(--border);color:var(--text-muted);width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:1rem;display:flex;align-items:center;justify-content:center;">✕</button>' +
         '<div style="text-align:center;margin-bottom:20px;">' +
             '<div style="font-size:2.5rem;margin-bottom:8px;">🎸</div>' +
             '<div style="color:var(--heading);font-weight:800;font-size:1.2rem;">Artist Profile</div>' +
@@ -13252,7 +13252,7 @@ window.togglePushNotifications = function() {
     };
     if (typeof window.enablePushFromTap === 'function') { run(); return; }
     var s = document.createElement('script');
-    s.src = 'notifications.js?v=20261105_v2497';
+    s.src = 'notifications.js?v=20261202_v2752';
     s.onload = run;
     document.body.appendChild(s);
 };

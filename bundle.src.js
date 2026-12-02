@@ -18891,7 +18891,7 @@ function renderDashboard(data) {
     var _dataAge = d.ts ? Math.round((Date.now() - d.ts) / 60000) : 0;
     var _freshLabel = _dataAge <= 1 ? 'Live metrics · Shared cache, about every 30s' : '📦 Data from ' + (_dataAge < 60 ? _dataAge + 'm' : Math.round(_dataAge/60) + 'h') + ' ago · Refreshing...';
     html += '<div style="color:var(--text-faint);font-size:0.7rem;margin-top:2px;">' + _freshLabel + '</div></div>';
-    html += '<button onclick="closeDashboard()" style="background:none;border:none;color:var(--text-muted);font-size:1.5rem;cursor:pointer;padding:4px;">✕</button>';
+    html += '<button class="bq-top-close" aria-label="Close" onclick="closeDashboard()" style="background:none;border:none;color:var(--text-muted);font-size:1.5rem;cursor:pointer;padding:4px;">✕</button>';
     html += '</div>';
 
     // ——— Timechain Calendar toggle (near top, below header) ———
@@ -19200,7 +19200,7 @@ window.toggleDashboard = async function() {
     // Create overlay
     var overlay = document.createElement('div');
     overlay.id = 'btcDashOverlay';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:10002;background:rgba(0,0,0,0.88);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);display:flex;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:10002;background:rgba(0,0,0,0.88);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);display:flex;align-items:flex-start;justify-content:center;padding:calc(20px + env(safe-area-inset-top, 0px)) 20px 20px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
     overlay.onclick = function(e) { if (e.target === overlay) { closeDashboard(); } };
 
     var card = document.createElement('div');
@@ -22355,13 +22355,13 @@ document.addEventListener('btcProfileSaved', function() {
         if (existing) existing.remove();
         var modal = document.createElement('div');
         modal.id = 'donateModal';
-        modal.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:260000;display:flex;align-items:flex-start;justify-content:center;background:rgba(2,6,23,0.9);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:20px;overflow-y:auto;-webkit-overflow-scrolling:touch;opacity:0;transition:opacity 250ms cubic-bezier(0.22,1,0.36,1);';
+        modal.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:260000;display:flex;align-items:flex-start;justify-content:center;background:rgba(2,6,23,0.9);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:calc(20px + env(safe-area-inset-top, 0px)) 20px 20px;overflow-y:auto;-webkit-overflow-scrolling:touch;opacity:0;transition:opacity 250ms cubic-bezier(0.22,1,0.36,1);';
         var lnAddr = _donateLnAddr;
         var qrUrl = _donateQRDataUri || (typeof _localQRDataUrl === 'function' ? _localQRDataUrl('lightning:' + lnAddr) : null);
         
         modal.innerHTML =
             '<div id="donateModalCard" style="background:var(--bg-side,#1a1a2e);border:2px solid var(--accent,#f7931a);border-radius:24px;padding:30px 20px;max-width:360px;width:100%;text-align:center;position:relative;box-shadow:0 20px 60px rgba(0,0,0,0.6);margin:40px auto;">' +
-                '<button onclick="window._closeDonateModal()" style="position:absolute;top:15px;right:15px;background:none;border:1px solid var(--border,#333);color:var(--text-muted,#888);width:36px;height:36px;border-radius:10px;font-size:1.2rem;cursor:pointer;display:flex;align-items:center;justify-content:center;touch-action:manipulation;">✕</button>' +
+                '<button class="bq-top-close" aria-label="Close" onclick="window._closeDonateModal()" style="position:absolute;top:15px;right:15px;background:none;border:1px solid var(--border,#333);color:var(--text-muted,#888);width:36px;height:36px;border-radius:10px;font-size:1.2rem;cursor:pointer;display:flex;align-items:center;justify-content:center;touch-action:manipulation;">✕</button>' +
                 '<div style="font-size:2.5rem;margin-bottom:12px;">🧡</div>' +
                 '<div style="color:var(--heading,#fff);font-weight:800;font-size:1.3rem;margin-bottom:6px;">Support the Archive</div>' +
                 '<p style="color:var(--text-muted,#aaa);font-size:0.9rem;margin-bottom:20px;line-height:1.5;">Your sats help keep this archive free and open for the next billion Bitcoiners! 🦌⚡</p>' +

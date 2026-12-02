@@ -521,7 +521,7 @@ window.showNotifications = async function() {
 
     var overlay = document.createElement('div');
     overlay.id = 'notifOverlay';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:10002;background:rgba(0,0,0,0.7);display:flex;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto;';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:10002;background:rgba(0,0,0,0.7);display:flex;align-items:flex-start;justify-content:center;padding:calc(20px + env(safe-area-inset-top, 0px)) 20px 20px;overflow-y:auto;';
     overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
 
     var card = document.createElement('div');
@@ -530,7 +530,7 @@ window.showNotifications = async function() {
         '<h3 style="color:var(--heading);margin:0;">🔔 Notifications</h3>' +
         '<div style="display:flex;gap:8px;">' +
             '<button onclick="markAllNotifsRead()" style="padding:4px 10px;background:none;border:1px solid var(--border);border-radius:6px;color:var(--text-muted);font-size:0.7rem;cursor:pointer;font-family:inherit;">Mark all read</button>' +
-            '<button onclick="document.getElementById(\'notifOverlay\').remove()" style="background:none;border:1px solid var(--border);color:var(--text-muted);width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:0.9rem;display:flex;align-items:center;justify-content:center;">✕</button>' +
+            '<button class="bq-top-close" aria-label="Close" onclick="document.getElementById(\'notifOverlay\').remove()" style="background:none;border:1px solid var(--border);color:var(--text-muted);width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:0.9rem;display:flex;align-items:center;justify-content:center;">✕</button>' +
         '</div></div>' +
         '<div id="notifList"><div style="text-align:center;padding:20px;color:var(--text-muted);">Loading...</div></div>';
 

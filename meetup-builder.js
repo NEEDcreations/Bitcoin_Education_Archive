@@ -209,14 +209,14 @@ window.viewMeetupBuilderPost = async function(id) {
 
         var overlay = document.createElement('div');
         overlay.id = 'meetupBuilderOverlay';
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:100010;background:rgba(0,0,0,0.92);display:flex;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:100010;background:rgba(0,0,0,0.92);display:flex;align-items:flex-start;justify-content:center;padding:calc(20px + env(safe-area-inset-top, 0px)) 20px 20px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
         overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
 
         var html = '<div style="background:var(--bg-side,#1a1a2e);border:1px solid var(--accent);border-radius:20px;max-width:600px;width:100%;margin:40px auto;padding:28px;">';
         html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;">' +
             '<div><div style="font-size:0.7rem;color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;">MEETUP BUILDER</div>' +
             '<h2 style="color:var(--heading);font-size:1.3rem;margin:0;line-height:1.3;">' + esc(d.title) + '</h2></div>' +
-            '<button onclick="document.getElementById(\'meetupBuilderOverlay\').remove()" style="background:none;border:none;color:var(--text-faint);font-size:1.3rem;cursor:pointer;padding:4px;">✕</button></div>';
+            '<button class="bq-top-close" aria-label="Close" onclick="document.getElementById(\'meetupBuilderOverlay\').remove()" style="background:none;border:none;color:var(--text-faint);font-size:1.3rem;cursor:pointer;padding:4px;">✕</button></div>';
 
         html += '<div style="color:var(--text-faint);font-size:0.8rem;margin-bottom:16px;">by <strong style="color:var(--text);">' + esc(d.authorName || 'Anonymous') + '</strong>' +
             (d.meetupName ? ' · ' + esc(d.meetupName) : '') +
@@ -266,13 +266,13 @@ window.showMeetupBuilderSubmit = function() {
 
     var overlay = document.createElement('div');
     overlay.id = 'meetupBuilderSubmitOverlay';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:100010;background:rgba(0,0,0,0.92);display:flex;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:100010;background:rgba(0,0,0,0.92);display:flex;align-items:flex-start;justify-content:center;padding:calc(20px + env(safe-area-inset-top, 0px)) 20px 20px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
     overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
 
     var s = 'width:100%;padding:12px;background:rgba(255,255,255,0.05);border:1px solid var(--border);border-radius:10px;color:var(--text);outline:none;box-sizing:border-box;font-family:inherit;margin-bottom:12px;';
     var html = '<div style="background:var(--bg-side,#1a1a2e);border:1px solid var(--accent);border-radius:20px;max-width:500px;width:100%;margin:40px auto;padding:28px;">';
     html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;"><h2 style="color:var(--heading);margin:0;font-size:1.2rem;">📤 Share Your Meetup</h2>' +
-        '<button onclick="document.getElementById(\'meetupBuilderSubmitOverlay\').remove()" style="background:none;border:none;color:var(--text-faint);font-size:1.3rem;cursor:pointer;">✕</button></div>';
+        '<button class="bq-top-close" aria-label="Close" onclick="document.getElementById(\'meetupBuilderSubmitOverlay\').remove()" style="background:none;border:none;color:var(--text-faint);font-size:1.3rem;cursor:pointer;">✕</button></div>';
 
     html += '<label style="display:block;font-size:0.7rem;color:var(--text-faint);font-weight:700;margin-bottom:4px;text-transform:uppercase;">Title *</label>';
     html += '<input type="text" id="mbTitle" placeholder="e.g. How I Built Austin Bitcoin Club" maxlength="120" style="' + s + '">';

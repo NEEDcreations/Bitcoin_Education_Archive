@@ -405,7 +405,7 @@ function renderDashboard(data) {
     var _dataAge = d.ts ? Math.round((Date.now() - d.ts) / 60000) : 0;
     var _freshLabel = _dataAge <= 1 ? 'Live metrics · Shared cache, about every 30s' : '📦 Data from ' + (_dataAge < 60 ? _dataAge + 'm' : Math.round(_dataAge/60) + 'h') + ' ago · Refreshing...';
     html += '<div style="color:var(--text-faint);font-size:0.7rem;margin-top:2px;">' + _freshLabel + '</div></div>';
-    html += '<button onclick="closeDashboard()" style="background:none;border:none;color:var(--text-muted);font-size:1.5rem;cursor:pointer;padding:4px;">✕</button>';
+    html += '<button class="bq-top-close" aria-label="Close" onclick="closeDashboard()" style="background:none;border:none;color:var(--text-muted);font-size:1.5rem;cursor:pointer;padding:4px;">✕</button>';
     html += '</div>';
 
     // ——— Timechain Calendar toggle (near top, below header) ———
@@ -714,7 +714,7 @@ window.toggleDashboard = async function() {
     // Create overlay
     var overlay = document.createElement('div');
     overlay.id = 'btcDashOverlay';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:10002;background:rgba(0,0,0,0.88);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);display:flex;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:10002;background:rgba(0,0,0,0.88);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);display:flex;align-items:flex-start;justify-content:center;padding:calc(20px + env(safe-area-inset-top, 0px)) 20px 20px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
     overlay.onclick = function(e) { if (e.target === overlay) { closeDashboard(); } };
 
     var card = document.createElement('div');

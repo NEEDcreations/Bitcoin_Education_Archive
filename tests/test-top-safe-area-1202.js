@@ -116,15 +116,43 @@ test('the rebuilt bundle carries the profile modal change and the new buster', f
     assert.ok(src.includes('class="bq-top-close" aria-label="Close" onclick="event.stopPropagation();document.getElementById(\\\'userProfileModal\\\').remove()"'));
     assert.strictEqual(read('bundle.js'), read('bundle.min.js'));
     assert.ok(read('bundle.min.js').includes('class="bq-top-close" aria-label="Close"'));
-    assert.ok(html.includes('/bundle.min.js?v=20261202_v2752" as="script"'));
-    assert.ok(html.includes('src="/bundle.min.js?v=20261202_v2752" defer fetchpriority="high"'));
+    assert.ok(html.includes('/bundle.min.js?v=20261202_v2752b" as="script"'));
+    assert.ok(html.includes('src="/bundle.min.js?v=20261202_v2752b" defer fetchpriority="high"'));
 });
 
-test('centered-card and margin:40px overlays were measured clear and left alone', function () {
-    // card top = overlay padding 20 + card margin 40 = 60px, below a 59px inset
-    assert.ok(read('bitcoin-dashboard.js').includes("margin:40px auto;box-shadow:0 20px 60px"));
-    assert.ok(read('meetup-builder.js').includes('max-width:600px;width:100%;margin:40px auto'));
+test('the five 20px+40px overlays now add the inset and their X buttons use .bq-top-close', function () {
+    const pad = 'padding:calc(20px + ' + INSET + ') 20px 20px';
+    const dash = read('bitcoin-dashboard.js');
+    assert.ok(dash.includes('justify-content:center;' + pad + ';overflow-y:auto;'));
+    assert.ok(dash.includes('<button class="bq-top-close" aria-label="Close" onclick="closeDashboard()"'));
+    const meet = read('meetup-builder.js');
+    assert.strictEqual((meet.match(/align-items:flex-start;justify-content:center;padding:calc\(20px \+ env\(safe-area-inset-top, 0px\)\) 20px 20px;/g) || []).length, 2);
+    assert.ok(meet.includes('<button class="bq-top-close" aria-label="Close" onclick="document.getElementById(\\\'meetupBuilderOverlay\\\').remove()"'));
+    assert.ok(meet.includes('<button class="bq-top-close" aria-label="Close" onclick="document.getElementById(\\\'meetupBuilderSubmitOverlay\\\').remove()"'));
+    const notif = read('notifications.js');
+    assert.ok(notif.includes('justify-content:center;' + pad + ';overflow-y:auto;'));
+    assert.ok(notif.includes('<button class="bq-top-close" aria-label="Close" onclick="document.getElementById(\\\'notifOverlay\\\').remove()"'));
+    const rank = read('ranking.js');
+    assert.ok(rank.includes("' + artistZ + ';background:rgba(0,0,0,0.85);") || rank.includes('artistZ + '));
+    assert.ok(rank.includes('justify-content:center;' + pad + ';overflow-y:auto;-webkit-overflow-scrolling:touch;'));
+    assert.ok(rank.includes('<button class="bq-top-close" aria-label="Close" onclick="document.getElementById(\\\'artistProfileModal\\\').remove()"'));
+    assert.ok(app.includes('z-index:260000;display:flex;align-items:flex-start;justify-content:center;background:rgba(2,6,23,0.9);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);' + pad + ';overflow-y:auto;'));
+    assert.ok(app.includes('<button class="bq-top-close" aria-label="Close" onclick="window._closeDonateModal()"'));
+    // features.js stays as it was: no top X, card still has a 40px top margin
     assert.ok(read('features.js').includes('max-width:500px;width:100%;margin:40px auto'));
+});
+
+test('cache busters for the five overlays moved with the edited files', function () {
+    assert.ok(html.includes('src="/ranking.js?v=20261202_v2752"'));
+    assert.ok(html.includes('notifications.js?v=20261202_v2752'));
+    assert.ok(html.includes('meetup-builder.js?v=20261202_v2752'));
+    assert.ok(!html.includes('ranking.js?v=20261128_v2746'));
+    assert.ok(!html.includes('notifications.js?v=20261106_v2512'));
+    assert.ok(!html.includes('meetup-builder.js?v=20260713'));
+    const src = read('bundle.src.js');
+    assert.ok(src.includes('padding:calc(20px + ' + INSET + ') 20px 20px;overflow-y:auto;-webkit-overflow-scrolling:touch;opacity:0;'));
+    assert.ok(read('ranking.js').includes("s.src = 'notifications.js?v=20261202_v2752'"));
+    assert.ok(read('reset-reminder-ui.js').includes("s.src = '/notifications.js?v=20261202_v2752'"));
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
