@@ -162,6 +162,7 @@ const TESTS = [
     { name: 'XP bank payout dry run', file: 'test-xp-bank-payout.js' },
     { name: 'Server ticket grants', file: 'test-ticket-grants.js' },
     { name: 'Donate points', file: 'test-donate-points.js' },
+    { name: 'Donate totals instant', file: 'test-donate-totals-instant.js' },
     { name: 'Account deletion', file: 'test-delete-account.js' },
     { name: 'Email change', file: 'test-email-change.js' },
     { name: 'Claims age-gate hardening', file: 'test-claims-age-gate.js' },

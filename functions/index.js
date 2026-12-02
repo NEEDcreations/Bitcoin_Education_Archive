@@ -7356,6 +7356,10 @@ exports.donatePoints = functionsV1.https.onCall(async (data, context) => {
     let newBadges = [];
     let bonusPts = 0;
     let donationTicket = 0; // hoisted: read after the transaction in the return value
+    let pointsDonatedOut = null;
+    let totalDonatedOut = null;
+    let factionTotalsOut = null;
+    let donationOut = null;
 
     await db.runTransaction(async (tx) => {
         const userDoc = await tx.get(userRef);
@@ -7454,6 +7458,26 @@ exports.donatePoints = functionsV1.https.onCall(async (data, context) => {
         const factionKey = u.faction === 'cyber_hornets' ? 'cyber_hornets'
                          : u.faction === 'honey_badgers' ? 'honey_badgers'
                          : 'no_faction';
+        const prevStats = statsSnap.exists ? (statsSnap.data() || {}) : {};
+        const prevFactions = (prevStats.factionTotals && typeof prevStats.factionTotals === 'object')
+            ? prevStats.factionTotals
+            : {};
+        pointsDonatedOut = newTotal;
+        totalDonatedOut = (Math.floor(Number(prevStats.totalDonated) || 0)) + amount;
+        factionTotalsOut = {
+            cyber_hornets: Math.floor(Number(prevFactions.cyber_hornets) || 0),
+            honey_badgers: Math.floor(Number(prevFactions.honey_badgers) || 0),
+            no_faction: Math.floor(Number(prevFactions.no_faction) || 0),
+        };
+        factionTotalsOut[factionKey] = (Number(factionTotalsOut[factionKey]) || 0) + amount;
+        donationOut = {
+            id: donationRef.id,
+            username: anonymous ? 'Anonymous' : (u.username || 'Anonymous'),
+            faction: u.faction || null,
+            amount: amount,
+            anonymous: anonymous,
+        };
+        if (!anonymous) donationOut.uid = uid;
         // MUST use update() so dot-notation keys are treated as nested field paths.
         // set+merge stores them as literal string keys like "factionTotals.cyber_hornets" instead
         // of merging into the nested factionTotals map — causing the UI to show wrong totals.
@@ -7488,7 +7512,13 @@ exports.donatePoints = functionsV1.https.onCall(async (data, context) => {
     const safeBadges = Array.isArray(newBadges) ? newBadges.filter(function (id) { return typeof id === 'string'; }) : [];
     const safeBonus = Math.max(0, Math.floor(Number(bonusPts) || 0));
     const safeTicket = (donationTicket === 1) ? 1 : 0;
-    return { success: true, newBadges: safeBadges, bonusPts: safeBonus, donationTicket: safeTicket };
+    const safePointsDonated = (typeof pointsDonatedOut === 'number' && isFinite(pointsDonatedOut) && pointsDonatedOut >= 0)
+        ? Math.floor(pointsDonatedOut) : null;
+    const safeTotalDonated = (typeof totalDonatedOut === 'number' && isFinite(totalDonatedOut) && totalDonatedOut >= 0)
+        ? Math.floor(totalDonatedOut) : null;
+    const safeFactionTotals = (factionTotalsOut && typeof factionTotalsOut === 'object') ? factionTotalsOut : null;
+    const safeDonation = (donationOut && typeof donationOut === 'object') ? donationOut : null;
+    return { success: true, newBadges: safeBadges, bonusPts: safeBonus, donationTicket: safeTicket, pointsDonated: safePointsDonated, totalDonated: safeTotalDonated, factionTotals: safeFactionTotals, donation: safeDonation };
 });
 
 // ===== LEADERBOARD USER SEARCH =====

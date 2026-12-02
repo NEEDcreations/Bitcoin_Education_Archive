@@ -4911,6 +4911,129 @@ function _patchCharityRecent() {
     if (wrapper) wrapper.style.display = '';
 }
 
+function _finiteNonNeg(n) {
+    return typeof n === 'number' && isFinite(n) && n >= 0;
+}
+
+function _patchDonateScreenFromState() {
+    var donated = (typeof currentUser !== 'undefined' && currentUser) ? (Number(currentUser.pointsDonated) || 0) : 0;
+    var available = Math.max(0, _spendableXp(typeof currentUser !== 'undefined' ? currentUser : null));
+    var donateSection = document.getElementById('charityDonateSection');
+    if (donateSection) {
+        var avEl = donateSection.querySelector('[data-charity-avail]');
+        if (avEl) avEl.textContent = available.toLocaleString() + ' XP';
+        var avSub = donateSection.querySelector('[data-charity-donated-sub]');
+        if (avSub) avSub.textContent = donated > 0 ? '(' + donated.toLocaleString() + ' already donated)' : '';
+        var quickBtns = donateSection.querySelectorAll('[data-charity-pct]');
+        quickBtns.forEach(function(btn) {
+            var pct = parseInt(btn.getAttribute('data-charity-pct')) || 0;
+            var newAmt = Math.floor(available * pct / 100);
+            btn.setAttribute('onclick', 'window._charitySetAmount(' + newAmt + ')');
+            var sub = btn.querySelector('span');
+            if (sub) sub.textContent = newAmt.toLocaleString();
+        });
+        var inp = document.getElementById('charityAmtInput');
+        if (inp) inp.max = available;
+    }
+    var satsAvail = document.querySelector('#settingsModal [data-sats-charity-avail], [data-sats-charity-avail]');
+    if (satsAvail) satsAvail.textContent = '\u2764\ufe0f ' + available.toLocaleString() + ' XP';
+    var satsDon = document.querySelector('#settingsModal [data-sats-donated-total], [data-sats-donated-total]');
+    var donatedLabel = donated.toLocaleString() + ' XP already donated - thank you! \u2764\ufe0f';
+    if (satsDon) {
+        satsDon.textContent = donatedLabel;
+    } else if (donated > 0) {
+        var donateBtn = document.querySelector('[onclick="window._satsCharitySubmit()"]');
+        if (donateBtn && donateBtn.parentNode && typeof document.createElement === 'function') {
+            var d = document.createElement('div');
+            d.setAttribute('data-sats-donated-total', '');
+            d.style.cssText = 'font-size:0.75rem;color:var(--text-faint);text-align:center;margin-bottom:16px;';
+            d.textContent = donatedLabel;
+            donateBtn.parentNode.insertBefore(d, donateBtn.nextSibling);
+        }
+    }
+}
+
+// Apply server-confirmed donatePoints fields to in-memory state and the open Donate XP UI.
+// Returns true only when the payload carried server totals or a donation row; never invents totals from the requested amount.
+window._applyDonateServerResult = function(data) {
+    if (!data || typeof data !== 'object') return false;
+    var hasUser = _finiteNonNeg(data.pointsDonated);
+    var hasCommunity = _finiteNonNeg(data.totalDonated);
+    var hasDonation = !!(data.donation && typeof data.donation === 'object' && _finiteNonNeg(Number(data.donation.amount)));
+    if (!hasUser && !hasCommunity && !hasDonation) return false;
+    if (hasUser && typeof currentUser !== 'undefined' && currentUser) {
+        currentUser.pointsDonated = Math.floor(data.pointsDonated);
+    }
+    if (hasCommunity) {
+        _charityStats = _charityStats || { totalDonated: 0, factionTotals: {} };
+        _charityStats.totalDonated = Math.floor(data.totalDonated);
+        if (data.factionTotals && typeof data.factionTotals === 'object') {
+            _charityStats.factionTotals = data.factionTotals;
+        }
+        _patchCharityTotals();
+    }
+    if (hasDonation) {
+        var row = {
+            username: data.donation.username,
+            faction: data.donation.faction || null,
+            amount: Math.floor(Number(data.donation.amount)),
+            anonymous: data.donation.anonymous === true
+        };
+        if (data.donation.id) row.id = data.donation.id;
+        if (data.donation.uid && !row.anonymous) row.uid = data.donation.uid;
+        var list = Array.isArray(_charityRecent) ? _charityRecent.slice() : [];
+        var first = list[0];
+        var already = first && first.amount === row.amount && first.username === row.username && !!first.anonymous === row.anonymous;
+        if (!already && row.id) {
+            already = list.some(function(d) { return d && d.id === row.id; });
+        }
+        if (!already) {
+            list.unshift(row);
+            if (list.length > 10) list = list.slice(0, 10);
+            _charityRecent = list;
+        }
+        _patchCharityRecent();
+    }
+    _patchDonateScreenFromState();
+    return true;
+};
+
+window._refreshDonateTotalsFromServer = function(data) {
+    if (window._applyDonateServerResult(data)) return Promise.resolve(true);
+    if (typeof firebase === 'undefined' || !firebase.firestore) return Promise.resolve(false);
+    var db = firebase.firestore();
+    var uid = null;
+    if (typeof auth !== 'undefined' && auth && auth.currentUser && auth.currentUser.uid) uid = auth.currentUser.uid;
+    else if (typeof currentUser !== 'undefined' && currentUser && currentUser.uid) uid = currentUser.uid;
+    function getDoc(ref) {
+        return ref.get({ source: 'server' }).catch(function() { return ref.get(); });
+    }
+    var statsP = getDoc(db.collection('charity_stats').doc('global')).catch(function() { return null; });
+    var recentP = getDoc(db.collection('charity_donations').orderBy('ts', 'desc').limit(10)).catch(function() { return null; });
+    var userP = uid ? getDoc(db.collection('users').doc(uid)).catch(function() { return null; }) : Promise.resolve(null);
+    return Promise.all([statsP, recentP, userP]).then(function(parts) {
+        var payload = {};
+        var statsSnap = parts[0];
+        var recentSnap = parts[1];
+        var userSnap = parts[2];
+        if (statsSnap && statsSnap.exists) {
+            var stats = statsSnap.data() || {};
+            if (_finiteNonNeg(Number(stats.totalDonated))) payload.totalDonated = Number(stats.totalDonated);
+            if (stats.factionTotals && typeof stats.factionTotals === 'object') payload.factionTotals = stats.factionTotals;
+        }
+        if (recentSnap && recentSnap.docs) {
+            _charityRecent = [];
+            recentSnap.forEach(function(doc) { _charityRecent.push(doc.data()); });
+            _patchCharityRecent();
+        }
+        if (userSnap && userSnap.exists) {
+            var u = userSnap.data() || {};
+            if (_finiteNonNeg(Number(u.pointsDonated))) payload.pointsDonated = Number(u.pointsDonated);
+        }
+        return window._applyDonateServerResult(payload);
+    }).catch(function() { return false; });
+};
+
 function _renderCharityTab(body) {
     body.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text-faint);font-size:0.85rem;">Loading charity data...</div>';
     // Start real-time listeners; they'll call _renderCharityTabInner once first snapshot arrives
@@ -5115,28 +5238,7 @@ function _renderCharityTabInner(body) {
 
     // Refresh the donate section (quick-pick, available XP, already-donated) after a donation
     function _patchCharityDonateSection() {
-        var donateSection = document.getElementById('charityDonateSection');
-        if (!donateSection) return;
-        var available = Math.max(0, _spendableXp(typeof currentUser !== 'undefined' ? currentUser : null));
-        var donated = typeof currentUser !== 'undefined' && currentUser ? (currentUser.pointsDonated || 0) : 0;
-        // Available XP line
-        var avEl = donateSection.querySelector('[data-charity-avail]');
-        if (avEl) avEl.textContent = available.toLocaleString() + ' XP';
-        // Already donated sub-label
-        var avSub = donateSection.querySelector('[data-charity-donated-sub]');
-        if (avSub) avSub.textContent = donated > 0 ? '(' + donated.toLocaleString() + ' already donated)' : '';
-        // Quick-pick buttons: rebuild amounts
-        var quickBtns = donateSection.querySelectorAll('[data-charity-pct]');
-        quickBtns.forEach(function(btn) {
-            var pct = parseInt(btn.getAttribute('data-charity-pct')) || 0;
-            var newAmt = Math.floor(available * pct / 100);
-            btn.setAttribute('onclick', 'window._charitySetAmount(' + newAmt + ')');
-            var sub = btn.querySelector('span');
-            if (sub) sub.textContent = newAmt.toLocaleString();
-        });
-        // Also update max on the input
-        var inp = document.getElementById('charityAmtInput');
-        if (inp) inp.max = available;
+        _patchDonateScreenFromState();
     }
 
 // Wire up amount setter
@@ -5157,20 +5259,27 @@ function _renderCharityTabInner(body) {
         if (btn) { btn.disabled = true; btn.textContent = 'Donating...'; }
         var donateFn = firebase.functions().httpsCallable('donatePoints');
         donateFn({ amount: amt, anonymous: anon }).then(function(result) {
+            var data = (result && result.data) || {};
             try {
-                if (typeof currentUser !== 'undefined' && currentUser) {
-                    currentUser.pointsDonated = (currentUser.pointsDonated || 0) + amt;
-                    if (result.data && result.data.bonusPts) currentUser.points = (currentUser.points || 0) + result.data.bonusPts;
+                if (typeof currentUser !== 'undefined' && currentUser && data.bonusPts) {
+                    currentUser.points = (currentUser.points || 0) + data.bonusPts;
                 }
-                var newBadges = result.data && result.data.newBadges || [];
-                var badgeMsg = newBadges.length > 0 ? ' You earned ' + newBadges.length + ' new badge' + (newBadges.length > 1 ? 's' : '') + '!' : '';
-                if (typeof showToast === 'function') showToast('❤️ Thank you! ' + amt.toLocaleString() + ' XP donated (' + amt.toLocaleString() + ' sats pledged to charity).' + badgeMsg, 5000);
-                window._charityThankYou(amt, newBadges, result.data && result.data.bonusPts || 0);
-                _patchCharityDonateSection();
-            } catch (_uiErr) {
-                if (typeof showToast === 'function') showToast('❤️ Donation saved. Refresh if the totals look stale.', 4000);
-            }
-            if (btn) { btn.disabled = false; btn.textContent = '❤️ Donate XP for Charity'; }
+            } catch (_pre) {}
+            var refresh = (typeof window._refreshDonateTotalsFromServer === 'function')
+                ? window._refreshDonateTotalsFromServer(data)
+                : Promise.resolve(false);
+            return Promise.resolve(refresh).then(function() {
+                try {
+                    var newBadges = data.newBadges || [];
+                    var badgeMsg = newBadges.length > 0 ? ' You earned ' + newBadges.length + ' new badge' + (newBadges.length > 1 ? 's' : '') + '!' : '';
+                    if (typeof showToast === 'function') showToast('❤️ Thank you! ' + amt.toLocaleString() + ' XP donated (' + amt.toLocaleString() + ' sats pledged to charity).' + badgeMsg, 5000);
+                    window._charityThankYou(amt, newBadges, data.bonusPts || 0);
+                    _patchCharityDonateSection();
+                } catch (_uiErr) {
+                    if (typeof showToast === 'function') showToast('❤️ Donation saved. Refresh if the totals look stale.', 4000);
+                }
+                if (btn) { btn.disabled = false; btn.textContent = '❤️ Donate XP for Charity'; }
+            });
         }).catch(function(e) {
             if (btn) { btn.disabled = false; btn.textContent = '❤️ Donate XP for Charity'; }
             if (typeof showToast === 'function') showToast('❌ ' + (typeof friendlyCallableError === 'function' ? friendlyCallableError(e, 'Donation failed. Try again.') : (e.message || 'Donation failed. Try again.')), 4000);

@@ -30,7 +30,8 @@ test('cert download uses blob/share fallback', () => {
 
 test('donatePoints reads before writes and returns safely', () => {
   const i = fn.indexOf('exports.donatePoints');
-  const body = fn.slice(i, i + 9000);
+  const end = fn.indexOf('exports.searchUsers', i);
+  const body = fn.slice(i, end > i ? end : i + 20000);
   assert.ok(body.includes('let donationTicket = 0'));
   assert.ok(body.includes('const statsSnap = await tx.get(statsRef)'));
   // statsSnap must appear before first tx.update in the txn

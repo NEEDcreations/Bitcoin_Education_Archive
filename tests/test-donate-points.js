@@ -93,7 +93,8 @@ const state = {
     ticketExists: false,
     writes: [],
     gets: [],
-    grants: []
+    grants: [],
+    stats: null
 };
 
 function ref(docPath) {
@@ -127,6 +128,9 @@ const db = {
                 }
                 if (docRef.path.indexOf('_donate_ticket') !== -1) {
                     return { exists: state.ticketExists, data: function () { return { amount: 1000 }; } };
+                }
+                if (docRef.path === 'charity_stats/global') {
+                    return { exists: !!state.stats, data: function () { return state.stats || {}; } };
                 }
                 return { exists: false, data: function () { return {}; } };
             },
@@ -204,6 +208,7 @@ function reset(extra) {
     state.writes = [];
     state.gets = [];
     state.grants = [];
+    state.stats = null;
     state.uid = 'ada';
 }
 
@@ -243,7 +248,7 @@ test('donationTicket is declared before the transaction and returned', async fun
     assert.strictEqual(/\b(?:let|const|var)\s+donationTicket\b/.test(tx.text), false);
     assert.ok(/donationTicket = 0/.test(tx.text));
     assert.ok(/donationTicket = 1/.test(tx.text));
-    assert.ok(/return \{ success: true, newBadges: safeBadges, bonusPts: safeBonus, donationTicket: safeTicket \}/.test(body));
+    assert.ok(/return \{ success: true, newBadges: safeBadges, bonusPts: safeBonus, donationTicket: safeTicket, pointsDonated: safePointsDonated, totalDonated: safeTotalDonated, factionTotals: safeFactionTotals, donation: safeDonation \}/.test(body));
     assert.ok(tx.text.indexOf("'_donate_ticket'") !== -1);
     assert.ok(tx.text.indexOf('getOffsetDateKey()') !== -1);
     assert.ok(tx.text.indexOf('amount >= 1000') !== -1);
@@ -333,6 +338,24 @@ test('rejects bad amounts, missing auth, guests, faction, balance, and unknown u
     state.user = null;
     await expectCode(function () { return donatePoints({ amount: 1 }, auth()); }, 'not-found');
     assert.strictEqual(state.writes.length, 0);
+});
+
+test('donatePoints returns server-confirmed user, community, and donation totals', async function () {
+    reset({ pointsDonated: 100 });
+    state.stats = { totalDonated: 5000, factionTotals: { cyber_hornets: 2000, honey_badgers: 3000, no_faction: 0 } };
+    const result = await donatePoints({ amount: 50 }, auth());
+    assert.strictEqual(result.success, true);
+    assert.strictEqual(result.pointsDonated, 150);
+    assert.strictEqual(result.totalDonated, 5050);
+    assert.strictEqual(result.factionTotals.cyber_hornets, 2050);
+    assert.strictEqual(result.factionTotals.honey_badgers, 3000);
+    assert.strictEqual(result.factionTotals.no_faction, 0);
+    assert.strictEqual(result.donation.amount, 50);
+    assert.strictEqual(result.donation.username, 'Ada');
+    assert.strictEqual(result.donation.faction, 'cyber_hornets');
+    assert.strictEqual(result.donation.anonymous, false);
+    assert.ok(result.donation.id);
+    assert.strictEqual(write('charity_stats/global', 'update').data.totalDonated.n, 50);
 });
 
 (async function main() {
