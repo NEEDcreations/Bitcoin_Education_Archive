@@ -1253,29 +1253,34 @@ function getBadgeHTML() {
         '🏆 Milestones': _cat(BADGE_DEFS, b => !_used[b.id])
     };
 
-    // Active 5-tier families live in the catalog, not BADGE_DEFS. List each
-    // family under its catalog category (Prime Time, Citadel Spark, …) so the
-    // badge screen can open showBadgeTiers the same way for every family.
-    var _tierFams = (typeof window !== 'undefined' && window.BADGE_TIER_FAMILIES)
-        || (typeof BADGE_TIER_FAMILIES !== 'undefined' ? BADGE_TIER_FAMILIES : null);
-    if (typeof window !== 'undefined' && window.BADGE_CATALOG && _tierFams) {
-        Object.keys(_tierFams).forEach(function(famKey) {
-            var fam = _tierFams[famKey];
-            var list = [];
-            for (var ti = 1; ti <= 5; ti++) {
-                var tid = famKey + '_t' + ti;
-                if (_used[tid]) continue;
-                var c = window.BADGE_CATALOG[tid];
-                if (!c) continue;
-                list.push({ id: tid, name: c.name, desc: c.desc, emoji: c.emoji, pts: c.xp, category: c.category });
-                _used[tid] = true;
-            }
-            if (!list.length) return;
-            var catLabel = (fam.emoji ? fam.emoji + ' ' : '') + (list[0].category || fam.label);
-            if (categories[catLabel]) categories[catLabel] = categories[catLabel].concat(list);
-            else categories[catLabel] = list;
-        });
+    // Five-tier consolidation (Nov 20): every badge type with counted levels is
+    // ONE card. Older one-off badges of a family fold into its card; families
+    // with no card yet (new ones, Flex per-action) are added to their category.
+    var _tierCu = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null;
+    var _tierEmitted = {};
+    function _tierEntry(famId) {
+        var f = BADGE_TIER_FAMILIES[famId];
+        var hv = window._badgeTierHighest(famId, earnedBadges, _tierCu);
+        return { id: famId, _tierFamily: famId, _tierHighest: hv.highest, name: f.label, emoji: f.emoji, desc: f.how || '' };
     }
+    Object.keys(categories).forEach(function(catName) {
+        var out = [];
+        categories[catName].forEach(function(b) {
+            var fam = window._badgeTierFamilyOf(b.id);
+            if (!fam) { out.push(b); return; }
+            if (_tierEmitted[fam]) return;
+            _tierEmitted[fam] = true;
+            out.push(_tierEntry(fam));
+        });
+        categories[catName] = out;
+    });
+    Object.keys(BADGE_TIER_FAMILIES).forEach(function(famId) {
+        if (_tierEmitted[famId]) return;
+        var cat = BADGE_TIER_FAMILIES[famId].cat || '📺 Timechain TV';
+        _tierEmitted[famId] = true;
+        (categories[cat] = categories[cat] || []).push(_tierEntry(famId));
+    });
+    function _entryEarned(b) { return b && b._tierFamily ? b._tierHighest > 0 : earnedBadges.has(b.id); }
 
     // Sort ALL categories strictly alphabetically by label (strip emoji for sort key)
     var _sortedCatKeys = Object.keys(categories).sort(function(a, b) {
@@ -1338,7 +1343,7 @@ function getBadgeHTML() {
         if (badgeList.length === 0) continue;
         _bcIdx++;
         var _bcId = 'bc_' + _bcIdx;
-        const catEarned = badgeList.filter(b => earnedBadges.has(b.id)).length;
+        const catEarned = badgeList.filter(_entryEarned).length;
         const allEarned = catEarned === badgeList.length;
         var _sec = '';
         _sec += '<div style="margin-bottom:6px;border:1px solid ' + (allEarned ? 'rgba(34,197,94,0.3)' : 'var(--border)') + ';border-radius:10px;overflow:visible;">';
@@ -1349,6 +1354,18 @@ function getBadgeHTML() {
         _sec += '</button>';
         _sec += '<div id="' + _bcId + '" class="badges-grid" style="display:none;">';
         for (const badge of badgeList) {
+            if (badge._tierFamily) {
+                var _tf = BADGE_TIER_FAMILIES[badge._tierFamily];
+                var _th = badge._tierHighest;
+                var _tn = _th ? BADGE_TIER_NAMES[_th - 1] : null;
+                _sec += '<div class="badge-item badge-tier-card ' + (_th ? 'earned' : 'locked') + '" data-badge-id="' + badge._tierFamily + '" data-tier-family="' + badge._tierFamily + '" data-badge-cat="' + escapeHtml(catName) + '" title="' + escapeHtml(_tf.label + ': 5 tiers') + '" onclick="window._showBadgeTip(event,this)" role="button" tabindex="0" style="position:relative;padding:10px 5px; background:var(--card-bg); border-radius:12px; border:1px solid ' + (_tn ? _tn.color + '88' : 'var(--border)') + '; overflow:visible;">' +
+                    '<div class="badge-emoji" style="font-size:1.8rem; margin-bottom:4px;">' + (_th ? badge.emoji : '🔘') + '</div>' +
+                    '<div style="position:absolute;top:4px;right:4px;">' + _tierIconImg(_th || 1, 18, !_th) + '</div>' +
+                    '<div class="badge-name" style="font-size:0.6rem; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(badge.name) + '</div>' +
+                    '<div class="badge-xp" style="font-size:0.55rem;color:' + (_tn ? _tn.color : 'var(--text-faint)') + ';font-weight:800;margin-top:1px;">' + (_tn ? _tn.name : 'Tier') + ' · ' + _th + '/5</div>' +
+                    '</div>';
+                continue;
+            }
             const earned = earnedBadges.has(badge.id);
             const shownPts = badgeShownXp(badge);
             const safeName = escapeHtml(badge.name);
@@ -1368,7 +1385,7 @@ function getBadgeHTML() {
     }
 
     // Dynamic FLEX Per-Action badges — 20 actions × 8 milestones = 160
-    if (typeof FLEX_ACTIONS !== 'undefined' && typeof FLEX_BADGE_MILESTONES !== 'undefined') {
+    if (!window.BADGE_TIER_DATA && typeof FLEX_ACTIONS !== 'undefined' && typeof FLEX_BADGE_MILESTONES !== 'undefined') {
         _bcIdx++;
         var _flexCatId = 'bc_' + _bcIdx;
         var _flexCatName = '💪 Flex Per-Action';
@@ -2393,6 +2410,40 @@ window._badgeSearchRecords = function() {
             hidden: hidden
         });
     }
+    // Five-tier families first: one record per badge type. Its older badge
+    // names stay searchable through the record's description.
+    var famNames = {};
+    Object.keys(window.BADGE_CATALOG || {}).forEach(function(id) {
+        var fam = window._badgeTierFamilyOf(id);
+        if (!fam || fam === id) return;
+        var c = window.BADGE_CATALOG[id];
+        if (c && c.name && c.name !== id) (famNames[fam] = famNames[fam] || []).push(c.name);
+    });
+    Object.keys(BADGE_TIER_FAMILIES).forEach(function(famId) {
+        var f = BADGE_TIER_FAMILIES[famId];
+        var hv = window._badgeTierHighest(famId, window.getEarnedBadges ? window.getEarnedBadges() : earnedBadges, (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null);
+        seen[famId] = true;
+        Object.keys(f.legacy || {}).forEach(function(old) { seen[old] = true; });
+        for (var n = 1; n <= 5; n++) seen[famId + '_t' + n] = true;
+        list.push({
+            id: famId,
+            name: f.label,
+            desc: (f.how ? f.how + ' ' : '') + '5 tiers: ' + f.tiers.map(function(t, i) { return BADGE_TIER_NAMES[i].name + ' ' + _tierFmt(t[0]); }).join(', ') + ' ' + (f.unitLabel || '') + (famNames[famId] ? '. Includes ' + famNames[famId].join(', ') : ''),
+            how: f.how || '',
+            tierRows: f.tiers.map(function(t, i) {
+                var ot = (f.ot && f.ot[i]) || BADGE_TIER_TICKETS[i + 1] || 0;
+                return BADGE_TIER_NAMES[i].name + ': ' + _tierFmt(t[0]) + ' ' + (f.unitLabel || '') + ' · +' + _tierFmt(t[1]) + ' XP' + (ot ? ' +' + ot + ' OrangeTix' : '');
+            }),
+            pending: !f.active,
+            emoji: f.emoji,
+            category: (f.cat || '').replace(/^[^A-Za-z]+/, ''),
+            collections: [],
+            xp: f.tiers.reduce(function(a, t) { return a + t[1]; }, 0),
+            earned: hv.highest > 0,
+            hidden: false,
+            tier: hv.highest
+        });
+    });
     if (window.BADGE_CATALOG) {
         Object.keys(window.BADGE_CATALOG).forEach(function(id) {
             var c = window.BADGE_CATALOG[id];
@@ -2412,6 +2463,8 @@ window._badgeSearchJump = function(badgeId) {
     document.querySelectorAll('.badge-item.badge-search-highlight').forEach(function(b) { b.classList.remove('badge-search-highlight'); });
     var escapeId = (window.CSS && CSS.escape) ? CSS.escape(badgeId) : String(badgeId).replace(/[^a-zA-Z0-9_-]/g, '');
     var target = document.querySelector('.badge-item[data-badge-id="' + escapeId + '"]');
+    var _jf = !target && window._badgeTierFamilyOf ? window._badgeTierFamilyOf(badgeId) : null;
+    if (_jf) target = document.querySelector('.badge-item[data-tier-family="' + _jf + '"]');
     if (!target) {
         var where = (window._badgeSearchCollections && window._badgeSearchCollections[badgeId] && window._badgeSearchCollections[badgeId][0]) || '';
         if (typeof showToast === 'function') showToast(where ? ('This badge is in Collections → ' + where) : 'That badge is not on this page yet.');
@@ -2455,36 +2508,82 @@ setTimeout(initBadges, 2000);
 
 
 // ---- Five-tier badge ladder (Bronze → Diamond) ----
-// Display copy of functions/src/badgeTiers.js ACTIVE + TIER_TICKETS. The server
-// decides awards; this only shows thresholds, rewards and progress. Kept in sync
-// by tests/test-badge-tier-ladder.js.
-var BADGE_TIER_NAMES = [
-    { name: 'Bronze', color: '#cd7f32', glow: 'rgba(205,127,50,0.35)', icon: '🥉' },
-    { name: 'Silver', color: '#c0c7d1', glow: 'rgba(192,199,209,0.35)', icon: '🥈' },
-    { name: 'Gold', color: '#facc15', glow: 'rgba(250,204,21,0.35)', icon: '🥇' },
-    { name: 'Platinum', color: '#a78bfa', glow: 'rgba(167,139,250,0.4)', icon: '🟪' },
-    { name: 'Diamond', color: '#67e8f9', glow: 'rgba(103,232,249,0.45)', icon: '💎' }
-];
+// One badge per type, five tiers (Phil, Nov 20 2026). Families, thresholds,
+// rewards and the older one-off badges each family replaces come from
+// badge-tiers.data.js (generated from functions/src/badgeTierFamilies.js).
+// The server decides awards; this only shows tiers, rewards and progress.
+// Kept in sync by tests/test-badge-tier-consolidation.js.
 var BADGE_TIER_TICKETS = { 1: 0, 2: 0, 3: 0, 4: 5, 5: 21 };
+var _BTD = (typeof window !== 'undefined' && window.BADGE_TIER_DATA) || null;
+var BADGE_TIER_NAMES = (_BTD && _BTD.tiers) ? _BTD.tiers.map(function(t) { return { name: t.name, color: t.color, glow: t.glow, icon: t.icon }; }) : [
+    { name: 'Bronze', color: '#cd7f32', glow: 'rgba(205,127,50,0.35)', icon: 'assets/badge-tiers/bronze.svg' },
+    { name: 'Silver', color: '#c0c7d1', glow: 'rgba(192,199,209,0.35)', icon: 'assets/badge-tiers/silver.svg' },
+    { name: 'Gold', color: '#facc15', glow: 'rgba(250,204,21,0.35)', icon: 'assets/badge-tiers/gold.svg' },
+    { name: 'Platinum', color: '#a78bfa', glow: 'rgba(167,139,250,0.4)', icon: 'assets/badge-tiers/platinum.svg' },
+    { name: 'Diamond', color: '#67e8f9', glow: 'rgba(103,232,249,0.45)', icon: 'assets/badge-tiers/diamond.svg' }
+];
 var BADGE_TIER_FAMILIES = {
     tctv_watch: {
-        label: 'Timechain TV Watcher', emoji: '📺', field: 'tctvLifetimeSeconds', unit: 60, unitLabel: 'min watched',
+        label: 'Timechain TV Watcher', emoji: '📺', cat: '📺 Timechain TV', field: 'tctvLifetimeSeconds', unit: 60, unitLabel: 'min watched', kind: 'live', active: true,
         how: 'Watch Timechain TV while signed in. Watch time is verified by the server, up to 3 hours a day.',
-        tiers: [[10, 10], [300, 150], [6000, 1000], [30000, 2500], [126000, 5000]]
+        tiers: [[10, 10], [300, 150], [6000, 1000], [30000, 2500], [126000, 5000]], legacy: {}
     },
     spark_citizen: {
-        label: 'Spark Citizen', emoji: '🏰', field: 'sparkCitizenCount', unit: 1, unitLabel: 'days',
+        label: 'Spark Citizen', emoji: '🏰', cat: '🏰 Citadel Spark', field: 'sparkCitizenCount', unit: 1, unitLabel: 'days', kind: 'live', active: true,
         how: 'Watch the in-app Citadel Spark teaser while signed in. The server credits one watch per day.',
-        tiers: [[1, 10], [3, 30], [7, 100], [14, 250], [28, 500]]
+        tiers: [[1, 10], [3, 30], [7, 100], [14, 250], [28, 500]], legacy: {}
     }
 };
+// older badge id -> { family, n }
+var BADGE_TIER_LEGACY = {};
+if (_BTD && _BTD.families) {
+    _BTD.families.forEach(function(f) {
+        BADGE_TIER_FAMILIES[f.id] = {
+            label: f.label, emoji: f.emoji, cat: f.cat, field: f.field, unit: f.fieldUnit || 1, unitLabel: f.unit,
+            kind: f.kind, active: !!f.active, array: !!f.array, skill: !!f.skill, how: f.how,
+            tiers: f.tiers.map(function(t, i) { return [t, f.xp[i]]; }), ot: f.ot, legacy: f.legacy || {}
+        };
+        Object.keys(f.legacy || {}).forEach(function(old) { BADGE_TIER_LEGACY[old] = { family: f.id, n: f.legacy[old] }; });
+    });
+}
 window.BADGE_TIER_FAMILIES = BADGE_TIER_FAMILIES;
 window.BADGE_TIER_TICKETS = BADGE_TIER_TICKETS;
+window.BADGE_TIER_LEGACY = BADGE_TIER_LEGACY;
 
+// Family for a tier id (chat_t3), a family id (chat), or an older one-off id (chat_100).
 window._badgeTierFamilyOf = function(id) {
-    var m = /^([a-z_]+)_t([1-5])$/.exec(String(id || ''));
-    return (m && Object.prototype.hasOwnProperty.call(BADGE_TIER_FAMILIES, m[1])) ? m[1] : null;
+    id = String(id || '');
+    if (Object.prototype.hasOwnProperty.call(BADGE_TIER_FAMILIES, id)) return id;
+    var m = /^([a-z_]+)_t([1-5])$/.exec(id);
+    if (m && Object.prototype.hasOwnProperty.call(BADGE_TIER_FAMILIES, m[1])) return m[1];
+    var hit = BADGE_TIER_LEGACY[id];
+    return hit ? hit.family : null;
 };
+
+// Highest tier a player holds in a family: tier ids, older badges they hold
+// (each proves the tier it maps to), or the server counter when it is on the
+// profile. 0 = not started.
+window._badgeTierHighest = function(family, earnedSet, user) {
+    var fam = BADGE_TIER_FAMILIES[family];
+    if (!fam) return { highest: 0, have: null };
+    var highest = 0;
+    var has = function(id) { try { return !!(earnedSet && earnedSet.has && earnedSet.has(id)); } catch (e) { return false; } };
+    for (var i = 1; i <= 5; i++) if (has(family + '_t' + i)) highest = i;
+    Object.keys(fam.legacy || {}).forEach(function(old) { var n = fam.legacy[old]; if (n > highest && has(old)) highest = n; });
+    var have = null;
+    if (user && fam.field) {
+        var v = user[fam.field];
+        if (fam.array && Array.isArray(v)) have = v.length;
+        else if (typeof v === 'number' && isFinite(v)) have = Math.max(0, Math.floor(v / (fam.unit || 1)));
+    }
+    if (have !== null) for (var j = 0; j < 5; j++) if (have >= fam.tiers[j][0] && j + 1 > highest) highest = j + 1;
+    return { highest: highest, have: have };
+};
+
+function _tierIconImg(n, size, locked) {
+    var t = BADGE_TIER_NAMES[(n || 1) - 1];
+    return '<img src="' + t.icon + '" alt="' + t.name + ' tier" width="' + size + '" height="' + size + '" loading="lazy" decoding="async" style="width:' + size + 'px;height:' + size + 'px;display:block;' + (locked ? 'filter:grayscale(1) opacity(0.35);' : '') + '">';
+}
 
 function _tierFmt(n) {
     n = Number(n) || 0;
@@ -2511,22 +2610,19 @@ window.showBadgeTiers = function(family) {
     var earnedSet;
     try { earnedSet = window.getEarnedBadges ? window.getEarnedBadges() : earnedBadges; } catch (e) { earnedSet = new Set(); }
     var cu = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null;
-    var raw = cu && typeof cu[fam.field] === 'number' && isFinite(cu[fam.field]) ? cu[fam.field] : null;
-    var have = raw === null ? null : Math.max(0, Math.floor(raw / (fam.unit || 1)));
-    var highest = 0;
-    for (var i = 1; i <= 5; i++) if (earnedSet && earnedSet.has && earnedSet.has(family + '_t' + i)) highest = i;
-    if (have !== null) {
-        for (var j = 0; j < 5; j++) if (have >= fam.tiers[j][0] && j + 1 > highest) highest = j + 1;
-    }
+    var _hv = window._badgeTierHighest(family, earnedSet, cu);
+    var have = _hv.have;
+    var highest = _hv.highest;
     var next = highest < 5 ? fam.tiers[highest] : null;
+    var famOt = fam.ot || [0, BADGE_TIER_TICKETS[2], BADGE_TIER_TICKETS[3], BADGE_TIER_TICKETS[4], BADGE_TIER_TICKETS[5]];
 
     var rows = '';
     for (var k = 0; k < 5; k++) {
-        var t = BADGE_TIER_NAMES[k], need = fam.tiers[k][0], xp = fam.tiers[k][1], ot = BADGE_TIER_TICKETS[k + 1] || 0;
+        var t = BADGE_TIER_NAMES[k], need = fam.tiers[k][0], xp = fam.tiers[k][1], ot = (fam.ot ? famOt[k] : BADGE_TIER_TICKETS[k + 1]) || 0;
         var done = k + 1 <= highest, isNext = k === highest;
         var pct = done ? 100 : (have === null || !isNext) ? 0 : Math.min(100, Math.floor((have / need) * 100));
         rows += '<li class="btm-row' + (done ? ' is-done' : '') + (isNext ? ' is-next' : '') + '" style="--tc:' + t.color + ';--tg:' + t.glow + ';">' +
-            '<div class="btm-medal" aria-hidden="true">' + t.icon + '</div>' +
+            '<div class="btm-medal">' + _tierIconImg(k + 1, 30, !done) + '</div>' +
             '<div class="btm-main">' +
                 '<div class="btm-head"><span class="btm-name">' + t.name + '</span>' +
                 '<span class="btm-state">' + (done ? '✅ Earned' : isNext ? 'Next up' : '🔒 Locked') + '</span></div>' +
@@ -2535,6 +2631,21 @@ window.showBadgeTiers = function(family) {
                 '<div class="btm-rewards"><span class="btm-chip">+' + _tierFmt(xp) + ' XP</span>' + (ot ? '<span class="btm-chip btm-ot">🎟️ ' + ot + ' Orange Tickets</span>' : '') + '</div>' +
             '</div></li>';
     }
+    // Older one-off badges this family replaces, and whether rewards are on yet.
+    var olds = Object.keys(fam.legacy || {});
+    var oldHtml = '';
+    if (olds.length) {
+        var cat = window.BADGE_CATALOG || {};
+        oldHtml = '<div class="btm-old"><div class="btm-old-h">Older badges now in this badge</div>' + olds.map(function(o) {
+            var c = cat[o] || {};
+            var nm = (c.name && c.name !== o) ? c.name : o;
+            var held = earnedSet && earnedSet.has && earnedSet.has(o);
+            return '<span class="btm-oldchip' + (held ? ' is-held' : '') + '" title="Counts as ' + BADGE_TIER_NAMES[Math.max(1, fam.legacy[o]) - 1].name + '">' + escapeHtml((c.emoji || '') + ' ' + nm) + (held ? ' ✓' : '') + '</span>';
+        }).join('') + '</div>';
+    }
+    var note = fam.active ? '' : (fam.kind === 'server' || fam.kind === 'verified')
+        ? 'New tier rewards switch on in the next update. Badges you already hold keep their XP.'
+        : 'Tier rewards switch on once this progress is tracked by the server. Badges you already hold keep their XP.';
     var summary = highest === 5 ? '💎 Maxed out. You hold every tier.'
         : (have !== null && next) ? (_tierFmt(Math.max(0, next[0] - have)) + ' more ' + _tierUnitLabel(Math.max(0, next[0] - have), fam.unitLabel.replace(/ watched$/, '')) + ' to ' + BADGE_TIER_NAMES[highest].name)
         : (highest ? 'You hold ' + BADGE_TIER_NAMES[highest - 1].name + '.' : 'Start earning to unlock Bronze.');
@@ -2557,7 +2668,12 @@ window.showBadgeTiers = function(family) {
         '#badgeTierModal .btm-row{display:flex;gap:10px;align-items:flex-start;padding:10px;border-radius:12px;border:1px solid var(--border,#333);background:var(--card-bg,#181818);opacity:0.7;}' +
         '#badgeTierModal .btm-row.is-done{opacity:1;border-color:var(--tc);box-shadow:0 0 12px var(--tg);}' +
         '#badgeTierModal .btm-row.is-next{opacity:1;border-color:var(--tc);border-style:dashed;}' +
-        '#badgeTierModal .btm-medal{font-size:1.5rem;width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--tg);flex-shrink:0;}' +
+        '#badgeTierModal .btm-medal{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--tg);flex-shrink:0;}' +
+        '#badgeTierModal .btm-note{font-size:0.72rem;color:var(--text-muted,#aaa);background:rgba(255,255,255,0.04);border:1px dashed var(--border,#333);border-radius:10px;padding:6px 8px;margin-bottom:10px;}' +
+        '#badgeTierModal .btm-old{margin-top:12px;}' +
+        '#badgeTierModal .btm-old-h{font-size:0.68rem;text-transform:uppercase;letter-spacing:1px;color:var(--text-faint,#888);font-weight:800;margin-bottom:6px;}' +
+        '#badgeTierModal .btm-oldchip{display:inline-block;font-size:0.68rem;padding:2px 8px;margin:0 4px 4px 0;border-radius:10px;border:1px solid var(--border,#333);color:var(--text-muted,#aaa);}' +
+        '#badgeTierModal .btm-oldchip.is-held{border-color:rgba(34,197,94,0.5);color:#86efac;}' +
         '#badgeTierModal .btm-main{flex:1;min-width:0;}' +
         '#badgeTierModal .btm-head{display:flex;justify-content:space-between;gap:6px;align-items:baseline;flex-wrap:wrap;}' +
         '#badgeTierModal .btm-name{font-weight:800;color:var(--tc);font-size:0.92rem;}' +
@@ -2575,7 +2691,8 @@ window.showBadgeTiers = function(family) {
             '<button type="button" class="btm-x" aria-label="Close">✕</button></div>' +
             '<div class="btm-how">' + escapeHtml(fam.how) + '</div>' +
             '<div class="btm-sum">' + summary + '</div>' +
-            '<ol>' + rows + '</ol>' +
+            (note ? '<div class="btm-note">' + escapeHtml(note) + '</div>' : '') +
+            '<ol>' + rows + '</ol>' + oldHtml +
         '</div>';
     function close() { ov.remove(); document.removeEventListener('keydown', onKey); }
     function onKey(ev) { if (ev.key === 'Escape') close(); }

@@ -34,7 +34,13 @@ function planPowBadges(rows, nowMs) {
         if (km > 0 && km < 1000) total += km;
         if (/^\d{4}-\d{2}-\d{2}$/.test(date)) perDay[date] = (perDay[date] || 0) + (km > 0 && km < 1000 ? km : 0);
     });
-    KM_TIERS.forEach(function (tier) { if (total >= tier[1]) ids.push(tier[0]); });
+    const badgeTiers = require('./badgeTiers');
+    if (badgeTiers.ACTIVE.pow_km) {
+        // Consolidated (phase 1): one Proof of Walk badge with five km tiers.
+        badgeTiers.ACTIVE.pow_km.tiers.forEach(function (row, i) { if (total >= row[0]) ids.push(badgeTiers.badgeId('pow_km', i + 1)); });
+    } else {
+        KM_TIERS.forEach(function (tier) { if (total >= tier[1]) ids.push(tier[0]); });
+    }
     if (Object.keys(perDay).some(function (d) { return perDay[d] >= MARATHON_KM; })) ids.push('pow_marathoner');
     // Streak of consecutive days ending today or yesterday (UTC).
     const today = dayKey(Number(nowMs) || Date.now());

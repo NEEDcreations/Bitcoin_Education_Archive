@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Resets, Timelines &amp; Odds | Bitcoin Quest</title>
-<meta name="description" content="Every Bitcoin Quest reset clock, the weekly BIP Breakthrough schedule, and the odds for the daily spin, gifts, locked ciphers, Satoshi's Favor and the raffle.">
+<meta name="description" content="Every Bitcoin Quest reset clock, the weekly BIP Breakthrough schedule, every badge and its five tiers, and the odds for the daily spin, gifts, locked ciphers, Satoshi's Favor and the raffle.">
 <meta name="theme-color" content="#0d0d14">
 <link rel="icon" type="image/svg+xml" href="/nacho-deer.svg">
 <style>
@@ -47,6 +47,33 @@
   .note a, .callout a { color:var(--accent); }
   .thisweek td { background:rgba(247,147,26,.08); }
   .pill { display:inline-block; background:var(--accent); color:#111; font-size:.66rem; font-weight:800; border-radius:999px; padding:1px 7px; margin-left:6px; vertical-align:middle; }
+  .tiers-row { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 6px; }
+  .tiers-row .t { display:flex; align-items:center; gap:6px; background:var(--card); border:1px solid var(--border); border-radius:999px; padding:4px 10px 4px 4px; font-size:.8rem; font-weight:700; }
+  .tiers-row img, .bchip img { width:22px; height:22px; display:block; }
+  details.bcat { background:var(--card); border:1px solid var(--border); border-radius:12px; margin-bottom:8px; }
+  details.bcat > summary { cursor:pointer; padding:10px 12px; font-weight:800; font-size:.9rem; list-style:none; display:flex; justify-content:space-between; gap:8px; min-height:44px; align-items:center; }
+  details.bcat > summary::-webkit-details-marker { display:none; }
+  details.bcat > summary::before { content:'▶'; color:var(--faint); font-size:.7rem; margin-right:6px; }
+  details.bcat[open] > summary::before { content:'▼'; }
+  details.bcat > summary span { color:var(--faint); font-weight:700; font-size:.78rem; }
+  .bfam { border-top:1px solid var(--border); padding:10px 12px; }
+  .bfam h3 { font-size:.9rem; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+  .bfam p { color:var(--muted); font-size:.8rem; margin:2px 0 6px; }
+  .bstat { font-size:.66rem; font-weight:800; border-radius:999px; padding:1px 7px; border:1px solid var(--border); color:var(--faint); }
+  .bstat.on { color:#86efac; border-color:rgba(34,197,94,.5); }
+  .bstat.next { color:var(--accent); border-color:rgba(247,147,26,.5); }
+  .bchips { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; }
+  .bchip { display:flex; flex-direction:column; align-items:center; text-align:center; gap:2px; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:10px; padding:6px 4px; font-size:.72rem; }
+  .bchip b { font-variant-numeric:tabular-nums; }
+  .bchip small { color:var(--faint); font-size:.64rem; }
+  ul.bone { list-style:none; border-top:1px solid var(--border); padding:8px 12px; }
+  ul.bone li { font-size:.8rem; padding:4px 0; color:var(--text); }
+  ul.bone li small { color:var(--faint); }
+  .btools { display:flex; gap:8px; margin:6px 0 10px; }
+  .btools button { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:999px; padding:8px 14px; font-weight:700; font-size:.8rem; min-height:40px; cursor:pointer; font-family:inherit; }
+  @media (max-width:640px) {
+    .bchips { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  }
   @media (max-width:640px) {
     td.when { white-space:normal; }
     th:nth-child(4), td:nth-child(4) { display:none; }
@@ -59,7 +86,7 @@
   <p>Every clock and every odds figure below is the one the server enforces, read from the code on November 20, 2026. Eastern times are Eastern Standard Time (UTC−5) until the clocks spring forward on March 14, 2027. A job locked to UTC then shows one hour later on an Eastern clock. A job locked to America/New_York stays on the same Eastern clock.</p>
   <a class="home" href="/">Back to Bitcoin Quest</a>
   <nav class="toc" aria-label="On this page">
-    <a href="#daily">Daily</a><a href="#weekly">Weekly</a><a href="#monthly">Monthly</a><a href="#other">Other</a><a href="#bip-breakthrough">BIP Breakthrough</a><a href="#odds">Odds</a>
+    <a href="#daily">Daily</a><a href="#weekly">Weekly</a><a href="#monthly">Monthly</a><a href="#other">Other</a><a href="#bip-breakthrough">BIP Breakthrough</a><a href="#odds">Odds</a><a href="#badges">Badges</a>
   </nav>
 </header>
 <main class="wrap" id="main">
@@ -266,7 +293,103 @@
     </tbody>
   </table>
   </div>
+
+  <h2 class="sec" id="badges">Badges</h2>
+  <div class="callout">
+    <p><b>One badge per type, five tiers.</b> Every badge you earn by doing something again and again (chat messages, spins, walks, wins and so on) is one badge with five tiers. Open it in the app to see what each tier takes and how close you are.</p>
+    <div class="tiers-row" aria-label="Tier icons">
+      <span class="t"><img src="/assets/badge-tiers/bronze.svg" alt="">Bronze</span><span class="t"><img src="/assets/badge-tiers/silver.svg" alt="">Silver</span><span class="t"><img src="/assets/badge-tiers/gold.svg" alt="">Gold</span><span class="t"><img src="/assets/badge-tiers/platinum.svg" alt="">Platinum</span><span class="t"><img src="/assets/badge-tiers/diamond.svg" alt="">Diamond</span>
+    </div>
+    <p>Tiers are timed the same for every badge type, for a player who plays about 30 minutes most days: Bronze on day one, Silver in about a week, Gold in about a month, Platinum in about 3 months and Diamond in about a year. Badges that depend on luck or skill (win streaks, lucky hashes) are the exception.</p>
+    <p>Older badges you already hold stay on your profile and count toward the matching tier. A tier pays once. Tiers you already qualify for when a badge type switches on are credited without paying again.</p>
+  </div>
+  <p class="note" id="badgeListNote">Rewards show what each tier pays. A badge marked <b>Rewards on</b> pays now, <b>Next update</b> switches on soon, and <b>Coming later</b> needs the server to track it first. Secret badges are not listed.</p>
+  <div class="btools"><button type="button" id="badgesOpenAll">Expand all</button><button type="button" id="badgesCloseAll">Collapse all</button></div>
+  <div id="badgeTierList"><noscript><p class="note">Turn on JavaScript to see the full badge list.</p></noscript></div>
 </main>
+<script src="/badge-tiers.data.js"></script>
+<script src="/badges.catalog.js"></script>
+<script data-badges>
+// Badges section. Built only from badge-tiers.data.js (generated from
+// functions/src/badgeTierFamilies.js) and badges.catalog.js, so it cannot drift
+// from the server. tests/test-badge-tier-consolidation.js checks it.
+(function (root) {
+  function el(tag, cls, text) { var e = root.document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function fmt(n) { return Number(n).toLocaleString('en-US'); }
+  function status(f) {
+    if (f.active) return ['on', 'Rewards on'];
+    if (f.kind === 'server' || f.kind === 'verified') return ['next', 'Next update'];
+    return ['', 'Coming later'];
+  }
+  function model(data, catalog) {
+    var cats = {};
+    function cat(name) { return cats[name] || (cats[name] = { name: name, families: [], singles: [] }); }
+    (data.families || []).forEach(function (f) { cat(f.cat || 'Other').families.push(f); });
+    Object.keys(data.oneOff || {}).forEach(function (c) {
+      data.oneOff[c].forEach(function (id) { if (catalog[id]) cat(c).singles.push({ id: id, row: catalog[id] }); });
+    });
+    if (data.chessPuzzles) cat('🏆 Milestones').singles.push({ id: 'chess', row: { name: 'Chess puzzles', emoji: '♟️', desc: data.chessPuzzles + ' single puzzle badges (also counted by Checkmate Hunter)', xp: 0 } });
+    return Object.keys(cats).sort(function (a, b) {
+      var s = function (x) { return x.replace(/^[^A-Za-z]+/, '').toLowerCase(); };
+      return s(a).localeCompare(s(b));
+    }).map(function (k) { return cats[k]; });
+  }
+  function render(box, data, catalog, wide) {
+    var groups = model(data, catalog);
+    groups.forEach(function (g) {
+      var d = el('details', 'bcat');
+      if (wide) d.open = true;
+      var sum = el('summary', null, g.name);
+      sum.appendChild(el('span', null, g.families.length + ' tiered · ' + g.singles.length + ' single'));
+      d.appendChild(sum);
+      g.families.forEach(function (f) {
+        var row = el('div', 'bfam');
+        row.setAttribute('data-family', f.id);
+        var h = el('h3', null, f.emoji + ' ' + f.label + ' ');
+        var st = status(f);
+        h.appendChild(el('span', 'bstat ' + st[0], st[1]));
+        row.appendChild(h);
+        row.appendChild(el('p', null, f.how));
+        var chips = el('div', 'bchips');
+        for (var i = 0; i < 5; i++) {
+          var t = data.tiers[i];
+          var c = el('div', 'bchip');
+          var img = el('img'); img.src = '/' + t.icon; img.alt = t.name + ' tier'; img.width = 22; img.height = 22; img.loading = 'lazy';
+          c.appendChild(img);
+          c.appendChild(el('b', null, fmt(f.tiers[i])));
+          c.appendChild(el('small', null, f.unit));
+          c.appendChild(el('small', null, '+' + fmt(f.xp[i]) + ' XP' + (f.ot[i] ? ' · ' + f.ot[i] + ' 🎟️' : '')));
+          chips.appendChild(c);
+        }
+        row.appendChild(chips);
+        d.appendChild(row);
+      });
+      if (g.singles.length) {
+        var ul = el('ul', 'bone');
+        g.singles.forEach(function (s) {
+          var r = s.row || {};
+          var li = el('li', null, (r.emoji || '🏅') + ' ' + (r.name && r.name !== s.id ? r.name : s.id) + ' ');
+          li.setAttribute('data-badge', s.id);
+          li.appendChild(el('small', null, (r.desc || '') + (r.xp ? ' (+' + fmt(r.xp) + ' XP)' : '')));
+          ul.appendChild(li);
+        });
+        d.appendChild(ul);
+      }
+      box.appendChild(d);
+    });
+    return groups;
+  }
+  root.__bqBadgeModel = model;
+  root.__bqBadgeRender = render;
+  var box = root.document && root.document.getElementById('badgeTierList');
+  if (!box || !root.BADGE_TIER_DATA) return;
+  var wide = !!(root.matchMedia && root.matchMedia('(min-width: 760px)').matches);
+  render(box, root.BADGE_TIER_DATA, root.BADGE_CATALOG || {}, wide);
+  function all(open) { var list = box.querySelectorAll('details.bcat'); for (var i = 0; i < list.length; i++) list[i].open = open; }
+  var a = root.document.getElementById('badgesOpenAll'); if (a) a.addEventListener('click', function () { all(true); });
+  var b = root.document.getElementById('badgesCloseAll'); if (b) b.addEventListener('click', function () { all(false); });
+})(window);
+</script>
 <script>
 // Rolls the BIP Breakthrough table forward. Must match functions/src/bipBreakthrough.js
 // (BIP_CATALOG order and bipForWeek). tests/test-resets-page.js checks both.

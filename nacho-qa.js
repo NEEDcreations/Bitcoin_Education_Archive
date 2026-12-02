@@ -5452,6 +5452,14 @@ window.nachoUnifiedAnswer = function(question, callback) {
     // ---- STEP 3: KB is the PRIMARY BRAIN (pure maximalism) ----
     var kbMatch = null;
     var liveMatch = typeof nachoLiveAnswer === 'function' ? nachoLiveAnswer(q) : null;
+    // Badge questions answer from the shared badge list (badge-search.js), the
+    // same records the in-app badge search shows.
+    if (!liveMatch && window.BadgeSearch && typeof window.BadgeSearch.nachoAnswer === 'function' && typeof window._badgeSearchRecords === 'function') {
+        try {
+            var badgeHit = window.BadgeSearch.nachoAnswer(window._badgeSearchRecords(), originalQ);
+            if (badgeHit) { callback(badgeHit); return; }
+        } catch (e) { /* fall through to the KB */ }
+    }
     kbMatch = liveMatch || findAnswer(q);
 
     // Resolve function-based answers (for dynamic content like Bitcoin's age)

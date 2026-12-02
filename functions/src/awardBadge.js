@@ -108,6 +108,10 @@ async function awardBadge(db, adminSdk, uid, rawBadgeId, opts) {
     const rule = badgeRules.ruleFor(badgeId);
     if (!rule) return { granted: false, success: false, reason: 'unknown', awarded: 0, xp: 0 };
     const verified = options.verified === true;
+    // Consolidated older id (phase 1): never awarded again, verified or not.
+    if (rule.retired) {
+        return { granted: false, success: true, retired: true, reason: 'retired', tierId: rule.retired.tierId, awarded: 0, xp: 0, badgeId: badgeId };
+    }
     if (rule.cosmetic && !verified) {
         return { granted: false, success: true, cosmetic: true, reason: 'cosmetic', awarded: 0, xp: 0, badgeId: badgeId };
     }

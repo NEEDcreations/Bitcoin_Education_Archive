@@ -264,25 +264,26 @@ test('badge screen lists Spark Citizen under Citadel Spark like Watcher, and the
         badgeShownXp: function (b) { return b && b.pts || 0; },
         _renderBadgeSets: function () { return ''; },
     };
-    // Prove the family section escapes catalog text (Red Team L1).
-    catCtx.window.BADGE_CATALOG.spark_citizen_t1.name = 'Bronze <img src=x onerror=alert(1)>';
-    catCtx.window.BADGE_CATALOG.spark_citizen_t1.desc = 'Watched "1" day';
-
     vm.runInNewContext(badges.slice(famStart, famEnd) + '\n' + badges.slice(htmlStart, htmlEnd), ctx);
     assert.ok(ctx.BADGE_TIER_FAMILIES.spark_citizen, 'spark_citizen family missing');
     assert.strictEqual(ctx.window._badgeTierFamilyOf('spark_citizen_t3'), 'spark_citizen');
     assert.strictEqual(ctx.window._badgeTierFamilyOf('tctv_watch_t1'), 'tctv_watch');
+    // Five-tier consolidation (Dec 2): ONE card per family, opened into its
+    // five tiers, instead of five separate tier cards. Prove the family card
+    // escapes its text (Red Team L1).
+    ctx.BADGE_TIER_FAMILIES.spark_citizen.label = 'Spark <img src=x onerror=alert(1)>';
+    ctx.BADGE_TIER_FAMILIES.spark_citizen.how = 'Watch "1" day';
     const html = ctx.getBadgeHTML();
     assert.ok(html.indexOf('Citadel Spark') !== -1, 'no Citadel Spark section');
-    assert.ok(html.indexOf('Prime Time') !== -1, 'no Prime Time / Watcher section');
-    assert.ok(html.indexOf('Bronze &lt;img src=x onerror=alert(1)&gt;') !== -1, 'badge.name was not escaped');
-    assert.ok(html.indexOf('Bronze <img') === -1, 'raw badge.name leaked into HTML');
-    assert.ok(html.indexOf('Watched &quot;1&quot; day') !== -1, 'badge.desc was not escaped');
-    ['spark_citizen_t1', 'spark_citizen_t2', 'spark_citizen_t3', 'spark_citizen_t4', 'spark_citizen_t5'].forEach((id) => {
-        assert.ok(html.indexOf('data-badge-id="' + id + '"') !== -1, id + ' missing from badge screen');
+    assert.ok(html.indexOf('Timechain TV') !== -1, 'no Timechain TV / Watcher section');
+    assert.ok(html.indexOf('Spark &lt;img src=x onerror=alert(1)&gt;') !== -1, 'family label was not escaped');
+    assert.ok(html.indexOf('Spark <img') === -1, 'raw family label leaked into HTML');
+    assert.ok(html.indexOf('Watch "1" day') === -1, 'raw how text leaked into HTML');
+    ['spark_citizen', 'tctv_watch'].forEach((id) => {
+        assert.strictEqual(html.split('data-badge-id="' + id + '"').length - 1, 1, id + ' should have exactly one card');
     });
-    ['tctv_watch_t1', 'tctv_watch_t2', 'tctv_watch_t3', 'tctv_watch_t4', 'tctv_watch_t5'].forEach((id) => {
-        assert.ok(html.indexOf('data-badge-id="' + id + '"') !== -1, id + ' missing from badge screen');
+    ['spark_citizen_t1', 'tctv_watch_t1'].forEach((id) => {
+        assert.ok(html.indexOf('data-badge-id="' + id + '"') === -1, id + ' should fold into its family card');
     });
 });
 

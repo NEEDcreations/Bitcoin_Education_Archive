@@ -153,22 +153,26 @@ test('orange tickets: Platinum 5, Diamond 21, others 0', () => {
 });
 const gf = require('../functions/scripts/backfill_tier_grandfather');
 test('grandfather: counter tiers only up to the current tier', () => {
-    const ids = gf.qualifyingTiers({ tctvLifetimeSeconds: 300 * 60 }).map((t) => t.id);
+    const ids = gf.qualifyingTiers({ tctvLifetimeSeconds: 300 * 60 }, ['tctv_watch']).map((t) => t.id);
     assert.deepStrictEqual(ids, ['tctv_watch_t1', 'tctv_watch_t2']);
-    assert.deepStrictEqual(gf.qualifyingTiers({}), []);
-    assert.deepStrictEqual(gf.qualifyingTiers({ tctvLifetimeSeconds: 599 }), []);
+    assert.deepStrictEqual(gf.qualifyingTiers({}, ['tctv_watch']), []);
+    assert.deepStrictEqual(gf.qualifyingTiers({ tctvLifetimeSeconds: 599 }, ['tctv_watch']), []);
 });
 test('grandfather: old badge ownership counts', () => {
-    const q = gf.qualifyingTiers({ badges: ['tctv_binge_watcher'] });
-    assert.deepStrictEqual(q.map((t) => t.id + ':' + t.reason), ['tctv_watch_t2:legacy_badge']);
-    const p = gf.qualifyingTiers({ visibleBadges: [{ id: 'tctv_watch_t4' }] });
+    const q = gf.qualifyingTiers({ badges: ['tctv_binge_watcher'] }, ['tctv_watch']);
+    // Nov 20: a held older badge also proves every lower tier (300 min >= 10 min),
+    // so Bronze is grandfathered too and can never pay later for the same progress.
+    assert.deepStrictEqual(q.map((t) => t.id + ':' + t.reason), ['tctv_watch_t1:legacy_badge', 'tctv_watch_t2:legacy_badge']);
+    const p = gf.qualifyingTiers({ visibleBadges: [{ id: 'tctv_watch_t4' }] }, ['tctv_watch']);
     assert.deepStrictEqual(p.map((t) => t.id + ':' + t.reason), ['tctv_watch_t4:profile']);
 });
-test('grandfather record pays nothing and is flagged', () => {
+test('grandfather record: already-paid stays 0 XP; counter-only pays the tier', () => {
     const fake = { firestore: { FieldValue: { serverTimestamp: () => 'ts' } } };
-    const r = gf.grandfatherRecord(fake, 'tctv_watch_t5', 'counter', '2026-11-02');
-    assert.strictEqual(r.xp, 0); assert.strictEqual(r.tickets, 0); assert.strictEqual(r.grandfathered, true);
-    assert.strictEqual(r.badge, 'tctv_watch_t5');
+    const zero = gf.grandfatherRecord(fake, 'tctv_watch_t5', 'legacy_badge', '2026-11-02');
+    assert.strictEqual(zero.xp, 0); assert.strictEqual(zero.tickets, 0); assert.strictEqual(zero.grandfathered, true);
+    assert.strictEqual(zero.badge, 'tctv_watch_t5');
+    const paid = gf.grandfatherRecord(fake, 'tctv_watch_t5', 'counter', '2026-11-02');
+    assert.ok(paid.xp > 0); assert.strictEqual(paid.grandfathered, false);
 });
 test('grandfather defaults to dry run; apply needs both flags', () => {
     assert.strictEqual(gf.parseArgs([]).apply, false);
@@ -180,8 +184,9 @@ test('grandfather defaults to dry run; apply needs both flags', () => {
 test('grandfather writes the badge_awards doc with create(), never set()', () => {
     const src = read('functions/scripts/backfill_tier_grandfather.js');
     assert.ok(src.includes("collection('badge_awards').doc(t.id)"));
-    assert.ok(src.includes('ref.create(') && !/ref\.set\(/.test(src));
-    assert.ok(!/email/i.test(src.replace(/no emails/g, '')));
+    assert.ok(src.includes('tx.create(op.ref') || src.includes('ref.create('));
+    assert.ok(!/ref\.set\(|awardRef\.set\(/.test(src));
+    assert.ok(!/email/i.test(src.replace(/no (uids, )?emails/g, '')));
 });
 test('awardBadge refuses to pay when an award doc already exists', () => {
     const src = read('functions/src/awardBadge.js');

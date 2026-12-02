@@ -187,6 +187,49 @@
         container.style.display = 'block';
     }
 
+
+    // Nacho answers badge questions from the SAME records the badge search
+    // uses (window._badgeSearchRecords), so search and Nacho can never
+    // disagree. Secret badges are already left out of those records until
+    // earned. Returns null unless the question is clearly about one badge.
+    var BADGE_WORDS = /\b(badges?|tiers?|bronze|silver|gold|platinum|diamond)\b/;
+    var FILLER = /\b(how|do|does|did|can|could|i|you|we|get|got|earn|earned|unlock|unlocked|the|a|an|what|whats|what s|is|are|about|tell|me|badges?|tiers?|for|of|to|it|my|next|bronze|silver|gold|platinum|diamond|in|on|reach|level|levels|work|works|nacho|please|pls|explain|mean|means)\b/g;
+    function esc(v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function nachoAnswer(records, question) {
+        var qn = normalize(question).replace(/[?!.,:;]/g, ' ');
+        if (!qn || !BADGE_WORDS.test(qn)) return null;
+        var core = qn.replace(FILLER, ' ').replace(/\s+/g, ' ').trim();
+        if (core.length < 3) return null;
+        var index = buildIndex(records || []);
+        var res = search(index, core, { pageSize: 1 });
+        if (!res.shown.length) return null;
+        var b = res.shown[0];
+        var row = null;
+        for (var i = 0; i < index.length; i++) if (index[i].badge === b) { row = index[i]; break; }
+        if (!row || rankOf(row, tokens(core).join(' ')) > 3) return null;
+        var lines = [];
+        lines.push('<strong>' + esc((b.emoji ? b.emoji + ' ' : '') + (b.name || b.id)) + '</strong>' + (b.category ? ' · ' + esc(b.category) : ''));
+        if (b.how) lines.push(esc(b.how));
+        if (b.tierRows && b.tierRows.length) {
+            lines.push(b.tierRows.map(function (t) { return esc(t); }).join('<br>'));
+        } else if (b.desc) {
+            lines.push(esc(b.desc));
+        }
+        if (b.earned) lines.push(b.tier ? 'You hold tier ' + Number(b.tier) + ' of 5.' : 'You have this one.');
+        if (b.pending) lines.push('The five-tier version switches on in a later update. Until then, the older badges in this family pay as they do today.');
+        var out = { type: 'badge', badgeId: b.id, answer: lines.join('<br><br>') };
+        // Family ids are [a-z0-9_] only, so this inline handler is safe.
+        if (b.tierRows && /^[a-z][a-z0-9_]*$/.test(String(b.id))) {
+            out.siteAction = 'if(typeof window.showBadgeTiers===\'function\')window.showBadgeTiers(\'' + b.id + '\');';
+            out.siteLabel = 'See all 5 tiers →';
+        }
+        return out;
+    }
+
     var active = -1;
     var lastQuery = '';
     var timer = null;
@@ -308,5 +351,6 @@
         search: search,
         render: render,
         install: install,
+        nachoAnswer: nachoAnswer,
     };
 });

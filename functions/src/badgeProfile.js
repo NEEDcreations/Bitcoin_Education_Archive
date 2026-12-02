@@ -114,8 +114,19 @@ function unbackedLegacyAward(user, badgeId, award) {
     return !!(award && award.source === 'legacy' && !serverHoldsBadge(user, badgeId));
 }
 
+// Back-pay lock docs and zero-XP grandfather docs prove no new earning (Red Team
+// F2): a held account's lock doc, or a record only marking a milestone an older
+// badge already paid, must not feed Badge Collector or any other count. Real
+// back-pay docs (xp > 0) and every doc written by a live award path still count.
+function awardIgnoredForCounts(award) {
+    if (!award) return false;
+    if (award.excludedPendingReview === true) return true;
+    if (award.grandfatherReason && !(Number(award.xp) > 0)) return true;
+    return false;
+}
+
 function awardCountsForBonus(user, badgeId, award) {
-    return !unbackedLegacyAward(user, badgeId, award);
+    return !unbackedLegacyAward(user, badgeId, award) && !awardIgnoredForCounts(award);
 }
 
 // Award docs are server proof, except a legacy row that no trusted field backs.
@@ -129,6 +140,7 @@ function countableAwardIds(user, rows) {
             const id = cleanBadgeId(row.id || row.badge);
             if (!id) return;
             const award = row.award || row;
+            if (awardIgnoredForCounts(award)) return;
             if (String(award.source || '') === 'legacy' && !backed.has(id) && !backed.has(ID_ALIASES[id] || id)) return;
             ids.push(id);
         });
@@ -139,6 +151,7 @@ function countableAwardIds(user, rows) {
         const id = cleanBadgeId(raw);
         if (!id) return;
         const row = map[raw] || {};
+        if (awardIgnoredForCounts(row)) return;
         if (String(row.source || '') === 'legacy' && !backed.has(id) && !backed.has(ID_ALIASES[id] || id)) return;
         ids.push(id);
     });
@@ -231,6 +244,7 @@ module.exports = {
     legacyAwardCounts: legacyAwardCounts,
     hiddenOnlyBadge: hiddenOnlyBadge,
     unbackedLegacyAward: unbackedLegacyAward,
+    awardIgnoredForCounts: awardIgnoredForCounts,
     awardCountsForBonus: awardCountsForBonus,
     countableAwardIds: countableAwardIds,
     heldIdsForCollection: heldIdsForCollection,
