@@ -1015,6 +1015,12 @@ async function _runGiftOpen(giftId) {
             _removeUnopenedGift(giftId);
             _syncOpenAllButton();
             if (!silent) _toast('Already opened');
+        } else if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(e, {
+            toast: 'Enter your authenticator code first.',
+            retry: function () { window.openSingleGift(giftId); }
+        })) {
+            delete _giftSettled[giftId];
+            _markGiftRow(giftId, null, true);
         } else {
             delete _giftSettled[giftId];
             _markGiftRow(giftId, null, true);
@@ -2207,7 +2213,14 @@ async function _decryptCipherModal(cipherId, cipherLabel, knownKey, opts) {
         err = 'No matching ' + cipherLabel + ' key';
     } else {
         try { result = await _callCF('decryptCipher', { cipherId: cipherId, keyId: key.id }); }
-        catch (e) { capErr = e; err = e.message || 'Could not open the cipher'; }
+        catch (e) {
+            capErr = e;
+            if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(e, { toast: 'Enter your authenticator code first.' })) {
+                err = 'Enter your authenticator code first.';
+            } else {
+                err = e.message || 'Could not open the cipher';
+            }
+        }
     }
     await anim;
 
@@ -2375,6 +2388,7 @@ window.showCipherClaim = function(win) {
             go.disabled = false;
             go.textContent = 'Pay me';
             if (typeof window.bqSatsAge18Handle === 'function' && window.bqSatsAge18Handle(e, (typeof currentUser !== 'undefined' ? currentUser : null))) return;
+            if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(e, { toast: 'Enter your authenticator code first.' })) return;
             _toast('❌ ' + (e.message || 'Payment failed'));
         }
     };
@@ -2462,6 +2476,7 @@ window.showPeerPickerForKeys = async function(keyIds) {
             } catch (e) {
                 b.disabled = false;
                 b.textContent = p.name;
+                if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(e, { toast: 'Enter your authenticator code first.' })) return;
                 _toast('❌ ' + (e.message || 'Could not send'));
             }
         };
@@ -2583,6 +2598,7 @@ window.showKeyPickerForPeer = async function(recipientUid, recipientName) {
         } catch (e) {
             send.disabled = false;
             send.textContent = 'Send keys';
+            if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(e, { toast: 'Enter your authenticator code first.' })) return;
             _toast('❌ ' + (e.message || 'Could not send'));
         }
     };

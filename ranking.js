@@ -553,6 +553,102 @@ function _isMfaBlock(e) {
     return msg.indexOf('Authenticator session required') !== -1 || msg.indexOf('phone verification') !== -1;
 }
 
+function _isAuthenticatorSessionError(e) {
+    var msg = (e && e.message) || '';
+    return msg.indexOf('Authenticator session required') !== -1;
+}
+
+function _totpEnabledOnClient() {
+    if (window._mfaStatus && window._mfaStatus.enabled) return true;
+    return !!(typeof currentUser !== 'undefined' && currentUser && currentUser.totpEnabled);
+}
+
+function _flushAuthSessionWaiters(ok) {
+    var waiters = window._authSessionWaiters || [];
+    window._authSessionWaiters = [];
+    waiters.forEach(function (fn) {
+        try { fn(ok); } catch (e) {}
+    });
+}
+
+// After a successful authenticator check, run any one-shot retries (daily
+// spin, and other XP/shop/claim actions that queued a follow-up).
+function _queueAuthSessionWaiter(fn) {
+    if (typeof fn !== 'function') return;
+    window._authSessionWaiters = window._authSessionWaiters || [];
+    window._authSessionWaiters.push(fn);
+}
+
+// Open the existing authenticator modal and resolve when a session exists
+// or when the modal is dismissed without one (Cancel signs the user out).
+window._promptAuthenticatorSession = function () {
+    return new Promise(function (resolve) {
+        var settled = false;
+        function done(ok) {
+            if (settled) return;
+            settled = true;
+            resolve(!!ok);
+        }
+        _queueAuthSessionWaiter(function () { done(true); });
+        if (typeof window._showTotpSignInChallenge !== 'function') {
+            _flushAuthSessionWaiters(false);
+            done(false);
+            return;
+        }
+        window._showTotpSignInChallenge();
+        var ov = document.getElementById('totpSignInOverlay');
+        if (!ov || typeof MutationObserver === 'undefined') return;
+        var mo = new MutationObserver(function () {
+            if (document.getElementById('totpSignInOverlay')) return;
+            mo.disconnect();
+            setTimeout(function () {
+                if (settled) return;
+                var has = typeof window._mfaSessionId === 'function' && !!window._mfaSessionId();
+                if (!has) _flushAuthSessionWaiters(false);
+                done(has);
+            }, 0);
+        });
+        mo.observe(document.body, { childList: true, subtree: false });
+    });
+};
+
+// If TOTP is on: reuse a stored session, else try totpResumeDevice, else
+// open the authenticator modal. Resolves true when a session is ready.
+window._prepareAuthenticatorSession = async function () {
+    var user = (typeof auth !== 'undefined' && auth && auth.currentUser) ? auth.currentUser : null;
+    if (!user || user.isAnonymous) return true;
+    if (typeof window._mfaSessionId === 'function' && window._mfaSessionId()) return true;
+    if (!_totpEnabledOnClient()) return true;
+    if (typeof window._serverTotpAllows === 'function') {
+        var allowed = await window._serverTotpAllows(user.uid);
+        if (allowed) return true;
+    }
+    return window._promptAuthenticatorSession();
+};
+
+// Shared catch helper for 2FA-gated callables. If this is an authenticator
+// session miss, show a clear toast, open the existing modal, and optionally
+// retry once after a successful code. Returns true when the caller should
+// stop its generic error path.
+window._handleAuthenticatorBlock = function (err, opts) {
+    opts = opts || {};
+    if (!_isAuthenticatorSessionError(err)) return false;
+    var toast = opts.toast || 'Enter your authenticator code first.';
+    if (typeof showToast === 'function') showToast(toast);
+    if (typeof opts.retry === 'function') {
+        var used = false;
+        _queueAuthSessionWaiter(function () {
+            if (used) return;
+            used = true;
+            try { opts.retry(); } catch (e) {}
+        });
+    }
+    if (typeof window._showTotpSignInChallenge === 'function') window._showTotpSignInChallenge();
+    return true;
+};
+
+window._isAuthenticatorSessionError = _isAuthenticatorSessionError;
+
 window._serverTotpAllows = async function (uid) {
     if (!uid || typeof firebase === 'undefined' || !firebase.functions) return true;
     var sessionId = '';
@@ -611,6 +707,7 @@ window._maybeOfferRecoveryCodes = async function () {
 };
 
 function _resumeAfterSecondFactor() {
+    _flushAuthSessionWaiters(true);
     if (window._pendingGuestLink && typeof tryLinkGuest === 'function') {
         window._pendingGuestLink = false;
         tryLinkGuest();
@@ -11424,6 +11521,7 @@ function accountDeleteRowHtml(user) {
                 })
                 .catch(function(e) {
                     if (btn) { btn.disabled = false; btn.textContent = '\u2764\ufe0f Donate XP for Charity'; }
+                    if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(e, { toast: 'Enter your authenticator code first.' })) return;
                     var _errMsg = (typeof friendlyCallableError === 'function' ? friendlyCallableError(e, 'Donation failed. Try again.') : (e.message || 'Donation failed. Try again.'));
                     if (typeof showToast === 'function') showToast('❌ ' + _errMsg, 4000);
                 });
@@ -14182,6 +14280,7 @@ window.claimCipherSats = async function() {
         return d;
     } catch (e) {
         var _ageAsked2 = typeof window.bqSatsAge18Handle === 'function' && window.bqSatsAge18Handle(e, currentUser);
+        if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(e, { toast: 'Enter your authenticator code first.' })) return;
         if (!_ageAsked2 && typeof showToast === 'function') showToast((e && e.message) || 'Could not claim cipher sats');
         return { success: false };
     } finally {
@@ -14522,6 +14621,13 @@ window.submitSatsClaim = async function() {
         }
     } catch(e) {
         console.error('Sats claim error:', e);
+        if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(e, { toast: 'Enter your authenticator code first.' })) {
+            window._satsClaimInProgress = false;
+            btn.disabled = false;
+            btn.textContent = '⚡ Send Sats to My Wallet';
+            btn.style.opacity = '1';
+            return;
+        }
         var errMsg = e.message || 'Claim failed - try again';
         if (typeof window.bqSatsAge18Handle === 'function') window.bqSatsAge18Handle(e, currentUser);
         if (typeof isSitewideCapError === 'function' && isSitewideCapError(e)) {
@@ -14792,6 +14898,7 @@ window._buyStreakFreeze = async function(amount) {
             }, 1000);
         }
     } catch (err) {
+        if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(err, { toast: 'Enter your authenticator code first.' })) return;
         var msg = err.message || 'Purchase failed';
         if (err.code === 'resource-exhausted') msg = err.message;
         if (typeof showToast === 'function') showToast('\u274c ' + msg);

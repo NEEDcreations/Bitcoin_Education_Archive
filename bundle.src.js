@@ -21923,8 +21923,9 @@ document.addEventListener('btcProfileSaved', function() {
             isSpinning = true;
             spinBtn.disabled = true;
             spinBtn.style.opacity = '0.6';
-            spinBtn.textContent = '🎰 Spinning...';
 
+            function beginDailySpin() {
+            spinBtn.textContent = '🎰 Spinning...';
             // Fire the callable on click. The wheel never picks a prize itself.
             var spinFn = (typeof firebase !== 'undefined' && firebase.functions) ? firebase.functions().httpsCallable('dailySpin') : null;
             var serverSpinPromise = spinFn ? spinFn({}) : Promise.resolve({ data: null });
@@ -21983,6 +21984,15 @@ document.addEventListener('btcProfileSaved', function() {
                     _closeSpinModal();
                     if (typeof window._dismissSpinReminder === 'function') window._dismissSpinReminder();
                     if (typeof showToast === 'function') showToast('🎡 You already spun today! Come back tomorrow!');
+                } else if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(err, {
+                    toast: 'Enter your authenticator code to spin.',
+                    retry: function () {
+                        if (window._dailySpinMfaRetried) return;
+                        window._dailySpinMfaRetried = true;
+                        if (spinBtn && !spinBtn.disabled) spinBtn.click();
+                    }
+                })) {
+                    return;
                 } else if (typeof showToast === 'function') {
                     showToast((msg === 'timeout') ? '⏳ The wheel took too long — try again.' : '❌ Spin failed — try again.');
                 }
@@ -22227,6 +22237,33 @@ document.addEventListener('btcProfileSaved', function() {
                     if (typeof window._dismissSpinReminder === 'function') window._dismissSpinReminder();
                 }
             }
+            }
+
+            var totpOn = (window._mfaStatus && window._mfaStatus.enabled) || (typeof currentUser !== 'undefined' && currentUser && currentUser.totpEnabled);
+            if (totpOn && typeof window._prepareAuthenticatorSession === 'function') {
+                spinBtn.textContent = '🔐 Checking...';
+                window._prepareAuthenticatorSession().then(function (ok) {
+                    if (!ok) {
+                        isSpinning = false;
+                        spinBtn.disabled = false;
+                        spinBtn.style.opacity = '';
+                        spinBtn.textContent = 'SPIN! 🎰';
+                        if (typeof showToast === 'function') showToast('Enter your authenticator code to spin.');
+                        return;
+                    }
+                    window._dailySpinMfaRetried = false;
+                    beginDailySpin();
+                }).catch(function () {
+                    isSpinning = false;
+                    spinBtn.disabled = false;
+                    spinBtn.style.opacity = '';
+                    spinBtn.textContent = 'SPIN! 🎰';
+                    if (typeof showToast === 'function') showToast('Enter your authenticator code to spin.');
+                });
+                return;
+            }
+            window._dailySpinMfaRetried = false;
+            beginDailySpin();
         });
 
         modal.addEventListener('click', function(e) { if (e.target === modal) _closeSpinModal(); });

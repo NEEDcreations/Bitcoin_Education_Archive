@@ -1873,6 +1873,7 @@ window._useQuestHint = function(qIdx) {
                 if (typeof showToast === 'function') showToast('💡 Hint used! One wrong answer eliminated. (' + d.hintTokens + ' remaining)');
             }
         }).catch(function(err) {
+            if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(err, { toast: 'Enter your authenticator code first.' })) return;
             var msg = (err && err.message) ? err.message : 'Hint failed';
             if (typeof showToast === 'function') showToast('❌ ' + msg);
             if (hintBtn) { hintBtn.disabled = false; hintBtn.textContent = '💡 Hint (' + ((currentUser && currentUser.hintTokens) || 0) + ')'; }
@@ -4200,6 +4201,7 @@ function _nookBuyItem(itemId, qty, btnEl) {
             setTimeout(function() { _renderNookSubTabs(); }, 300);
         }
     }).catch(function(err) {
+        if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(err, { toast: 'Enter your authenticator code first.' })) return;
         var msg = (err && err.message) ? err.message : 'Purchase failed';
         if (typeof showToast === 'function') showToast('❌ ' + msg);
         btnEl.disabled = false;
@@ -4234,6 +4236,7 @@ function _nookConvertXP(tickets, btnEl) {
             setTimeout(function() { _renderNookSubTabs(); }, 300);
         }
     }).catch(function(err) {
+        if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(err, { toast: 'Enter your authenticator code first.' })) return;
         var msg = (err && err.message) ? err.message : 'Conversion failed';
         if (typeof showToast === 'function') showToast('❌ ' + msg);
         btnEl.disabled = false;
@@ -4655,6 +4658,7 @@ window._nookActivateHashBooster = function(btnEl) {
             _renderNookSubTabs();
         }
     }).catch(function(err) {
+        if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(err, { toast: 'Enter your authenticator code first.' })) return;
         var msg = (err && err.message) ? err.message : 'Activation failed';
         if (typeof showToast === 'function') showToast('❌ ' + msg);
         btnEl.disabled = false;
@@ -4677,6 +4681,7 @@ window._nookActivateSpamHasher = function(btnEl) {
             _renderNookSubTabs();
         }
     }).catch(function(err) {
+        if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(err, { toast: 'Enter your authenticator code first.' })) return;
         var msg = (err && err.message) ? err.message : 'Activation failed';
         if (typeof showToast === 'function') showToast('❌ ' + msg);
         btnEl.disabled = false;
@@ -4705,6 +4710,7 @@ window._nookActivateDoubleXP = function(btnEl) {
             _renderNookSubTabs();
         }
     }).catch(function(err) {
+        if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(err, { toast: 'Enter your authenticator code first.' })) return;
         var msg = (err && err.message) ? err.message : 'Activation failed';
         if (typeof showToast === 'function') showToast('❌ ' + msg);
         btnEl.disabled = false;
@@ -4734,6 +4740,7 @@ window._nookUseBonusSpin = function(btnEl) {
             }, 400);
         }
     }).catch(function(err) {
+        if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(err, { toast: 'Enter your authenticator code first.' })) return;
         var msg = (err && err.message) ? err.message : 'Failed to use bonus spin';
         if (typeof showToast === 'function') showToast('❌ ' + msg);
         btnEl.disabled = false;
@@ -5173,6 +5180,7 @@ function _renderCharityTabInner(body) {
             if (btn) { btn.disabled = false; btn.textContent = '❤️ Donate XP for Charity'; }
         }).catch(function(e) {
             if (btn) { btn.disabled = false; btn.textContent = '❤️ Donate XP for Charity'; }
+            if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(e, { toast: 'Enter your authenticator code first.' })) return;
             if (typeof showToast === 'function') showToast('❌ ' + (typeof friendlyCallableError === 'function' ? friendlyCallableError(e, 'Donation failed. Try again.') : (e.message || 'Donation failed. Try again.')), 4000);
         });
     };
@@ -7272,7 +7280,7 @@ window._raidContribute = function(metric, amount, detail) {
                     if (typeof showToast === 'function') showToast('⚔️ ' + Math.round(r.data.damage) + ' dmg dealt to ' + (window._currentRaidBoss && window._currentRaidBoss.name ? window._currentRaidBoss.name : 'Raid Boss') + '!' + _hpLeft);
                 }
             }
-        }).catch(function(e) { console.error('[RAID] Error:', e.message); });
+        }).catch(function(e) { if (typeof window._handleAuthenticatorBlock === 'function' && window._handleAuthenticatorBlock(e, { toast: 'Enter your authenticator code first.' })) return; console.error('[RAID] Error:', e.message); });
     } catch(e) { console.error('[RAID] Exception:', e); }
 };
 
