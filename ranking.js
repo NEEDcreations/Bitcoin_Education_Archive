@@ -12589,6 +12589,14 @@ function goToSignInMethods() {
 }
 window.goToSignInMethods = goToSignInMethods;
 
+function raceSignOutStep(promise, ms) {
+    ms = (typeof ms === 'number' && isFinite(ms) && ms >= 0) ? ms : 1500;
+    return Promise.race([
+        Promise.resolve(promise).catch(function () {}),
+        new Promise(function (resolve) { setTimeout(resolve, ms); })
+    ]);
+}
+
 async function signOutUser(force) {
     if (force !== true) {
         var warning = signOutWarningForAccount(
@@ -12602,33 +12610,31 @@ async function signOutUser(force) {
     }
     var warnEl = document.getElementById('signOutLinkWarning');
     if (warnEl) warnEl.remove();
-    // Drop this device's push token before the session ends. Otherwise the
-    // next person on a shared phone keeps receiving the previous account's
-    // notifications, including DM previews.
+    // Capture tokens before storage is cleared. These requests need the
+    // current session, so they start now and must not block the UI.
     var pushUid = (typeof auth !== 'undefined' && auth.currentUser) ? auth.currentUser.uid : '';
     var pushDevice = '';
     try { pushDevice = localStorage.getItem('btc_push_device') || ''; } catch (e) {}
+    var mfaDeviceToken = '';
+    try { if (pushUid) mfaDeviceToken = localStorage.getItem('btc_mfa_device_' + pushUid) || ''; } catch (e) {}
+    var cleanupJobs = [];
     try {
         if (pushUid && /^[A-Za-z0-9_-]{8,64}$/.test(pushDevice) && typeof db !== 'undefined') {
-            await db.collection('push_tokens').doc(pushUid).collection('devices').doc(pushDevice).delete();
+            cleanupJobs.push(db.collection('push_tokens').doc(pushUid).collection('devices').doc(pushDevice).delete());
         }
     } catch (e) {}
     try {
         if (typeof firebase !== 'undefined' && firebase.messaging) {
-            await firebase.messaging().deleteToken();
+            cleanupJobs.push(firebase.messaging().deleteToken());
         }
     } catch (e) {}
-    var mfaDeviceToken = '';
-    try { if (pushUid) mfaDeviceToken = localStorage.getItem('btc_mfa_device_' + pushUid) || ''; } catch (e) {}
     if (mfaDeviceToken && typeof firebase !== 'undefined' && firebase.functions) {
         try {
-            await firebase.functions().httpsCallable('totpRevokeDevice')({ deviceToken: mfaDeviceToken });
+            cleanupJobs.push(firebase.functions().httpsCallable('totpRevokeDevice')({ deviceToken: mfaDeviceToken }));
         } catch (e) {}
     }
-    // [AUDIT FIX M5] Clear caches on sign-out for shared device security
-    if ('caches' in window) {
-        try { var keys = await caches.keys(); keys.forEach(function(k) { caches.delete(k); }); } catch(e) {}
-    }
+    // Sign the profile out of the UI immediately. Local account data is
+    // cleared now so a shared device does not keep the previous profile.
     clearTotpHold();
     clearTotpVerified();
     clearAuthDisplay();
@@ -12638,7 +12644,24 @@ async function signOutUser(force) {
         try { window.btcAuthDisplay.hideSigningShell(); } catch (eShellOut) {}
     }
     if (typeof window.bqClearTopicDrafts === 'function') window.bqClearTopicDrafts();
-    await auth.signOut();
+    try {
+        var settingsModal = document.getElementById('usernameModal');
+        if (settingsModal) {
+            settingsModal.classList.remove('open');
+            settingsModal.style.zIndex = '';
+        }
+    } catch (eCloseSettings) {}
+    // Network cleanup is capped at 1.5s so a slow connection cannot leave
+    // the player waiting on the Sign Out button. The app and image caches
+    // stay in place so the reload is not a cold download of the app shell.
+    var cleanup = Promise.all(cleanupJobs.map(function (job) {
+        return Promise.resolve(job).catch(function () {});
+    }));
+    await raceSignOutStep(cleanup, 1500);
+    var signedOut = (typeof auth !== 'undefined' && auth && auth.signOut)
+        ? auth.signOut()
+        : Promise.resolve();
+    await raceSignOutStep(signedOut, 1500);
     location.reload();
 }
 

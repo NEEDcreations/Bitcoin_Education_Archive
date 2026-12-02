@@ -113,7 +113,7 @@ test('ranking drops the snapshot on sign-out, delete, and a different uid', () =
     const path = require('path');
     const src = fs.readFileSync(path.join(__dirname, '..', 'ranking.js'), 'utf8');
     const signOutAt = src.indexOf('async function signOutUser');
-    const signOut = src.slice(signOutAt, signOutAt + 2800);
+    const signOut = src.slice(signOutAt, src.indexOf('window.hideUsernamePrompt', signOutAt));
     assert.ok(signOut.indexOf('clearAuthDisplay()') !== -1);
     assert.ok(signOut.indexOf('clearAuthDisplay()') < signOut.indexOf('auth.signOut()'));
     const delAt = src.indexOf('window.confirmDeleteAccount');
@@ -395,7 +395,7 @@ test('2FA verified flag is stored and compared per uid', () => {
     const listen = src.slice(listenAt, listenAt + 500);
     assert.ok(listen.indexOf('syncTotpVerified(user)') !== -1);
     const signOutAt = src.indexOf('async function signOutUser');
-    const signOut = src.slice(signOutAt, signOutAt + 2800);
+    const signOut = src.slice(signOutAt, src.indexOf('window.hideUsernamePrompt', signOutAt));
     assert.ok(signOut.indexOf('clearTotpVerified()') !== -1);
     assert.ok(signOut.indexOf('clearTotpVerified()') < signOut.indexOf('auth.signOut()'));
     assert.strictEqual(src.indexOf('_btcTotpVerified = true'), -1);
