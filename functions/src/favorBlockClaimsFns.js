@@ -120,6 +120,12 @@ function factory(functionsV1, deps) {
         // Sats need a confirmed 18+ answer (fields set by confirmAge18).
         const age18 = require('./age18Sats').assess(u);
         if (!age18.ok) return { ok: false, code: 'age_18_required', reason: age18.reason, error: age18.error };
+        // Premium-only sats claims (flag off by default). After 18+, before any payout hold or reservation.
+        const premium = await require('./premiumGate').check(db, uid, Date.now());
+        if (!premium.ok) {
+            if (premium.retryable) return { ok: false, code: 'unavailable' };
+            return { ok: false, code: 'premium_required', reason: premium.reason, error: premium.error };
+        }
         const ledger = await db.collection('faucet_ledger').doc(uid).get();
         const ledgerBanned = ledger.exists && (ledger.data() || {}).banned === true;
         const accountTombstone = require('./accountTombstone');

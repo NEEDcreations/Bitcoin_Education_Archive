@@ -439,6 +439,28 @@ test('banned, deleted and merged accounts are refused by the account gate', asyn
     assert.strictEqual(h.pays.length, 0);
 });
 
+test('premium_required from the account gate is a friendly refusal: block saved, nothing reserved or paid', async function () {
+    const h = makeHarness();
+    await freeze(h, 1);
+    h.gate = function () { return { ok: false, code: 'premium_required', reason: 'premium_required', error: 'x' }; };
+    const r = await h.svc.claim(ctx(BOB), { epoch: 1, block: 3 });
+    assert.strictEqual(r.success, false);
+    assert.strictEqual(r.code, 'premium_required');
+    assert.strictEqual(r.reason, 'premium_required');
+    assert.strictEqual(r.url, '/premium');
+    assert.ok(/Premium perk/.test(r.error) && /block is saved/.test(r.error));
+    assert.strictEqual(h.pays.length, 0);
+    assert.strictEqual(keys(h, 'sf_block_claims/').length, 0, 'no reservation');
+    // The retryable read failure stays the plain unavailable answer.
+    h.gate = function () { return { ok: false, code: 'unavailable' }; };
+    const u = await h.svc.claim(ctx(BOB), { epoch: 1, block: 3 });
+    assert.strictEqual(u.code, 'unavailable');
+    // Once Premium is active the same block pays normally.
+    h.gate = function () { return { ok: true }; };
+    const ok = await h.svc.claim(ctx(BOB), { epoch: 1, block: 3 });
+    assert.strictEqual(ok.success, true);
+});
+
 test('a re-created account (new uid) cannot claim the old account\'s block', async function () {
     const h = makeHarness();
     await freeze(h, 1);

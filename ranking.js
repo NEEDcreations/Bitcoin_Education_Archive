@@ -14168,6 +14168,7 @@ window.claimCipherSats = async function() {
         var d = (res && res.data) || {};
         if (!d.success) {
             var _ageAsked = typeof window.bqSatsAge18Handle === 'function' && window.bqSatsAge18Handle(d, currentUser);
+            if (!_ageAsked) _ageAsked = typeof window.bqSatsPremiumHandle === 'function' && window.bqSatsPremiumHandle(d);
             if (!_ageAsked && typeof showToast === 'function') showToast(d.error || 'Could not claim cipher sats');
             return d;
         }
@@ -14182,6 +14183,7 @@ window.claimCipherSats = async function() {
         return d;
     } catch (e) {
         var _ageAsked2 = typeof window.bqSatsAge18Handle === 'function' && window.bqSatsAge18Handle(e, currentUser);
+        if (!_ageAsked2) _ageAsked2 = typeof window.bqSatsPremiumHandle === 'function' && window.bqSatsPremiumHandle(e);
         if (!_ageAsked2 && typeof showToast === 'function') showToast((e && e.message) || 'Could not claim cipher sats');
         return { success: false };
     } finally {
@@ -14507,6 +14509,10 @@ window.submitSatsClaim = async function() {
         } else {
             var errMsg = (result.data && result.data.error) ? result.data.error : 'Claim failed - try again';
             if (typeof window.bqSatsAge18Handle === 'function') window.bqSatsAge18Handle(result.data, currentUser);
+            if (typeof window.bqSatsPremiumHandle === 'function' && window.bqSatsPremiumHandle(result.data)) {
+                var _pmEl = document.getElementById('satsClaimOverlay');
+                if (_pmEl) _pmEl.remove();
+            }
             if (typeof isSitewideCapError === 'function' && isSitewideCapError(null, result.data)) {
                 if (typeof showSitewideCapCard === 'function') showSitewideCapCard();
             }
@@ -14524,6 +14530,10 @@ window.submitSatsClaim = async function() {
         console.error('Sats claim error:', e);
         var errMsg = e.message || 'Claim failed - try again';
         if (typeof window.bqSatsAge18Handle === 'function') window.bqSatsAge18Handle(e, currentUser);
+        if (typeof window.bqSatsPremiumHandle === 'function' && window.bqSatsPremiumHandle(e)) {
+            var _pmEl2 = document.getElementById('satsClaimOverlay');
+            if (_pmEl2) _pmEl2.remove();
+        }
         if (typeof isSitewideCapError === 'function' && isSitewideCapError(e)) {
             if (typeof showSitewideCapCard === 'function') showSitewideCapCard();
         }

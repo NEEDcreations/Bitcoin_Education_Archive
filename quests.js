@@ -3618,6 +3618,7 @@ function _loadPoolEpoch() {
                 _sfClaimByEpoch[epochNum] = list;
             }
             var _ageAsked = !d.success && typeof window.bqSatsAge18Handle === 'function' && window.bqSatsAge18Handle(d, (typeof currentUser !== 'undefined' ? currentUser : null));
+            if (!d.success && !_ageAsked) _ageAsked = typeof window.bqSatsPremiumHandle === 'function' && window.bqSatsPremiumHandle(d);
             if (!_ageAsked && typeof showToast === 'function') showToast(d.success ? '\u26a1 Favor sats sent!' : (d.error || 'Claim failed. Your block is saved.'));
             if (!d.success && btn) { btn.disabled = false; btn.textContent = '\u26a1 Claim'; }
             var inner = document.getElementById('sfPoolEpochInner');

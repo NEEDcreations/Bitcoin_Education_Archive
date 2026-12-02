@@ -175,6 +175,7 @@ const bolt11 = require('bolt11');
 const dns = require('dns').promises;
 const faucetGuard = require('./src/faucetGuard');
 const age18Sats = require('./src/age18Sats');
+const premiumGate = require('./src/premiumGate');
 const sitewideCaps = require('./src/sitewideCaps');
 const payFailGuard = require('./src/payFailGuard');
 const rewardNotify = require('./src/rewardNotify');
@@ -1733,6 +1734,13 @@ exports.claimSats = functionsV1.runWith({
     const ageSnap = await db.collection('users').doc(uid).get();
     const preAge18 = age18Sats.assess(ageSnap.exists ? ageSnap.data() : null);
     if (!preAge18.ok) return age18Sats.responseFor(preAge18);
+
+    // Premium-only sats claims (flag config/premiumOnlySatsClaims, default off).
+    // After the 18+ check so an under-18 player is never sent an upsell, and
+    // before Turnstile and any reservation. Fails closed (retryable) when the
+    // flag or entitlement cannot be read.
+    const premiumVerdict = await premiumGate.check(db, uid, Date.now());
+    if (!premiumVerdict.ok) return premiumGate.responseFor(premiumVerdict);
 
     const tsToken = data.turnstileToken || '';
     const tsValid = await verifyTurnstile(tsToken, null);

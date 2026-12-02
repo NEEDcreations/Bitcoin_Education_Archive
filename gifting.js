@@ -2364,6 +2364,7 @@ window.showCipherClaim = function(win) {
                 go.disabled = false;
                 go.textContent = 'Pay me';
                 if (typeof window.bqSatsAge18Handle === 'function' && window.bqSatsAge18Handle(d, (typeof currentUser !== 'undefined' ? currentUser : null))) return;
+                if (typeof window.bqSatsPremiumHandle === 'function' && window.bqSatsPremiumHandle(d)) return;
                 _toast('❌ ' + (d.error || 'Payment failed'));
                 return;
             }
@@ -2375,6 +2376,7 @@ window.showCipherClaim = function(win) {
             go.disabled = false;
             go.textContent = 'Pay me';
             if (typeof window.bqSatsAge18Handle === 'function' && window.bqSatsAge18Handle(e, (typeof currentUser !== 'undefined' ? currentUser : null))) return;
+            if (typeof window.bqSatsPremiumHandle === 'function' && window.bqSatsPremiumHandle(e)) return;
             _toast('❌ ' + (e.message || 'Payment failed'));
         }
     };

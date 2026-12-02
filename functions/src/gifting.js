@@ -19,6 +19,7 @@ const { NWCClient } = require('@getalby/sdk');
 const { updatePeerLevelAfterGift } = require('./peerLevel');
 const faucetGuard = require('./faucetGuard');
 const age18Sats = require('./age18Sats');
+const premiumGate = require('./premiumGate');
 const payFailGuard = require('./payFailGuard');
 const { rollCipherReward, satsDisposition, ALLOWED_SATS_AMOUNTS } = require('./cipherReward');
 const {
@@ -1228,6 +1229,9 @@ const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, enforceAppChec
     if (!winId || winId.length > 128) throw httpsError('invalid-argument', 'Invalid win');
     const preAge18 = await age18Precheck(uid);
     if (!preAge18.ok) throw age18Sats.errorFor(functionsV1.https.HttpsError, preAge18);
+    // Premium-only sats claims (flag off by default): after 18+, before the wallet.
+    const premiumVerdict = await premiumGate.check(db, uid, Date.now());
+    if (!premiumVerdict.ok) throw premiumGate.errorFor(functionsV1.https.HttpsError, premiumVerdict);
     if (!nwcUrl()) throw httpsError('failed-precondition', 'Prize wallet is not configured yet. Phil can pay this from the admin list.');
     const accountTombstone = require('./accountTombstone');
     const emailChange = require('./emailChange');
@@ -1814,6 +1818,9 @@ const claimCipherSats = functionsV1.runWith({
     const uid = requireUser(context);
     const preAge18 = await age18Precheck(uid);
     if (!preAge18.ok) return age18Sats.responseFor(preAge18);
+    // Premium-only sats claims (flag off by default): after 18+, before the wallet.
+    const premiumVerdict = await premiumGate.check(db, uid, Date.now());
+    if (!premiumVerdict.ok) return premiumGate.responseFor(premiumVerdict);
     if (!nwcUrl()) throw httpsError('failed-precondition', 'Prize wallet is not configured yet.');
     const accountTombstone = require('./accountTombstone');
     const emailChange = require('./emailChange');

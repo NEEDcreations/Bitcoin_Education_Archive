@@ -11,6 +11,8 @@
 // bqSatsAge18Check(user) runs before a sats action and re-shows this prompt
 // when the age is unconfirmed. bqSatsAge18Handle(responseOrError) does the same
 // when a payout callable answers with code age_18_required.
+// bqSatsPremiumHandle(responseOrError) shows a friendly Premium upsell when a
+// payout callable answers premium_required (flag-gated, off by default).
 // The guardian step cannot be skipped: no Not now, no close button, no
 // Escape, and a tab-session dismiss is ignored for a saved under-18 answer
 // that still lacks the guardian checkbox.
@@ -755,7 +757,88 @@
         return true;
     }
 
+    // Premium-only sats claims (server flag, off by default). A payout callable
+    // answers premium_required: either a returned { success: false, code } body
+    // or a thrown HttpsError with details.code. The age answer always wins, so
+    // an age_18_required answer never reaches this upsell.
+    var PREMIUM_CODE = 'premium_required';
+    var PREMIUM_OVERLAY_ID = 'premiumSatsOverlay';
+    var PREMIUM_URL = '/premium';
+    var PREMIUM_COPY = {
+        title: 'Sats claims are a Premium perk',
+        body: 'Your sats are safe and keep adding up. Join Premium to claim them.',
+        cta: 'See Premium',
+        later: 'Not now'
+    };
+
+    function isPremiumRequired(x) {
+        if (!x || typeof x !== 'object') return false;
+        if (x.code === PREMIUM_CODE) return true;
+        var d = x.details;
+        if (d && typeof d === 'object' && d.code === PREMIUM_CODE) return true;
+        if (x.data && typeof x.data === 'object' && x.data.code === PREMIUM_CODE) return true;
+        return false;
+    }
+
+    function showPremiumUpsell() {
+        var document = root.document;
+        if (!document || !document.body || !document.createElement) return;
+        if (document.getElementById(PREMIUM_OVERLAY_ID)) return;
+        var overlay = document.createElement('div');
+        overlay.id = PREMIUM_OVERLAY_ID;
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-labelledby', 'premiumSatsTitle');
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:100040;background:rgba(15,23,42,0.72);display:flex;align-items:center;justify-content:center;padding:20px;';
+        if (typeof root._bqAboveModalsZ === 'function') {
+            try { overlay.style.zIndex = String(root._bqAboveModalsZ(100040)); } catch (eZ) {}
+        }
+        var card = document.createElement('div');
+        card.style.cssText = 'background:#1e293b;border:1px solid #334155;border-radius:20px;padding:26px 22px 20px;max-width:340px;width:100%;text-align:center;color:#e2e8f0;font-family:inherit;box-shadow:0 16px 40px rgba(15,23,42,0.45);';
+        var title = document.createElement('div');
+        title.id = 'premiumSatsTitle';
+        title.style.cssText = 'font-weight:900;font-size:1.05rem;color:#f7931a;margin-bottom:8px;';
+        title.textContent = PREMIUM_COPY.title;
+        var body = document.createElement('div');
+        body.style.cssText = 'font-size:0.88rem;line-height:1.45;color:#cbd5e1;margin-bottom:16px;';
+        body.textContent = PREMIUM_COPY.body;
+        var go = document.createElement('a');
+        go.setAttribute('href', PREMIUM_URL);
+        go.textContent = PREMIUM_COPY.cta;
+        go.style.cssText = 'min-height:44px;width:100%;box-sizing:border-box;padding:10px 16px;background:#f7931a;color:#000;border:none;border-radius:12px;font-size:0.95rem;font-weight:800;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;margin-bottom:8px;';
+        var later = document.createElement('button');
+        later.type = 'button';
+        later.textContent = PREMIUM_COPY.later;
+        later.style.cssText = BUTTON_STYLE;
+        function closePremium() {
+            if (document.removeEventListener) document.removeEventListener('keydown', onKey, true);
+            if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        }
+        function onKey(e) {
+            if (e && e.key === 'Escape') { if (e.stopPropagation) e.stopPropagation(); closePremium(); }
+        }
+        later.addEventListener('click', closePremium);
+        overlay.addEventListener('click', function (e) { if (e.target === overlay) closePremium(); });
+        if (document.addEventListener) document.addEventListener('keydown', onKey, true);
+        card.appendChild(title);
+        card.appendChild(body);
+        card.appendChild(go);
+        card.appendChild(later);
+        overlay.appendChild(card);
+        document.body.appendChild(overlay);
+    }
+
+    // Returns true when x was a premium_required answer (the upsell is shown),
+    // so the caller can skip its generic error toast.
+    function satsPremiumHandle(x) {
+        if (!isPremiumRequired(x)) return false;
+        showPremiumUpsell();
+        return true;
+    }
+
     setHelper(false);
+    root.bqSatsPremiumHandle = satsPremiumHandle;
+    root.bqIsPremiumRequired = isPremiumRequired;
     root.bqAgeConfirmCopy = COPY;
     root.bqAgeConfirmed18FromUser = isConfirmed;
     root.bqAgeUnder18FromUser = isUnder18;
