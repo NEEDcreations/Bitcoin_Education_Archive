@@ -188,7 +188,11 @@ function buildCSP(nonce, opts) {
             " https://pagead2.googlesyndication.com" +  // AdSense (RLDA-40)
             " https://www.googletagservices.com" +
             " https://adservice.google.com" +
-            " https://fundingchoicesmessages.google.com", // AdSense Privacy & messaging / Funding Choices
+            " https://fundingchoicesmessages.google.com" +
+            " https://www.googleadservices.com" +
+            " https://securepubads.g.doubleclick.net" +
+            " https://ep1.adtrafficquality.google" +
+            " https://ep2.adtrafficquality.google", // AdSense Privacy & messaging / Funding Choices
 
         // connect-src: every outbound fetch / WebSocket the app makes
         "connect-src 'self'" +
@@ -219,7 +223,10 @@ function buildCSP(nonce, opts) {
             " https://*.doubleclick.net" +
             " https://adservice.google.com" +
             " https://acceptable.a-ads.com" +
-            " https://fundingchoicesmessages.google.com",
+            " https://fundingchoicesmessages.google.com" +
+            " https://www.googleadservices.com" +
+            " https://ep1.adtrafficquality.google" +
+            " https://ep2.adtrafficquality.google",
 
         "img-src 'self' data: blob: https:",         // Broad: GIF picker, user avatars, YouTube thumbs
 
@@ -260,6 +267,10 @@ function buildCSP(nonce, opts) {
             " https://tpc.googlesyndication.com" +
             " https://pagead2.googlesyndication.com" +
             " https://fundingchoicesmessages.google.com" +
+            " https://www.googleadservices.com" +
+            " https://*.safeframe.googlesyndication.com" +
+            " https://ep1.adtrafficquality.google" +
+            " https://ep2.adtrafficquality.google" +
             (allowSubstackSubscribe ? " https://603btc.substack.com" : ""), // waitlist browser subscribe iframe
 
         "font-src 'self' https://fonts.gstatic.com",
@@ -582,6 +593,68 @@ async function fetchOrigin(request, url) {
     return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers });
 }
 
+// ─── Real 404s (SEO) ─────────────────────────────────────────────────────────
+// The origin's 404.html is the full app shell on purpose (it must stay identical
+// to index.html, tests enforce that). So every unknown URL answered 404 with the
+// whole app in the body, and crawlers saw a duplicate "Bitcoin Quest" page for
+// /about, /llms.txt and the like. Unknown paths now get a short noindex 404 page.
+// Paths the app routes from location.pathname keep the shell (see APP_SHELL_PATHS).
+// Only a GET or HEAD that the origin already answered 404 is touched. Real
+// pages, /, /?ref=, /app/*, /channels/*, the aliases, /premium and assetlinks
+// are handled earlier or come back 200 from the origin.
+const APP_SHELL_PATHS = new Set(['/meetup-builder']);
+
+const NOT_FOUND_HTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Page not found | Bitcoin Quest</title>
+<meta name="robots" content="noindex, follow">
+<meta name="description" content="This page does not exist. Bitcoin Quest is a free game to learn Bitcoin.">
+<link rel="icon" type="image/svg+xml" href="/nacho-deer.svg">
+<style>
+body{margin:0;background:#0d0d14;color:#e2e8f0;font:16px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;text-align:center;padding:12vh 20px}
+h1{font-size:1.6rem;margin:0 0 10px}p{color:#94a3b8;max-width:34rem;margin:8px auto}a{color:#f7931a}
+</style>
+</head>
+<body>
+<h1>Page not found</h1>
+<p>That page does not exist on Bitcoin Quest (bitcoineducation.quest), a free game to learn Bitcoin.</p>
+<p><a href="/">Go to the Bitcoin Quest home page</a></p>
+<p><a href="/learn-bitcoin-game">Learn Bitcoin with a free game</a> · <a href="/bitcoin-for-beginners-app">Bitcoin for beginners</a> · <a href="/terms.html">Terms</a></p>
+</body>
+</html>`;
+
+function isAppShellPath(path) {
+    return APP_SHELL_PATHS.has(path);
+}
+
+// A trailing slash used to land on the shell, where an inline script stripped it.
+// Do that on the server instead, once, and only when the origin had nothing there.
+function trailingSlashTarget(url) {
+    const path = url.pathname;
+    if (path.length < 2 || path.charAt(path.length - 1) !== '/') return '';
+    const stripped = path.replace(/\/+$/, '');
+    if (!stripped) return '';
+    return url.origin + stripped + url.search;
+}
+
+function hasFileExtension(path) {
+    const last = path.split('/').pop() || '';
+    return /\.[A-Za-z0-9]{1,8}$/.test(last) && !/\.html?$/i.test(last);
+}
+
+function notFoundResponse(path, nonce, method) {
+    const extra = { 'X-Robots-Tag': 'noindex', 'Cache-Control': 'public, max-age=60' };
+    if (hasFileExtension(path)) {
+        const headers = botPageHeaders(nonce, Object.assign({ 'Content-Type': 'text/plain;charset=UTF-8' }, extra));
+        return new Response(method === 'HEAD' ? null : '404 Not Found\n', { status: 404, headers });
+    }
+    const headers = botPageHeaders(nonce, extra);
+    return new Response(method === 'HEAD' ? null : NOT_FOUND_HTML, { status: 404, headers });
+}
+
 // ─── Main Handler ─────────────────────────────────────────────────────────────
 
 export default {
@@ -742,6 +815,11 @@ export default {
 
         // Pass-through: fetch from Cloudflare Pages, inject security headers + nonce into HTML
         const resp = await fetchOrigin(request, url);
+        if (resp.status === 404 && (request.method === 'GET' || request.method === 'HEAD') && !isAppShellPath(path)) {
+            const slashTarget = trailingSlashTarget(url);
+            if (slashTarget) return Response.redirect(slashTarget, 301);
+            return notFoundResponse(path, nonce, request.method);
+        }
         const ct   = resp.headers.get('content-type') || '';
         if (ct.includes('text/html')) {
             return applySecurityHeaders(resp, nonce, ref, { allowSubstackSubscribe: isWaitlistPath(path) });
