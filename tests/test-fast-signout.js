@@ -54,8 +54,8 @@ test('sign-out starts device cleanup, then signs the UI out, then caps the wait'
     assert.ok(signOut.includes('raceSignOutStep(signedOut, 1500)'));
     assert.ok(!signOut.includes('caches.keys'), 'app and image caches stay so reload is not a cold download');
     assert.ok(src.includes('function raceSignOutStep(promise, ms)'));
-    assert.ok(read('index.html').includes('ranking.js?v=20261202_v2748'));
-    assert.ok(read('404.html').includes('ranking.js?v=20261202_v2748'));
+    assert.ok(read('index.html').includes('ranking.js?v=20261202_v2750'));
+    assert.ok(read('404.html').includes('ranking.js?v=20261202_v2750'));
 });
 
 (async function () {
