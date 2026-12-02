@@ -47,14 +47,15 @@ test('mobile main pad tracks --bq-mobile-bar-h so Experience clears the header',
     const reg = read('features.registry.js');
     assert.ok(reg.includes('function bqSyncMobileBarPad'));
     assert.ok(reg.includes("--bq-mobile-bar-h"));
-    assert.ok(html.includes('features.registry.js?v=20261128_v2744'));
-    assert.ok(html404.includes('features.registry.js?v=20261128_v2744'));
+    assert.ok(html.includes('features.registry.js?v=20261202_v2761'));
+    assert.ok(html404.includes('features.registry.js?v=20261202_v2761'));
     assert.ok(!html.includes('features.registry.js?v=20261109_v2538'));
 });
 
 test('service worker cache is v2745', () => {
     const sw = read('sw.js');
-    assert.ok(sw.includes("const CACHE_NAME = 'btc-archive-v2748'"))
+    assert.ok(sw.includes("const CACHE_NAME = 'btc-archive-v2761'"))
+    assert.ok(!sw.includes("const CACHE_NAME = 'btc-archive-v2748'"))
     assert.ok(!sw.includes("const CACHE_NAME = 'btc-archive-v2719'"))
     assert.ok(!sw.includes("const CACHE_NAME = 'btc-archive-v2718'"))
     assert.ok(!sw.includes("const CACHE_NAME = 'btc-archive-v2717'"))
@@ -564,7 +565,7 @@ test('index.html and 404.html match, and the changed script busters moved', () =
     assert.ok(!html.includes('beats.js?v=20261022_v2322'));
     assert.ok(!html.includes('beats.js?v=20261013_2307'));
     assert.ok(html.includes('beats-censor.js?v=20261022_v2322'));
-    assert.ok(html.includes('features.registry.js?v=20261128_v2744'));
+    assert.ok(html.includes('features.registry.js?v=20261202_v2761'));
     assert.ok(!html.includes('features.registry.js?v=20261105_v2494'));
     assert.ok(html.includes('favorites.js?v=20261105_v2501'));
     assert.ok(!html.includes('favorites.js?v=20261105_v2494'));
@@ -628,7 +629,7 @@ test('index.html and 404.html match, and the changed script busters moved', () =
     assert.ok(!html.includes('features.registry.js?v=20261022_v2322'));
     assert.ok(!html.includes('features.registry.js?v=20261022_v2266'));
     assert.ok(!html.includes('features.registry.js?v=20261022_v2265'));
-    assert.ok(html.includes('onboarding.js?v=20261128_v2744'));
+    assert.ok(html.includes('onboarding.js?v=20261202_v2761'));
     assert.ok(!html.includes('onboarding.js?v=20261119_v2681'));
     assert.ok(!html.includes('onboarding.js?v=20261109_v2542'));
     assert.ok(!html.includes('onboarding.js?v=20261106_v2512'));
@@ -761,7 +762,8 @@ test('index.html and 404.html match, and the changed script busters moved', () =
     assert.ok(!html.includes('timechain-tv.js?v=20261026_v2420'));
     assert.ok(!html.includes('timechain-tv.js?v=20261024_v2353'));
     assert.ok(!html.includes('timechain-tv.js?v=20261022_v2266'));
-    assert.ok(swVersion && swVersion[1] === 'v2748');
+    assert.ok(swVersion && swVersion[1] === 'v2761');
+    assert.notStrictEqual(swVersion[1], 'v2748');
     assert.notStrictEqual(swVersion[1], 'v2746');
     assert.notStrictEqual(swVersion[1], 'v2719');
     assert.notStrictEqual(swVersion[1], 'v2718');
@@ -953,8 +955,8 @@ test('PR #252 asset busters are v2512 (popup-stack bumped to v2519)', () => {
     assert.ok(!html.includes('bundle.min.js?v=20261119_v2635'));
     assert.ok(!html.includes('bundle.min.js?v=20261118_v2602'));
     assert.ok(!html.includes('bundle.min.js?v=20261106_v2512'));
-    assert.ok(html.includes('features.registry.js?v=20261128_v2744'));
-    assert.ok(html.includes('onboarding.js?v=20261128_v2744'));
+    assert.ok(html.includes('features.registry.js?v=20261202_v2761'));
+    assert.ok(html.includes('onboarding.js?v=20261202_v2761'));
     assert.ok(html.includes('quests.js?v=20261128_v2746'));
     assert.ok(!html.includes('quests.js?v=20261120_v2686'));
     assert.ok(html.includes('citadel-spark.js?v=20261128_v2744'));
@@ -1048,8 +1050,9 @@ test('sat-all-1128 pins (SW v2745; shipped feature files 20261128_v2744)', () =>
     assert.ok(!html.includes('popup-stack.js?v=20261125_v2691'));
     assert.ok(!html.includes('age-confirm.js?v=20261126_v2714'));
     assert.ok(html.includes('popup-stack.js?v=20261128_v2744'));
-    assert.ok(html.includes('onboarding.js?v=20261128_v2744'));
-    assert.ok(read('sw.js').includes("const CACHE_NAME = 'btc-archive-v2748'"));
+    assert.ok(html.includes('onboarding.js?v=20261202_v2761'));
+    assert.ok(read('sw.js').includes("const CACHE_NAME = 'btc-archive-v2761'"))
+    assert.ok(!read('sw.js').includes("const CACHE_NAME = 'btc-archive-v2748'"));
     assert.ok(!read('sw.js').includes("const CACHE_NAME = 'btc-archive-v2746'"));
     assert.ok(!read('sw.js').includes("const CACHE_NAME = 'btc-archive-v2719'"));
     assert.ok(!read('sw.js').includes("const CACHE_NAME = 'btc-archive-v2718'"));

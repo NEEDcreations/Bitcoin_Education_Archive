@@ -791,7 +791,7 @@
     var SLIDES = [
         {
             kicker: 'Your experience',
-            tagline: 'Gamified free Bitcoin education app: learn topics/quests and earn real sats.',
+            tagline: 'Gamified free Bitcoin education app: learn topics/quests and earn real sats (18+).',
             title: 'Before you begin, select your experience!',
             body: 'You can change this anytime in Settings. Your XP stays either way.',
             mode: true
@@ -908,7 +908,7 @@
         try { localStorage.setItem(MODE_QUIZ_KEY, JSON.stringify({ a: answers.slice(0, 3), rec: skipped ? '' : rec })); } catch (eS) {}
     }
     // Shown above every quiz question: logo, app name, and a short description.
-    var APP_BLURB = 'A free, gamified app for learning Bitcoin. Read topics, complete quests, and earn real sats as you go.';
+    var APP_BLURB = 'A free, gamified app for learning Bitcoin. Read topics, complete quests, and earn real sats (18+) as you go.';
     function appIntroHeader() {
         var wrap = document.createElement('div');
         wrap.id = 'bqIntroAppHeader';

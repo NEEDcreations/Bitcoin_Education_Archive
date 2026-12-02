@@ -135,7 +135,7 @@ test('questions show the Bitcoin Quest title, logo and description; pace uses th
     const quiz = src.slice(src.indexOf('function appIntroHeader'), src.indexOf('function renderIntro'));
     assert.ok(quiz.includes("'Bitcoin Quest'"));
     assert.ok(quiz.includes('/icons/bq-logo-96.png'));
-    assert.ok(src.includes("var APP_BLURB = 'A free, gamified app for learning Bitcoin. Read topics, complete quests, and earn real sats as you go.';"));
+    assert.ok(src.includes("var APP_BLURB = 'A free, gamified app for learning Bitcoin. Read topics, complete quests, and earn real sats (18+) as you go.';"));
     assert.ok(quiz.includes('blurb.textContent = APP_BLURB'));
     assert.ok(quiz.includes('card.appendChild(appIntroHeader())'));
     assert.ok(!/db\.collection|\.set\(|\.update\(/.test(quiz));
