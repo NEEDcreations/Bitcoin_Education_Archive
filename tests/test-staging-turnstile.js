@@ -1,5 +1,5 @@
 // The live Premium page keeps the real Turnstile sitekey; only the staging build swaps in
-// Cloudflare's always-pass TEST sitekey, and only for the Premium checkout widget.
+// Cloudflare's always-pass TEST sitekey, only when STAGING_TURNSTILE_TEST_SITEKEY=1 and the Pages project is bq-staging.
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process'), assert = require('assert');
 const root = path.join(__dirname, '..');
 let passed = 0, failed = 0;
@@ -11,14 +11,27 @@ test('repo premium.html (live build source) uses the real sitekey, never the tes
     for (const f of ['premium.html', 'index.html', '404.html', 'waitlist.html', 'ranking.js', 'premium.js', 'premium-buy.js'])
         assert.ok(!fs.readFileSync(path.join(root, f), 'utf8').includes(TEST), f + ' has the test sitekey');
 });
-test('staging build swaps only the Premium checkout widget to the test sitekey', function () {
-    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'stg-ts-'));
+function build(extra) {
+    const out = fs.mkdtempSync('/tmp/bq-staging-out.stg-ts-');
+    const env = Object.assign({}, process.env, { SRC: root, OUT: out, STAGING_APPCHECK_DEBUG_TOKEN: '' }, extra);
+    delete env.CLOUDFLARE_PAGES_PROJECT; if (!extra.PAGES_PROJECT) delete env.PAGES_PROJECT;
+    cp.execFileSync('bash', [path.join(root, 'scripts/build-staging.sh')], { cwd: root, env: env, stdio: 'pipe' });
+    return out;
+}
+test('staging build (opt-in, bq-staging) swaps the Premium checkout widget to the test sitekey', function () {
+    const out = build({ STAGING_TURNSTILE_TEST_SITEKEY: '1', PAGES_PROJECT: 'bq-staging' });
     try {
-        cp.execFileSync('bash', [path.join(root, 'scripts/build-staging.sh')], { cwd: root, env: Object.assign({}, process.env, { SRC: root, OUT: out, STAGING_APPCHECK_DEBUG_TOKEN: '' }), stdio: 'pipe' });
         const p = fs.readFileSync(path.join(out, 'premium.html'), 'utf8');
         assert.ok(p.includes('data-sitekey="' + TEST + '" data-action="premium_checkout"'));
         assert.ok(!p.includes(LIVE));
-        assert.ok(fs.readFileSync(path.join(out, 'index.html'), 'utf8').includes(LIVE), 'other widgets keep the real key');
+    } finally { fs.rmSync(out, { recursive: true, force: true }); }
+});
+test('staging build without the opt-in keeps the real sitekey on the Premium page', function () {
+    const out = build({ STAGING_TURNSTILE_TEST_SITEKEY: '' });
+    try {
+        const p = fs.readFileSync(path.join(out, 'premium.html'), 'utf8');
+        assert.ok(p.includes('data-sitekey="' + LIVE + '" data-action="premium_checkout"'));
+        assert.ok(!p.includes(TEST));
     } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

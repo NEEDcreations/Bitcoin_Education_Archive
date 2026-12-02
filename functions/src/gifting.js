@@ -13,9 +13,13 @@ const crypto = require('crypto');
 const dns = require('dns').promises;
 const bolt11 = require('bolt11');
 const { resolveLnurlInvoice } = require('./lnurlResolve');
+const tipConfirm = require('./tipConfirm');
+const { checkRouteFees } = require('./favorBlockClaims');
 const { NWCClient } = require('@getalby/sdk');
 const { updatePeerLevelAfterGift } = require('./peerLevel');
 const faucetGuard = require('./faucetGuard');
+const age18Sats = require('./age18Sats');
+const payFailGuard = require('./payFailGuard');
 const { rollCipherReward, satsDisposition, ALLOWED_SATS_AMOUNTS } = require('./cipherReward');
 const {
     creditDocId,
@@ -47,6 +51,7 @@ const {
     adminClaimFlag,
 } = require('./cipherClaim');
 const { planShoutout, applyShoutoutCap, shoutoutDocId } = require('./shoutout');
+const sitewideCaps = require('./sitewideCaps');
 const { publishShoutoutOnce } = require('./shoutoutPublish');
 const { mirrorShoutoutOnce } = require('./telegramBridge');
 
@@ -759,15 +764,23 @@ const decryptCipher = functionsV1.https.onCall(async (data, context) => {
 
     let applied = null;
     let cipherPointsBefore = 0;
+    let sitewideAlert = null;
 
     await db.runTransaction(async (t) => {
         const cipherDay = getOffsetDateKey();
+        const etDay = sitewideCaps.etDayKey(Date.now());
         const dailyRef = userRef.collection('daily_points').doc(cipherDay);
+        const capsSettingsRef = sitewideCaps.settingsRef(db);
+        const capsDailyRef = sitewideCaps.dailyRef(db, etDay);
+        // Missing cap config -> 30/10 defaults. A get() error aborts
+        // the transaction, so the unlock fails closed.
         const cipherDoc = await t.get(cipherRef);
         const keyDoc = await t.get(keyRef);
         const userDoc = await t.get(userRef);
         const ledgerDoc = await t.get(ledgerRef);
         const dailyDoc = await t.get(dailyRef);
+        const capsSettingsDoc = await t.get(capsSettingsRef);
+        const capsDailyDoc = await t.get(capsDailyRef);
         let openerCreditRef = null;
         let openerCreditSnap = null;
         const openerCreditId = satsMode === 'balance' ? creditDocId(cipherId, 'opener') : '';
@@ -802,6 +815,19 @@ const decryptCipher = functionsV1.https.onCall(async (data, context) => {
         const decToday = decDate === today ? (user.ciphersDecryptedToday || 0) : 0;
         if (decToday >= CIPHER_OPENS_PER_DAY) {
             throw httpsError('resource-exhausted', 'Daily cipher limit reached (21 per day). Come back tomorrow!');
+        }
+        const capSettings = sitewideCaps.settingsFromDoc(capsSettingsDoc.exists ? capsSettingsDoc.data() : null);
+        const capDay = sitewideCaps.dayFromSnap(capsDailyDoc);
+        const unlockPlan = sitewideCaps.planUnlock(capDay.unlocks, capSettings.unlockCap);
+        if (!unlockPlan.ok) {
+            throw new functionsV1.https.HttpsError('resource-exhausted', sitewideCaps.CAP_HIT_MESSAGE, {
+                code: sitewideCaps.CAP_CARD.code,
+                title: sitewideCaps.CAP_CARD.title,
+                body: sitewideCaps.CAP_CARD.body,
+                secondary: sitewideCaps.CAP_CARD.secondary,
+                button: sitewideCaps.CAP_CARD.button,
+                capCard: true,
+            });
         }
 
         const userUpdate = {
@@ -1019,6 +1045,8 @@ const decryptCipher = functionsV1.https.onCall(async (data, context) => {
         t.update(cipherRef, { status: 'opened', openedAt: now, openedBy: uid });
         t.update(keyRef, { status: 'consumed', consumedAt: now });
         t.update(userRef, userUpdate);
+        t.set(capsDailyRef, { unlocks: unlockPlan.usedAfter, day: etDay }, { merge: true });
+        sitewideAlert = sitewideCaps.unlockAlert(unlockPlan, etDay);
 
         cipherPointsBefore = user.points || 0;
         applied = {
@@ -1038,6 +1066,13 @@ const decryptCipher = functionsV1.https.onCall(async (data, context) => {
             } : null,
         };
     });
+
+    if (sitewideAlert) {
+        try {
+            const payoutAlerts = require('./payoutAlerts');
+            await payoutAlerts.emit({ db: db, admin: admin }, sitewideAlert);
+        } catch (e) { console.warn('[decryptCipher] sitewide cap alert', e.message); }
+    }
 
     if (applied && applied.keySentBy && applied.keySentBy !== uid) {
         try {
@@ -1167,20 +1202,32 @@ async function _resolvePrizeInvoice(invoice, lightningAddress, amount) {
     }
     let decoded;
     try { decoded = bolt11.decode(bolt); } catch (_) { throw new Error('That invoice could not be read.'); }
-    const decodedAmt = Math.floor((decoded.millisatoshis || 0) / 1000);
+    const decodedAmt = tipConfirm.invoiceSatsFromDecoded(decoded);
     if (decodedAmt !== amount) throw new Error('Invoice must be for exactly ' + amount + ' sats.');
     if (decoded.timeExpireDate && decoded.timeExpireDate < Math.floor(Date.now() / 1000)) {
         throw new Error('That invoice has expired. Make a new one.');
     }
+    const hint = checkRouteFees(decoded, amount);
+    if (!hint.ok) throw new Error('That invoice\'s routing fees are too high.');
     return bolt;
 }
 
-const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, secrets: [deletionHmacSecret, nwcUrlSecret], serviceAccount: runtimeSa('claimCipherWin') }).https.onCall(async (data, context) => {
+// Sats need a confirmed 18+ answer. Read first, ahead of the wallet and other
+// checks, so an unconfirmed player is sent to the age prompt. The claim
+// transaction checks again and is the authoritative gate.
+async function age18Precheck(uid) {
+    const snap = await db.collection('users').doc(uid).get();
+    return age18Sats.assess(snap.exists ? snap.data() : null);
+}
+
+const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, enforceAppCheck: true, secrets: [deletionHmacSecret, nwcUrlSecret], serviceAccount: runtimeSa('claimCipherWin') }).https.onCall(async (data, context) => {
     const secondFactor = require('./secondFactor');
     await secondFactor.requireSecondFactor(secondFactor.stamp(data, context));
     const uid = requireUser(context);
     const winId = (data.winId || '').toString().trim();
     if (!winId || winId.length > 128) throw httpsError('invalid-argument', 'Invalid win');
+    const preAge18 = await age18Precheck(uid);
+    if (!preAge18.ok) throw age18Sats.errorFor(functionsV1.https.HttpsError, preAge18);
     if (!nwcUrl()) throw httpsError('failed-precondition', 'Prize wallet is not configured yet. Phil can pay this from the admin list.');
     const accountTombstone = require('./accountTombstone');
     const emailChange = require('./emailChange');
@@ -1217,7 +1264,13 @@ const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, secrets: [dele
         throw httpsError('failed-precondition', 'Try again later.');
     }
     const payoutGate = await emailChange.beginPayout(db, admin.auth(), uid, authUser, Date.now(), (context.auth && context.auth.token) || {}, true);
+    if (payoutGate && payoutGate.unavailable) throw httpsError('unavailable', payoutGate.error || 'Try again later.');
     if (!payoutGate.ok) throw httpsError('failed-precondition', payoutGate.error);
+    // Claims age-gate hardening: later of Auth creation and users.realAccountAt.
+    const realAge = payoutGate.age || { ageKnown: false, ageDays: 0 };
+    ageKnown = ageKnown && realAge.ageKnown;
+    ageDays = realAge.ageKnown ? Math.min(ageDays, realAge.ageDays) : 0;
+    const ageSource = realAge.ageSource;
     const looked = payoutGate.tomb || { configured: false, summary: accountTombstone.emptySummary() };
     if (looked.configured && looked.summary && (looked.summary.banned || looked.summary.satsDisabled || looked.summary.ledgerBanned)) {
         await accountTombstone.applyIdentityFlags(db, uid, looked.summary);
@@ -1244,6 +1297,9 @@ const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, secrets: [dele
         }
         isFactionPrize = factionPrize;
         const userRow = userDoc.exists ? (userDoc.data() || {}) : {};
+        // Sats need a confirmed 18+ answer. Refused before the win flips to 'paying'.
+        const age18 = age18Sats.assess(userRow);
+        if (!age18.ok) throw age18Sats.errorFor(functionsV1.https.HttpsError, age18);
         if (Number(userRow.satsHold) > Date.now()) {
             throw httpsError('failed-precondition', 'Sats withdrawals are paused on this account. Try again later.');
         }
@@ -1255,6 +1311,7 @@ const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, secrets: [dele
             emailVerified: verifiedAuthEmail || verifiedTokenEmail === true,
             ageKnown: ageKnown,
             ageDays: ageDays,
+            ageSource: ageSource,
             satsDisabled: userRow.satsDisabled === true || tombSatsDisabled,
             ledgerBanned: (ledgerDoc.exists && ledgerDoc.data().banned === true) || tombLedgerBanned,
         });
@@ -1274,9 +1331,13 @@ const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, secrets: [dele
         return { success: false, error: winFee.error };
     }
     const netAmount = winFee.net;
+    // STAGING ONLY: null unless bitcoin-quest-staging AND config/satoshiFavorPayouts.mockWallet === true.
+    const stagingMock = await require('./stagingMockWallet').load(db);
     let invoice;
     try {
-        invoice = await _resolvePrizeInvoice(data.invoice, data.lightningAddress, netAmount);
+        invoice = (stagingMock && !data.invoice)
+            ? require('./favorBlockClaimsFns').mockInvoice(netAmount, 'none')
+            : await _resolvePrizeInvoice(data.invoice, data.lightningAddress, netAmount);
     } catch (e) {
         await winRef.update({ status: 'claimable', payingAt: admin.firestore.FieldValue.delete() }).catch(function() {});
         return { success: false, error: e.message || 'Could not pay that invoice.' };
@@ -1365,7 +1426,9 @@ const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, secrets: [dele
         return { success: true, amount: amount, sent: netAmount, fee: winFee.fee };
     }
 
-    const nwc = new NWCClient({ nostrWalletConnectUrl: nwcUrl() });
+    const nwc = stagingMock
+        ? require('./stagingMockWallet').createMockWallet(stagingMock)
+        : new NWCClient({ nostrWalletConnectUrl: nwcUrl() });
     let phase = 'balance';
     let payResult = null;
     let payError = null;
@@ -1621,8 +1684,11 @@ function dayAmount(snap) {
     return Math.max(0, Math.floor(Number(data.amount) || 0));
 }
 
-async function payCipherBalanceInvoice(invoice) {
-    const nwc = new NWCClient({ nostrWalletConnectUrl: nwcUrl() });
+async function payCipherBalanceInvoice(invoice, stagingMock) {
+    // STAGING ONLY mock (null on every other project or with mockWallet off).
+    const nwc = stagingMock
+        ? require('./stagingMockWallet').createMockWallet(stagingMock)
+        : new NWCClient({ nostrWalletConnectUrl: nwcUrl() });
     let phase = 'balance';
     let payResult = null;
     let payError = null;
@@ -1637,9 +1703,17 @@ async function payCipherBalanceInvoice(invoice) {
         payError = e;
     }
     if (payResult && payResult.preimage) return { action: 'paid', payResult: payResult };
-    if (!shouldLookupPay({ phase: phase, error: payError, payResult: payResult })) {
-        return { action: 'release', low: !!(payError && payError.message === 'WALLET_LOW') };
+    const refused = !shouldLookupPay({ phase: phase, error: payError, payResult: payResult });
+    if (refused && phase !== 'pay') {
+        // The send never started (our node, before the pay call).
+        return {
+            action: 'release',
+            low: !!(payError && payError.message === 'WALLET_LOW'),
+            kind: faucetGuard.definiteFailureKind({ phase: phase, error: payError }),
+        };
     }
+    // An explicit refusal during the pay call is confirmed by lookup first:
+    // an HTLC can still be in flight when a node reports PAYMENT_FAILED.
     let lookupReq = null;
     try { lookupReq = lookupRequestFromDecoded(bolt11.decode(invoice)); }
     catch (e) { lookupReq = null; }
@@ -1653,7 +1727,16 @@ async function payCipherBalanceInvoice(invoice) {
         },
     });
     if (settlement.action === 'paid') return { action: 'paid' };
-    if (settlement.action === 'release') return { action: 'release', low: false };
+    if (settlement.action === 'release') {
+        return {
+            action: 'release',
+            low: false,
+            kind: refused ? faucetGuard.definiteFailureKind({ phase: phase, error: payError }) : 'theirs',
+        };
+    }
+    // Anything the lookup could not confirm as failed (pending, empty, error,
+    // unclassified) is held, even after an explicit refusal code: an HTLC can
+    // still settle, so a refund here could pay twice.
     return { action: 'hold' };
 }
 
@@ -1729,10 +1812,14 @@ const claimCipherSats = functionsV1.runWith({
     const secondFactor = require('./secondFactor');
     await secondFactor.requireSecondFactor(secondFactor.stamp(data, context));
     const uid = requireUser(context);
+    const preAge18 = await age18Precheck(uid);
+    if (!preAge18.ok) return age18Sats.responseFor(preAge18);
     if (!nwcUrl()) throw httpsError('failed-precondition', 'Prize wallet is not configured yet.');
     const accountTombstone = require('./accountTombstone');
     const emailChange = require('./emailChange');
     if (!accountTombstone.secretReady()) throw httpsError('failed-precondition', UNAVAILABLE);
+    // STAGING ONLY: null unless bitcoin-quest-staging AND config/satoshiFavorPayouts.mockWallet === true.
+    const stagingMock = await require('./stagingMockWallet').load(db);
 
     let ageDays = 0;
     let ageKnown = false;
@@ -1743,7 +1830,7 @@ const claimCipherSats = functionsV1.runWith({
         authUser = await admin.auth().getUser(uid);
         const created = new Date(authUser.metadata.creationTime).getTime();
         if (Number.isFinite(created)) {
-            ageDays = accountTombstone.effectiveAgeDays(Math.floor((Date.now() - created) / 86400000), null);
+            ageDays = Math.floor((Date.now() - created) / 86400000);
             ageKnown = true;
         }
     } catch (e) {
@@ -1754,14 +1841,18 @@ const claimCipherSats = functionsV1.runWith({
         throw httpsError('failed-precondition', 'Try again later.');
     }
     const payoutGate = await emailChange.beginPayout(db, admin.auth(), uid, authUser, Date.now(), (context.auth && context.auth.token) || {}, true);
+    if (payoutGate && payoutGate.unavailable) throw httpsError('unavailable', payoutGate.error || 'Try again later.');
     if (!payoutGate.ok) throw httpsError('failed-precondition', payoutGate.error);
     const looked = payoutGate.tomb || { configured: false, summary: accountTombstone.emptySummary() };
     if (looked.configured && looked.summary && (looked.summary.banned || looked.summary.satsDisabled || looked.summary.ledgerBanned)) {
         await accountTombstone.applyIdentityFlags(db, uid, looked.summary);
     }
-    if (looked.summary && Number.isFinite(Number(looked.summary.ageDays))) {
-        ageDays = accountTombstone.effectiveAgeDays(ageDays, looked.summary);
-    }
+    // Claims age-gate hardening: raw Auth age, or less when users.realAccountAt
+    // is later. Deleted-account (tombstone) age is no longer credited.
+    const realAge = payoutGate.age || { ageKnown: false, ageDays: 0 };
+    ageKnown = ageKnown && realAge.ageKnown;
+    ageDays = realAge.ageKnown ? Math.min(ageDays, realAge.ageDays) : 0;
+    const ageSource = realAge.ageSource;
     tombSatsDisabled = !!(looked.summary && looked.summary.satsDisabled);
     tombLedgerBanned = !!(looked.summary && looked.summary.ledgerBanned);
 
@@ -1781,6 +1872,7 @@ const claimCipherSats = functionsV1.runWith({
 
     let reserved = null;
     let denial = '';
+    let age18Denial = null;
     await db.runTransaction(async (t) => {
         const userSnap = await t.get(userRef);
         const ledgerSnap = await t.get(ledgerRef);
@@ -1791,10 +1883,21 @@ const claimCipherSats = functionsV1.runWith({
         const configSnap = await t.get(configRef);
         if (!userSnap.exists) throw httpsError('not-found', 'User not found');
         const user = userSnap.data() || {};
+        // Sats need a confirmed 18+ answer. Checked before the attempt counter
+        // or any reservation is written, so a refused claim leaves no trace.
+        const age18 = age18Sats.assess(user);
+        if (!age18.ok) {
+            age18Denial = age18;
+            return;
+        }
         const saved = faucetGuard.normalizeLightningAddress(user.lightningAddress || user.lightning || user.lnAddress || '');
         let addrSnap = null;
         if (saved && saved.indexOf('/') === -1 && saved.length <= 300) {
             addrSnap = await t.get(db.collection('lightning_addresses').doc(saved));
+        }
+        let addrRateSnap = null;
+        if (saved && saved.indexOf('/') === -1 && saved.length <= 300) {
+            addrRateSnap = await t.get(db.collection('faucet_ln_ratelimit').doc(faucetGuard.addressRateDocId(saved)));
         }
         const flight = lockSnap.exists ? (lockSnap.data() || {}) : null;
         const attempt = assessAttemptRate(rateSnap.exists ? (rateSnap.data() || {}) : null, nowMs);
@@ -1818,6 +1921,7 @@ const claimCipherSats = functionsV1.runWith({
             emailVerified: verifiedAuthEmail || verifiedTokenEmail === true,
             ageKnown: ageKnown,
             ageDays: ageDays,
+            ageSource: ageSource,
             satsDisabled: user.satsDisabled === true || tombSatsDisabled,
             ledgerBanned: (ledgerSnap.exists && ledgerSnap.data().banned === true) || tombLedgerBanned,
             profileBanned: user.banned === true || !!user.ban_reason,
@@ -1837,6 +1941,16 @@ const claimCipherSats = functionsV1.runWith({
         const userPatch = cipherClaimUserPatch(plan);
         if (!plan.ok) {
             denial = plan.error || UNAVAILABLE;
+            return;
+        }
+        // A released failure makes this account and this address wait before the next try.
+        const failWait = payFailGuard.assessRetryWait(
+            ledgerSnap.exists ? (ledgerSnap.data() || {}).cipherFailGuard : null,
+            addrRateSnap && addrRateSnap.exists ? (addrRateSnap.data() || {}).cipherFailGuard : null,
+            nowMs
+        );
+        if (!failWait.ok) {
+            denial = failWait.error;
             return;
         }
         if (userPatch.cipherSatsBalanceDelta) {
@@ -1898,17 +2012,25 @@ const claimCipherSats = functionsV1.runWith({
         };
     });
 
+    if (age18Denial) return age18Sats.responseFor(age18Denial);
     if (!reserved) return { success: false, error: denial || UNAVAILABLE };
 
     let invoice = '';
     try {
         // The player pays the flat Lightning fee: the invoice is for the net amount.
         if (!(reserved.net >= 1) || reserved.net + reserved.fee !== reserved.amount) throw new Error(require('./lnFee').FEE_TOO_BIG);
-        invoice = await _resolvePrizeInvoice('', reserved.address, reserved.net);
+        invoice = stagingMock
+            ? require('./favorBlockClaimsFns').mockInvoice(reserved.net, 'none')
+            : await _resolvePrizeInvoice('', reserved.address, reserved.net);
     } catch (e) {
         await finishCipherClaim(reserved, 'restore');
         console.error('[claimCipherSats] address did not resolve');
-        return { success: false, error: (e && e.message) ? e.message : 'Could not pay that Lightning Address.' };
+        const msg = (e && e.message) ? e.message : '';
+        // The receiver's address server failed before any send.
+        if (!msg || msg === 'Could not look up that Lightning Address.') {
+            return { success: false, error: payFailGuard.RECEIVER_UNRESPONSIVE_MESSAGE };
+        }
+        return { success: false, error: msg };
     }
 
     const invoiceHash = crypto.createHash('sha256').update(invoice).digest('hex').slice(0, 32);
@@ -1962,7 +2084,7 @@ const claimCipherSats = functionsV1.runWith({
         await invoiceRef.delete().catch(function() {});
         return { success: false, error: 'A claim is already in progress.' };
     }
-    const paid = await payCipherBalanceInvoice(invoice);
+    const paid = await payCipherBalanceInvoice(invoice, stagingMock);
     if (paid.action === 'paid') {
         try {
             await finishCipherClaim(reserved, 'paid', paid.payResult);
@@ -1984,10 +2106,28 @@ const claimCipherSats = functionsV1.runWith({
         await invoiceRef.set({ status: 'unknown', ts: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }).catch(function() {});
         return { success: false, error: 'The payment is not confirmed yet. This claim is on hold so it cannot be paid twice.' };
     }
-    await finishCipherClaim(reserved, 'restore');
-    await invoiceRef.delete().catch(function() {});
-    if (paid.low) return { success: false, error: 'The prize wallet is being refilled. Try again later.' };
-    return { success: false, error: 'Payment failed. Your cipher sats balance was restored.' };
+    // Definite failure: nothing was sent. The balance comes back; the day's limit
+    // comes back too unless the failure cap is reached.
+    let failed = { released: false, message: '', applied: false };
+    const failKind = paid.kind || 'theirs';
+    try {
+        failed = await require('./cipherSatsRelease').failCipherClaim({ db: db, admin: admin }, reserved, failKind);
+    } catch (e) {
+        console.error('[claimCipherSats] CRITICAL: failed-claim restore did not commit claim=' + reserved.claimId);
+        return { success: false, code: 'payment_failed', error: faucetGuard.supportError('Payment failed. No sats were sent.') };
+    }
+    if (!failed.applied) {
+        console.error('[claimCipherSats] failed claim was already settled elsewhere claim=' + reserved.claimId);
+        return { success: false, code: 'payment_failed', error: faucetGuard.supportError('Payment failed. No sats were sent.') };
+    }
+    // Keep the record (status failed) so this invoice can never be paid later.
+    await invoiceRef.set({ status: 'failed', ts: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }).catch(function() {});
+    return {
+        success: false,
+        code: 'payment_failed',
+        released: !!failed.released,
+        error: (failed.message || 'Payment failed. No sats were sent.') + ' Your cipher sats balance was restored.',
+    };
 });
 
 // Admin-only resolution of a held cipher-sats claim. Does not send a payment.

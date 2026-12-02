@@ -213,6 +213,11 @@
             if (isCardSubscriber(st)) body.appendChild(billingButton());
             return;
         }
+        // Phil, Nov 27: "NO ADS should be highlighted". First thing on the sheet.
+        var noAds = el('p', 'margin:6px 0 10px;padding:10px 12px;border-radius:10px;background:rgba(247,147,26,.14);border:1px solid #f7931a;color:#fff;font-weight:700',
+            'No ads anywhere in Bitcoin Quest, from the moment you buy.');
+        noAds.id = 'bqPremiumNoAds';
+        body.appendChild(noAds);
         if (st.checkoutPaused) {
             body.appendChild(pausedNote());
             return;

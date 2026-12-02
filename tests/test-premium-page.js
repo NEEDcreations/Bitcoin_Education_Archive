@@ -36,6 +36,18 @@ test('no existing-player discount and no BTC price line until enabled', function
     assert.ok(/id="btcNote" hidden/.test(html));
     assert.ok(!/\$45|\$135|\$4\.50|\$42\.50|\$127\.50/.test(text));
 });
+test('No Ads is the first perk and is highlighted (Phil, Nov 27)', function () {
+    const ul = html.slice(html.indexOf('<ul class="perks">'), html.indexOf('</ul>', html.indexOf('<ul class="perks">')));
+    const first = (ul.match(/<li[^>]*>[\s\S]*?<\/li>/) || [''])[0];
+    assert.ok(/class="perk-noads"/.test(first), 'first perk is the No Ads perk');
+    assert.ok(/^<li[^>]*>No ads\b/.test(first), 'first perk starts with No ads');
+    assert.strictEqual((ul.match(/perk-noads/g) || []).length, 1);
+    assert.ok(/ul\.perks li\.perk-noads\{[^}]*border:1px solid #f7931a/.test(html), 'highlight style present');
+});
+test('no referral-week reward and no in-app-only offers in public copy or source', function () {
+    assert.ok(!/referral|free week|1-week|one week/i.test(text));
+    assert.ok(!/existing[- ](player|user)/i.test(html + js));
+});
 test('approved perks present, dropped perks absent, banned claims absent', function () {
     assert.ok(text.indexOf('Embers and Citadel cosmetics unlock with Citadel Spark on Jan 3. Every other perk starts the moment you buy.') !== -1);
     assert.ok(/Compute Games Pass\. Watching is free, and paying never buys influence\./.test(text));
@@ -223,7 +235,7 @@ function run(hostname, search, reply, plan, opts) {
         assert.ok(/#pmReceived \.signin\{min-height:44px;min-width:44px/.test(html));
         assert.ok(/@media \(prefers-color-scheme: light\)/.test(html));
         assert.ok(html.indexOf('Payment received') !== -1);
-        assert.ok(/premium\.js\?v=20261119_v2613/.test(html));
+        assert.ok(/premium\.js\?v=20261202_v2749/.test(html));
     });
 
     console.log('\n' + passed + ' passed, ' + failed + ' failed');

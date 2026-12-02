@@ -10,8 +10,7 @@
 <link rel="canonical" href="https://bitcoineducation.quest/premium">
 <!-- Standalone page: no Firebase, no app JS, no service worker registration.
      Checkout stops while the kill switch is on (server-side).
-     Card prices only. No existing-player discount here: that offer lives in
-     the app for signed-in, verified accounts only. On the live host the
+     Card prices only. The server sets every price. On the live host the
      checkout form stays closed until premium.js PAGE_OPEN_ON_LIVE is true. -->
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -34,6 +33,10 @@
   ul.perks{list-style:none;display:grid;gap:8px}
   ul.perks li{padding-left:22px;position:relative;color:#d6d9e2}
   ul.perks li:before{content:"\2713";position:absolute;left:0;color:#f7931a;font-weight:700}
+  /* Phil, Nov 27: "NO ADS should be highlighted". Always the first perk. */
+  ul.perks li.perk-noads{background:linear-gradient(90deg,rgba(247,147,26,.18),rgba(247,147,26,.06));border:1px solid #f7931a;border-radius:10px;padding:12px 14px 12px 40px;color:#fff;font-weight:700;font-size:1.05rem}
+  ul.perks li.perk-noads:before{left:14px;top:12px}
+  ul.perks li.perk-noads small{display:block;font-weight:400;font-size:.85rem;color:#f3d9b5}
   .fine{color:#8a91a3;font-size:.8rem;margin-top:12px}
   form{display:flex;flex-direction:column;gap:10px}
   label.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -91,6 +94,7 @@
     <section class="card">
       <h2>What Premium includes</h2>
       <ul class="perks">
+        <li class="perk-noads" id="perkNoAds">No ads <small>Every ad disappears across Bitcoin Quest from the moment you buy, for as long as you have Premium.</small></li>
         <li>Buy up to 20 OrangeTix a day with your own XP</li>
         <li>100 Embers a month to spend on cosmetics in the Nook, starting Jan 3. Unspent Embers roll over up to 300. It's for looks only: it can't become sats and can't buy chances, raffles, packs or battle items.</li>
         <li>No pool fee when you mine</li>
@@ -117,6 +121,6 @@
 
   <p class="foot"><a href="/">Bitcoin Quest</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
 </main>
-<script src="/premium.js?v=20261119_v2613" defer></script>
+<script src="/premium.js?v=20261202_v2749" defer></script>
 </body>
 </html>

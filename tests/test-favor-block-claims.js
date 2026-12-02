@@ -589,7 +589,7 @@ test('catch-up ceiling: archived epoch 1-8 blocks + fee allowance, enforced in t
 });
 
 test('catch-up ceiling counts routing fees: overpaid fees cannot push spend past the ceiling', async function () {
-    const h = makeHarness({ config: { perUidDailySats: 1000000 } });
+    const h = makeHarness({ config: { perUidDailySats: 1000000, siteDailySats: 1000000 } });
     await freeze(h, 1);
     h.routingFeeMsat = 900 * 1000;
     // A 900-sat fee is over the routing-fee limit, so each paid claim halts
@@ -1416,9 +1416,154 @@ test('staging mock wallet: mockBlankPubkey is staging-only and makes getInfo ret
     assert.strictEqual(core.readConfig({ mockBlankPubkey: true }).mockBlankPubkey, true);
     assert.strictEqual(core.readConfig({ mockBlankPubkey: 'yes' }).mockBlankPubkey, false);
     const fns = fs.readFileSync(path.join(root, 'functions/src/favorBlockClaimsFns.js'), 'utf8');
-    assert.ok(/getInfo: async function \(\) \{ return \{ pubkey: cfg\.mockBlankPubkey === true \? '' : MOCK_NODE_PUBKEY \}; \}/.test(fns));
-    assert.ok(/d\.mockBlankPubkey != null\) \{\s*if \(!staging\) throw new HttpsError\('permission-denied'/.test(fns), 'same staging-only guard as the other mock fields');
+    const smwSrc = fs.readFileSync(path.join(root, 'functions/src/stagingMockWallet.js'), 'utf8');
+    assert.ok(/getInfo: async function \(\) \{ return \{ pubkey: cfg\.mockBlankPubkey === true \? '' : MOCK_NODE_PUBKEY \}; \}/.test(smwSrc));
+    assert.ok(/return require\('\.\/stagingMockWallet'\)\.createMockWallet\(cfg\);/.test(fns));
+    assert.ok(/d\.mockBlankPubkey != null \|\| d\.mockLookupOutcome != null \|\| d\.mockBalanceOutcome != null\) \{\s*if \(!staging\) throw new HttpsError\('permission-denied'/.test(fns), 'same staging-only guard as the other mock fields');
     assert.ok(/logWarn: function \(msg, data\) \{ require\('firebase-functions\/logger'\)\.warn\(msg, data \|\| \{\}\); \}/.test(fns));
+});
+
+// ---------- reserve-then-pay in msat (max fee included) ----------
+test('capCheck: prize caps unchanged; spend check uses reserved msat plus fee headroom', function () {
+    const cfg = core.readConfig({ perUidDailySats: 12600, siteDailySats: 21000, monthlySats: 45000 });
+    assert.strictEqual(core.capCheck(cfg, 4200, { uidDay: 8400, siteDay: 0, month: 0 }, null), '');
+    assert.strictEqual(core.capCheck(cfg, 4200, { uidDay: 8400, siteDay: 0, month: 0 }, null), '', '3rd 4,200 prize still fits');
+    assert.strictEqual(core.capCheck(cfg, 4200, { uidDay: 12600, siteDay: 0, month: 0 }, null), 'uid_daily_cap');
+    const reserved = 4190 * 1000 + core.routeFeeLimitMsat(4190);
+    assert.ok(reserved > 4190 * 1000);
+    assert.strictEqual(core.capCheck(cfg, 4200, {
+        uidDay: 8400, siteDay: 0, month: 0,
+        uidDayMsat: 2 * reserved, siteDayMsat: 0, monthMsat: 0,
+        reservedMsat: reserved, feeLimitMsatFn: core.routeFeeLimitMsat,
+    }, null), '');
+    assert.strictEqual(core.capCheck(cfg, 4200, {
+        uidDay: 0, siteDay: 0, month: 4200,
+        uidDayMsat: 0, siteDayMsat: 0, monthMsat: reserved,
+        reservedMsat: reserved, feeLimitMsatFn: core.routeFeeLimitMsat,
+    }, { ceiling: 0 }), 'catch_up_ceiling');
+});
+
+test('reserve includes max routing fee in msat; failure releases both sats and msats', async function () {
+    const h = makeHarness();
+    await freeze(h, 1);
+    h.invoiceMutator = function (d) { d.millisatoshis = '1'; return d; };
+    const r = await h.svc.claim(ctx(BOB), { epoch: 1, block: 3 });
+    assert.strictEqual(r.code, 'bad_invoice');
+    const site = h.db.store.get('sf_claim_counters/site_2026-11-14') || {};
+    assert.strictEqual(site.sats || 0, 0, 'prize reserve released');
+    assert.strictEqual(site.msats || 0, 0, 'msat reserve released');
+    assert.strictEqual(h.pays.length, 0);
+});
+
+test('paid claim trues spend up to net + actual fee and keeps the prize sats on daily counters', async function () {
+    const h = makeHarness();
+    await freeze(h, 1);
+    assert.ok((await h.svc.claim(ctx(BOB), { epoch: 1, block: 3 })).success);
+    const net = 4190;
+    const uid = h.db.store.get('sf_claim_counters/uid_' + core.uidHash(BOB) + '_2026-11-14');
+    const site = h.db.store.get('sf_claim_counters/site_2026-11-14');
+    const month = h.db.store.get('sf_claim_counters/catchup_e1_8');
+    assert.strictEqual(uid.sats, 4200);
+    assert.strictEqual(site.sats, 4200);
+    assert.strictEqual(uid.msats, net * 1000);
+    assert.strictEqual(site.msats, net * 1000);
+    assert.strictEqual(month.sats, net);
+    assert.strictEqual(month.msats, net * 1000);
+    const claim = h.db.store.get('sf_block_claims/e1_b3');
+    assert.ok(claim.reservedMsat > net * 1000, 'reservation included max fee');
+    assert.strictEqual(claim.reservedMsat, net * 1000 + core.routeFeeLimitMsat(net));
+});
+
+test('cap hit alerts once and does not pay', async function () {
+    const h = makeHarness({ epochs: 2, config: { enabledEpochs: [1, 2], siteDailySats: 4200 } });
+    await freeze(h, 1); await freeze(h, 2);
+    assert.ok((await h.svc.claim(ctx(BOB), { epoch: 1, block: 3 })).success);
+    const r = await h.svc.claim(ctx(CARA), { epoch: 1, block: 4 });
+    assert.strictEqual(r.code, 'site_daily_cap');
+    assert.ok(h.alerts.some(function (a) { return /site daily cap/.test(a); }));
+    assert.strictEqual(h.pays.length, 1);
+});
+
+// ---------- claimFavorBlock account gate: 7-day age (claims age-gate hardening, Nov 27 2026) ----------
+function favorGateHarness(users, docs) {
+    const store = new Map(Object.keys(docs || {}).map(function (k) { return [k, Object.assign({}, docs[k])]; }));
+    function ref(p) {
+        return {
+            get: async function () { const v = store.get(p); return { exists: v !== undefined, data: function () { return v && Object.assign({}, v); } }; },
+            set: async function (d, o) { const prev = store.get(p) || {}; store.set(p, o && o.merge ? Object.assign({}, prev, d) : Object.assign({}, d)); },
+            delete: async function () { store.delete(p); },
+        };
+    }
+    const db = {
+        store: store,
+        collection: function (c) {
+            return {
+                doc: function (id) { return ref(c + '/' + id); },
+                where: function () { return { limit: function () { return this; }, get: async function () { return { forEach: function () {}, docs: [], empty: true }; } }; },
+            };
+        },
+        getAll: async function () { return Promise.all(Array.prototype.slice.call(arguments).map(function (r) { return r.get(); })); },
+    };
+    const authApi = {
+        getUser: async function (uid) { if (!users[uid]) { const e = new Error('nf'); e.code = 'auth/user-not-found'; throw e; } return users[uid]; },
+        getUserByEmail: async function (email) {
+            const hit = Object.keys(users).map(function (k) { return users[k]; }).find(function (u) { return u.email === email; });
+            if (!hit) { const e = new Error('nf'); e.code = 'auth/user-not-found'; throw e; }
+            return hit;
+        },
+        revokeRefreshTokens: async function () {},
+    };
+    function HttpsError(code, msg) { const e = new Error(msg); e.code = code; return e; }
+    const onCall = function (fn) { return fn; };
+    const functionsV1 = { https: { HttpsError: HttpsError, onCall: onCall }, runWith: function () { return { https: { onCall: onCall } }; } };
+    const fns = require(path.join(root, 'functions/src/favorBlockClaimsFns.js')).factory(functionsV1, { db: db, admin: { auth: function () { return authApi; } } });
+    return { db: db, gate: fns.accountGate };
+}
+function favorAuthUser(uid, createdMs) {
+    return {
+        uid: uid, email: uid + '@example.com', emailVerified: true, disabled: false,
+        providerData: [{ providerId: 'password', uid: uid + '@example.com' }],
+        metadata: { creationTime: new Date(createdMs).toUTCString() },
+    };
+}
+async function withHmacSecret(fn) {
+    const prev = process.env.DELETION_HMAC_SECRET;
+    process.env.DELETION_HMAC_SECRET = 'unit-deletion-secret-0123456789';
+    try { return await fn(); } finally { if (prev === undefined) delete process.env.DELETION_HMAC_SECRET; else process.env.DELETION_HMAC_SECRET = prev; }
+}
+
+test('claimFavorBlock account gate: 6d23h59m old is refused, 7d passes; client age fields ignored', async function () {
+    await withHmacSecret(async function () {
+        const tomb = require(path.join(root, 'functions/src/accountTombstone.js'));
+        const now = Date.now();
+        const young = favorAuthUser('fyoung', now - (7 * 86400000 - 60000));
+        const old = favorAuthUser('fold', now - 7 * 86400000 - 5000);
+        require(path.join(root, 'functions/src/ageGateHeld.js')).resetCache();
+        const h = favorGateHarness({ fyoung: young, fold: old }, {
+            'users/fyoung': { emailHash: tomb.emailHmac(young.email), ageDays: 999, created: now - 999 * 86400000, over18: true, ageConfirmed18: true },
+            'users/fold': { emailHash: tomb.emailHmac(old.email), over18: true, ageConfirmed18: true },
+            'config/ageGateHeld': { uids: [], groups: {} },
+        });
+        const ctxOf = function (uid) { return { auth: { uid: uid, token: { email: uid + '@example.com', email_verified: true } } }; };
+        const r1 = await h.gate('fyoung', ctxOf('fyoung'));
+        assert.strictEqual(r1.ok, false);
+        assert.strictEqual(r1.code, 'claim_rules');
+        assert.ok(/7 days/.test(r1.detail), r1.detail);
+        const r2 = await h.gate('fold', ctxOf('fold'));
+        assert.deepStrictEqual(r2, { ok: true });
+    });
+});
+
+test('claimFavorBlock account gate: a pre-aged guest whose first email lands now is refused', async function () {
+    await withHmacSecret(async function () {
+        const now = Date.now();
+        const guest = favorAuthUser('fguest', now - 30 * 86400000);
+        const h = favorGateHarness({ fguest: guest }, { 'users/fguest': { points: 10, over18: true, ageConfirmed18: true } });
+        const r = await h.gate('fguest', { auth: { uid: 'fguest', token: {} } });
+        assert.strictEqual(r.ok, false);
+        assert.strictEqual(r.code, 'claim_rules');
+        assert.ok(h.db.store.get('users/fguest').realAccountAt >= now, 'stamped at first real identity');
+    });
 });
 
 (async function main() {

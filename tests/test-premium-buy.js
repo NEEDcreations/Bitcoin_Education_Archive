@@ -30,13 +30,23 @@ test('final-sale box required and acceptNoRefunds sent', function () {
     assert.ok(/Embers and Citadel cosmetics start ' \+ etDate\(st\.perksStartAtMs\) \+ ' at 12:00 AM ET\. Your other Premium perks start right away\./.test(js));
     assert.ok(!/free trial|7-day/i.test(js));
 });
+test('No Ads is highlighted first on the buy sheet, before paused/closed/offers (Phil, Nov 27)', function () {
+    const r = js.slice(js.indexOf('function render('));
+    const i = r.indexOf("'No ads anywhere in Bitcoin Quest, from the moment you buy.'");
+    assert.ok(i > 0);
+    assert.ok(i < r.indexOf('if (st.checkoutPaused) {'));
+    assert.ok(i < r.indexOf('if (!st.checkoutOpen)'));
+    assert.ok(i < r.indexOf('st.existingUserOffer'));
+    assert.ok(/noAds\.id = 'bqPremiumNoAds'/.test(r));
+    assert.ok(!/referral|free week/i.test(js.replace(/\/\/.*$/gm, '')));
+});
 test('kill switch and other server reasons have friendly messages', function () {
     ['kill_switch', 'terms_required', 'checkout_closed', 'founders_sold_out', 'founders_busy', 'hold_exists_ip', 'email_not_verified'].forEach(function (k) {
         assert.ok(js.indexOf(k + ':') !== -1, k);
     });
 });
 test('loaded on index.html and 404.html with the same buster', function () {
-    const tag = '<script src="/premium-buy.js?v=20261119_v2613" defer></script>';
+    const tag = '<script src="/premium-buy.js?v=20261202_v2749" defer></script>';
     assert.ok(index.includes(tag));
     assert.ok(notFound.includes(tag));
     assert.strictEqual(index, notFound);

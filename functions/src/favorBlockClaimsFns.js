@@ -29,16 +29,8 @@ function isStagingProject() { return projectId() === STAGING_PROJECT; }
 // config/satoshiFavorPayouts.mockWallet is true on the staging project.
 const MOCK_NODE_PUBKEY = '02' + 'ab'.repeat(32);
 function mockWallet(cfg) {
-    return {
-        getBalance: async function () { return { balance: cfg.mockWalletBalanceSats * 1000 }; },
-        getInfo: async function () { return { pubkey: cfg.mockBlankPubkey === true ? '' : MOCK_NODE_PUBKEY }; },
-        payInvoice: async function () {
-            if (cfg.mockPayOutcome === 'refuse') { const e = new Error('PAYMENT_FAILED'); e.code = 'PAYMENT_FAILED'; throw e; }
-            if (cfg.mockPayOutcome === 'timeout') throw new Error('[TIMEOUT] payInvoice');
-            return { preimage: require('crypto').randomBytes(32).toString('hex'), fees_paid: cfg.mockFeesPaidMsat || 0 };
-        },
-        lookupInvoice: async function () { return { state: 'pending' }; },
-    };
+    // Shared staging-only fake (src/stagingMockWallet.js). Throws off staging.
+    return require('./stagingMockWallet').createMockWallet(cfg);
 }
 
 // Staging mock invoices: a real, signed mainnet-format BOLT11 for the exact
@@ -125,6 +117,9 @@ function factory(functionsV1, deps) {
         if (u.deleted === true || u.deletedAt || u.accountDeleted === true) return { ok: false, code: 'deleted' };
         if (u.banned === true || u.isBanned === true) return { ok: false, code: 'banned' };
         if (Number(u.satsHold) > Date.now()) return { ok: false, code: 'hold' };
+        // Sats need a confirmed 18+ answer (fields set by confirmAge18).
+        const age18 = require('./age18Sats').assess(u);
+        if (!age18.ok) return { ok: false, code: 'age_18_required', reason: age18.reason, error: age18.error };
         const ledger = await db.collection('faucet_ledger').doc(uid).get();
         const ledgerBanned = ledger.exists && (ledger.data() || {}).banned === true;
         const accountTombstone = require('./accountTombstone');
@@ -132,6 +127,7 @@ function factory(functionsV1, deps) {
         if (!accountTombstone.secretReady()) return { ok: false, code: 'paused' };
         const token = (context.auth && context.auth.token) || {};
         const gate = await emailChange.beginPayout(db, admin.auth(), uid, authUser, Date.now(), token, true);
+        if (gate && gate.unavailable) return { ok: false, code: 'unavailable' };
         if (!gate.ok) return { ok: false, code: 'hold' };
         const tomb = gate.tomb || { summary: {} };
         const s = tomb.summary || {};
@@ -139,13 +135,15 @@ function factory(functionsV1, deps) {
             try { await accountTombstone.applyIdentityFlags(db, uid, s); } catch (e) { /* still refused */ }
             return { ok: false, code: 'banned' };
         }
-        const created = new Date(authUser.metadata && authUser.metadata.creationTime).getTime();
+        // Claims age-gate hardening: later of Auth creation and users.realAccountAt.
+        const realAge = gate.age || { ageKnown: false, ageDays: 0 };
         const verified = !!(authUser.email && authUser.emailVerified === true);
         const g = assessCipherClaim({
             email: verified ? authUser.email : '',
             emailVerified: verified,
-            ageKnown: Number.isFinite(created),
-            ageDays: Number.isFinite(created) ? Math.floor((Date.now() - created) / 86400000) : 0,
+            ageKnown: realAge.ageKnown === true,
+            ageDays: realAge.ageKnown === true ? realAge.ageDays : 0,
+            ageSource: realAge.ageSource,
             satsDisabled: u.satsDisabled === true,
             ledgerBanned: ledgerBanned,
         });
@@ -232,14 +230,17 @@ function factory(functionsV1, deps) {
                 patch[k] = n;
             }
         });
-        if (d.mockWallet != null || d.mockWalletBalanceSats != null || d.mockPayOutcome != null || d.mockRouteHint != null || d.mockFeesPaidMsat != null || d.mockBlankPubkey != null) {
+        if (d.mockWallet != null || d.mockWalletBalanceSats != null || d.mockPayOutcome != null || d.mockRouteHint != null || d.mockFeesPaidMsat != null || d.mockBlankPubkey != null || d.mockLookupOutcome != null || d.mockBalanceOutcome != null) {
             if (!staging) throw new HttpsError('permission-denied', 'Mock wallet is staging only');
             if (d.mockRouteHint != null) patch.mockRouteHint = ['none', 'normal', 'high'].indexOf(d.mockRouteHint) !== -1 ? d.mockRouteHint : 'none';
             if (d.mockFeesPaidMsat != null) patch.mockFeesPaidMsat = Math.max(0, Math.floor(Number(d.mockFeesPaidMsat)) || 0);
             if (d.mockWallet != null) patch.mockWallet = d.mockWallet === true;
             if (d.mockBlankPubkey != null) patch.mockBlankPubkey = d.mockBlankPubkey === true;
             if (d.mockWalletBalanceSats != null) patch.mockWalletBalanceSats = Math.floor(Number(d.mockWalletBalanceSats)) || 0;
-            if (d.mockPayOutcome != null) patch.mockPayOutcome = ['paid', 'refuse', 'timeout'].indexOf(d.mockPayOutcome) !== -1 ? d.mockPayOutcome : 'paid';
+            const smw = require('./stagingMockWallet');
+            if (d.mockPayOutcome != null) patch.mockPayOutcome = smw.PAY_OUTCOMES.indexOf(d.mockPayOutcome) !== -1 ? d.mockPayOutcome : 'paid';
+            if (d.mockLookupOutcome != null) patch.mockLookupOutcome = smw.LOOKUP_OUTCOMES.indexOf(d.mockLookupOutcome) !== -1 ? d.mockLookupOutcome : 'pending';
+            if (d.mockBalanceOutcome != null) patch.mockBalanceOutcome = smw.BALANCE_OUTCOMES.indexOf(d.mockBalanceOutcome) !== -1 ? d.mockBalanceOutcome : 'ok';
         }
         // Clearing a routing-fee halt is its own explicit, audited step.
         if (d.clearFeeHalt === true) {
@@ -293,6 +294,7 @@ function factory(functionsV1, deps) {
     return {
         adminResolveFavorReview: adminResolveFavorReview,
         claimFavorBlock: claimFavorBlock,
+        accountGate: accountGate,
         myFavorEpochClaims: myFavorEpochClaims,
         adminSetFavorClaims: adminSetFavorClaims,
         adminFreezeFavorEpoch: adminFreezeFavorEpoch,

@@ -40,9 +40,31 @@ var FORUM_RULES = [
     { emoji: '👮', title: 'Moderators Have Final Say', desc: 'Posts that violate these rules will be removed without notice. Repeat offenders may be banned. If you see a rule violation, report it.' },
 ];
 
+// Shared rules sheet layout (PlebTalk + LightningMart). The overlay sits above the
+// bottom nav, chat bubble, spin pill and Quest pill, the rules list scrolls, and the
+// Accept button lives in a footer outside the list so it is always visible on phones.
+function _bqEnsureRulesSheetCss() {
+    if (document.getElementById('bqRulesSheetCss')) return;
+    var st = document.createElement('style');
+    st.id = 'bqRulesSheetCss';
+    st.textContent =
+        '.bq-rules-overlay{position:fixed;inset:0;z-index:2100005;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:max(12px,env(safe-area-inset-top,0px)) 12px max(12px,env(safe-area-inset-bottom,0px));background:rgba(0,0,0,0.7);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);}' +
+        '.bq-rules-card{--heading:#f8fafc;--text-muted:#94a3b8;--text:#e2e8f0;color:#e2e8f0;display:flex;flex-direction:column;box-sizing:border-box;width:100%;max-width:480px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow:hidden;background:rgba(15,23,42,0.96);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,0.1);border-radius:24px;box-shadow:0 20px 60px rgba(0,0,0,0.5);animation:fadeSlideIn 0.3s;}' +
+        '.bq-rules-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:24px 24px 8px;}' +
+        '.bq-rules-footer{flex:0 0 auto;padding:12px 24px max(16px,env(safe-area-inset-bottom,0px));border-top:1px solid rgba(255,255,255,0.08);background:rgba(15,23,42,1);}' +
+        '.bq-rules-accept{display:block;width:100%;min-height:48px;padding:12px;background:var(--accent);color:#fff;border:none;border-radius:10px;font-size:0.95rem;font-weight:700;cursor:pointer;font-family:inherit;touch-action:manipulation;}' +
+        'body:has(.bq-rules-overlay) #spinReminderFab,body:has(.bq-rules-overlay) .fab-btn,body:has(.bq-rules-overlay) #fabExpandBtn,' +
+        'body:has(.bq-rules-overlay) #nachoQuestPill,body:has(.bq-rules-overlay) #nachoHideBtn,body:has(.bq-rules-overlay) #sfFloatWidget,' +
+        'body:has(.bq-rules-overlay) #backToTop,body:has(.bq-rules-overlay) #scrollToBottom,body:has(.bq-rules-overlay) #mobileSignUpPill,' +
+        'body:has(.bq-rules-overlay) #invitePill,body:has(.bq-rules-overlay) #inviteGuestPill{visibility:hidden !important;pointer-events:none !important;}';
+    document.head.appendChild(st);
+}
+window._bqEnsureRulesSheetCss = _bqEnsureRulesSheetCss;
+
 function showForumRules(force) {
-    var html = '<div style="position:fixed;inset:0;background:rgba(0,0,0,0.7);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this){acceptForumRules()}">' +
-        '<div style="background:rgba(15,23,42,0.85);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,0.1);border-radius:24px;padding:24px;max-width:480px;width:100%;max-height:85vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.5);animation:fadeSlideIn 0.3s;-webkit-overflow-scrolling:touch;">' +
+    if (typeof window._bqEnsureRulesSheetCss === 'function') window._bqEnsureRulesSheetCss();
+    var html = '<div class="bq-rules-overlay" role="dialog" aria-modal="true" onclick="if(event.target===this){acceptForumRules()}">' +
+        '<div class="bq-rules-card"><div class="bq-rules-scroll">' +
             '<div style="text-align:center;margin-bottom:16px;">' +
                 '<div style="font-size:2rem;margin-bottom:6px;">📜</div>' +
                 '<h2 style="color:var(--heading);font-size:1.2rem;font-weight:800;margin:0 0 4px;">PlebTalk Rules</h2>' +
@@ -60,7 +82,7 @@ function showForumRules(force) {
         '</div>';
     }
 
-    html += '<button onclick="acceptForumRules()" style="width:100%;padding:12px;background:var(--accent);color:#fff;border:none;border-radius:10px;font-size:0.95rem;font-weight:700;cursor:pointer;font-family:inherit;margin-top:8px;touch-action:manipulation;">I Understand — Let\'s Discuss Bitcoin! 🦌</button>';
+    html += '</div><div class="bq-rules-footer"><button type="button" class="bq-rules-accept" onclick="acceptForumRules()">I Understand — Let\'s Discuss Bitcoin! 🦌</button></div>';
     html += '</div></div>';
 
     var div = document.createElement('div');
@@ -101,7 +123,125 @@ function isCleanText(text) {
 }
 
 // Sanitize HTML
-function fEsc(str) { return typeof escapeHtml === 'function' ? escapeHtml(str) : String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function fEsc(str) {
+    if (typeof str !== 'string') {
+        if (typeof str === 'boolean') str = String(str);
+        else if (typeof str === 'number' && isFinite(str)) str = String(str);
+        else return '';
+    }
+    return typeof escapeHtml === 'function' ? escapeHtml(str) : str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// Display helpers for stored counters, levels and text.
+function forumCount(v) {
+    if (typeof v !== 'number' && typeof v !== 'string') return 0;
+    var n = Number(v);
+    if (!isFinite(n) || n < 0) return 0;
+    return Math.floor(n);
+}
+function forumText(v) {
+    if (typeof v === 'string') return fEsc(v);
+    if (typeof v === 'boolean') return fEsc(String(v));
+    if (typeof v === 'number' && isFinite(v)) return fEsc(String(v));
+    return '';
+}
+function forumLevel(points) {
+    var p = forumCount(points);
+    var max = (typeof LEVELS !== 'undefined' && LEVELS && LEVELS.length) ? (Number(LEVELS[LEVELS.length - 1].min) || 0) : Number.MAX_SAFE_INTEGER;
+    if (p > max) p = max;
+    return typeof getLevel === 'function' ? getLevel(p) : { emoji: '\uD83D\uDFE2' };
+}
+var ARTICLE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+var ARTICLE_UID_RE = /^[A-Za-z0-9_:-]{1,128}$/;
+// The only admin status the client can verify is the signed-in user's own claim.
+function articleAuthorIsAdmin(a) {
+    return !!(a && auth && auth.currentUser && a.authorId === auth.currentUser.uid && isForumAdmin());
+}
+function articlePinShown(a) { return !!a && a.pinned === true && articleAuthorIsAdmin(a); }
+function articleTipTotal(a) {
+    var t = a ? a.tipTotal : null;
+    return (typeof t === 'number' && isFinite(t) && t > 0) ? Math.floor(t) : 0;
+}
+// Image URL for an attribute: http(s), same-site path, or inline base64 picture.
+function articleImgUrl(u) { return typeof u === 'string' && u ? mdSafeUrl(fEsc(u), 'img') : ''; }
+// Stored author fields and cover URL for a new or edited article.
+function articleAuthorPic(u) {
+    if (u === '') return '';
+    if (typeof u !== 'string') return '';
+    if (u.length <= 2048 && /^https:\/\/[^\n\r]*$/.test(u)) return u;
+    if (u.length <= 20000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(u)) return u;
+    return '';
+}
+function articleAuthorPoints(pts) {
+    var n = (typeof pts === 'number' && Number.isFinite(pts))
+        ? Math.max(0, Math.floor(pts))
+        : (typeof pts === 'string' && Number.isFinite(Number(pts)) ? Math.max(0, Math.floor(Number(pts))) : 0);
+    if (n > Number.MAX_SAFE_INTEGER) n = Number.MAX_SAFE_INTEGER;
+    return n;
+}
+function articleAuthorName(name) {
+    return (typeof name === 'string' && name) ? name.slice(0, 40).replace(/[\uD800-\uDBFF]$/,'') : 'Anon';
+}
+function articleCoverUrl(u) {
+    return (typeof u === 'string' && u.length <= 2048 && /^https:\/\/[^\n\r]*$/.test(u)) ? u : '';
+}
+
+// Topic-origin posts are plain user text. Escape first, then turn newlines into
+// breaks. Do not interpret markdown or raw hrefs from stored data.
+function forumPlainBodyHtml(text) {
+    return fEsc(String(text || '')).replace(/\n/g, '<br>');
+}
+
+// Item ids accepted by the list renderers and the delegated click handler.
+var FORUM_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+function forumIdOk(id) { return typeof id === 'string' && FORUM_ID_RE.test(id); }
+function forumIdSkip(where) { try { console.warn('[forum] skipped an item with an unsupported id (' + where + ')'); } catch (e) {} }
+// Profile link markup for an author. Falls back to plain text when the uid is not usable.
+function forumProfileAttrs(uid) {
+    if (!forumIdOk(uid)) { if (uid) forumIdSkip('author'); return ''; }
+    return ' data-forum-action="profile" data-id="' + fEsc(uid) + '"';
+}
+function forumCall(name) {
+    var fn = window[name];
+    if (typeof fn === 'function') return fn.apply(window, Array.prototype.slice.call(arguments, 1));
+}
+var FORUM_ACTIONS = {
+    'view-post': function(id) { forumCall('forumViewPost', id); },
+    'vote-post': function(id) { forumCall('forumVotePost', id); },
+    'delete-post': function(id) { forumCall('forumDeletePost', id); },
+    'submit-reply': function(id) { forumCall('forumSubmitReply', id); },
+    'vote-reply': function(id) { forumCall('forumVoteReply', id); },
+    'reply-to': function(id, el) { forumCall('forumReplyToReply', id, el.getAttribute('data-author') || 'Anon'); },
+    'delete-reply': function(id, el, parent) { forumCall('forumDeleteReply', id, parent); },
+    'profile': function(id) { if (typeof showUserProfile === 'function') showUserProfile(id); },
+    'article-view': function(id) { forumCall('articleView', id); },
+    'article-edit': function(id) { forumCall('articleEdit', id); },
+    'article-pin': function(id, el) { forumCall('articleTogglePin', id, el.getAttribute('data-pin') === '1'); },
+    'article-vote': function(id) { forumCall('articleVote', id); },
+    'article-delete': function(id) { forumCall('articleDelete', id); },
+    'article-submit-reply': function(id) { forumCall('articleSubmitReply', id); },
+    'article-reply-to': function(id, el) { forumCall('articleReplyToComment', id, el.getAttribute('data-author') || 'Anon'); }
+};
+function forumOnAction(e) {
+    var t = e && e.target;
+    if (t && t.nodeType !== 1) t = t.parentNode;
+    var el = t && t.closest ? t.closest('[data-forum-action]') : null;
+    if (!el || (this && this.contains && !this.contains(el))) return;
+    var action = el.getAttribute('data-forum-action');
+    var fn = Object.prototype.hasOwnProperty.call(FORUM_ACTIONS, action) ? FORUM_ACTIONS[action] : null;
+    if (!fn) return;
+    var id = el.getAttribute('data-id');
+    var parent = el.getAttribute('data-parent');
+    if (!forumIdOk(id) || (parent !== null && !forumIdOk(parent))) { forumIdSkip('action'); return; }
+    fn(id, el, parent);
+}
+// One delegated click listener per forum container.
+function forumBindActions(fc) {
+    if (!fc || fc._forumActionsBound) return;
+    fc._forumActionsBound = true;
+    fc.addEventListener('click', forumOnAction);
+}
+window._forumIdOk = forumIdOk;
 
 // Time ago helper
 // [AUDIT FIX] timeAgo moved to utils.js
@@ -139,6 +279,7 @@ window.renderForum = function() {
     } catch(e) {}
 
     fc.innerHTML = '';
+    forumBindActions(fc);
 
     var html = '<div style="max-width:700px;margin:0 auto;padding:16px 12px;">';
     html += '<div class="channel-logos" style="display:flex;justify-content:center;gap:20px;margin-bottom:20px;">' + 
@@ -319,28 +460,29 @@ function forumRenderPosts(posts, container) {
 
     var html = '';
     posts.forEach(function(p) {
-        var lv = typeof getLevel === 'function' ? getLevel(p.authorPoints || 0) : { emoji: '🟢' };
+        if (!forumIdOk(p.id)) { forumIdSkip('post'); return; }
+        var lv = forumLevel(p.authorPoints);
         var cat = FORUM_CATEGORIES.find(function(c) { return c.id === p.category; });
         var catLabel = cat ? cat.emoji + ' ' + cat.name : '';
         var isOwn = auth && auth.currentUser && p.authorId === auth.currentUser.uid;
         var canDelete = isOwn || isForumAdmin();
         var hasVoted = p.voters && auth && auth.currentUser && p.voters.indexOf(auth.currentUser.uid) !== -1;
 
-        html += '<div style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer;transition:0.2s;-webkit-tap-highlight-color:rgba(247,147,26,0.1);" onclick="forumViewPost(\'' + p.id + '\')" onmouseover="this.style.borderColor=\'var(--accent)\'" onmouseout="this.style.borderColor=\'var(--border)\'">' +
+        html += '<div style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer;transition:0.2s;-webkit-tap-highlight-color:rgba(247,147,26,0.1);" data-forum-card="post" data-forum-action="view-post" data-id="' + fEsc(p.id) + '" onmouseover="this.style.borderColor=\'var(--accent)\'" onmouseout="this.style.borderColor=\'var(--border)\'">' +
             '<div style="display:flex;gap:10px;">' +
                 '<div style="display:flex;flex-direction:column;align-items:center;min-width:36px;flex-shrink:0;">' +
-                    '<button onclick="event.stopPropagation();forumVotePost(\'' + p.id + '\')" style="background:none;border:none;cursor:pointer;font-size:1.2rem;padding:4px;color:' + (hasVoted ? 'var(--accent)' : 'var(--text-faint)') + ';touch-action:manipulation;" title="Upvote">👍</button>' +
-                    '<span style="color:' + (hasVoted ? 'var(--accent)' : 'var(--text-muted)') + ';font-size:0.8rem;font-weight:700;">' + (p.upvotes || 0) + '</span>' +
+                    '<button data-forum-action="vote-post" data-id="' + fEsc(p.id) + '" style="background:none;border:none;cursor:pointer;font-size:1.2rem;padding:4px;color:' + (hasVoted ? 'var(--accent)' : 'var(--text-faint)') + ';touch-action:manipulation;" title="Upvote">👍</button>' +
+                    '<span style="color:' + (hasVoted ? 'var(--accent)' : 'var(--text-muted)') + ';font-size:0.8rem;font-weight:700;">' + forumCount(p.upvotes) + '</span>' +
                 '</div>' +
                 '<div style="flex:1;min-width:0;overflow:hidden;">' +
                     '<div style="color:var(--heading);font-size:0.9rem;font-weight:700;margin-bottom:3px;line-height:1.3;word-wrap:break-word;">' + fEsc(p.title) + '</div>' +
                     (p.body ? '<div style="color:var(--text-muted);font-size:0.75rem;line-height:1.4;margin-bottom:5px;overflow:hidden;max-height:2.6em;word-wrap:break-word;">' + fEsc(p.body).substring(0, 120) + (p.body.length > 120 ? '...' : '') + '</div>' : '') +
                     '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
-                        '<span onclick="event.stopPropagation();if(typeof showUserProfile===\'function\')showUserProfile(\'' + p.authorId + '\')" style="font-size:0.7rem;' + (p.authorFaction ? window._factionNameStyle(p.authorFaction) : 'color:var(--text-faint)') + ';cursor:pointer;transition:0.2s;">' + lv.emoji + ' ' + fEsc(p.authorName || 'Anon') + '</span>' +
+                        '<span' + forumProfileAttrs(p.authorId) + ' style="font-size:0.7rem;' + (p.authorFaction ? window._factionNameStyle(p.authorFaction) : 'color:var(--text-faint)') + ';cursor:pointer;transition:0.2s;">' + lv.emoji + ' ' + fEsc(p.authorName || 'Anon') + '</span>' +
                         '<span style="font-size:0.65rem;color:var(--text-faint);">' + timeAgo(p.createdAt) + '</span>' +
-                        '<span style="font-size:0.7rem;color:var(--text-faint);">💬 ' + (p.replyCount || 0) + '</span>' +
+                        '<span style="font-size:0.7rem;color:var(--text-faint);">💬 ' + forumCount(p.replyCount) + '</span>' +
                         (catLabel ? '<span style="font-size:0.6rem;padding:2px 6px;background:var(--bg-side);border:1px solid var(--border);border-radius:8px;color:var(--text-faint);white-space:nowrap;">' + catLabel + '</span>' : '') +
-                        (canDelete ? '<button onclick="event.stopPropagation();forumDeletePost(\'' + p.id + '\')" style="background:none;border:none;color:var(--text-faint);font-size:0.7rem;cursor:pointer;padding:4px;touch-action:manipulation;opacity:0.5;" title="Delete post">🗑️</button>' : '') +
+                        (canDelete ? '<button data-forum-action="delete-post" data-id="' + fEsc(p.id) + '" style="background:none;border:none;color:var(--text-faint);font-size:0.7rem;cursor:pointer;padding:4px;touch-action:manipulation;opacity:0.5;" title="Delete post">🗑️</button>' : '') +
                     '</div>' +
                 '</div>' +
             '</div>' +
@@ -397,6 +539,8 @@ function forumTopicContinueLink(p) {
 window.forumViewPost = async function(postId, fromPopState) {
     var fc = document.getElementById('forumContainer');
     if (!fc || typeof db === 'undefined') return;
+    if (!forumIdOk(postId)) { forumIdSkip('post'); return; }
+    forumBindActions(fc);
     if (!fromPopState) history.pushState({ channel: 'forum', forumPost: postId }, '', '#forum/post/' + postId);
     fc.innerHTML = '<div style="max-width:700px;margin:0 auto;padding:20px 16px;"><div style="text-align:center;padding:100px 40px;display:flex;flex-direction:column;gap:12px;">' +
         '<div class="skeleton" style="height:40px;width:80%;margin:0 auto;"></div>' +
@@ -409,7 +553,7 @@ window.forumViewPost = async function(postId, fromPopState) {
         if (!doc.exists) { renderForum(); return; }
         var p = { id: doc.id, ...doc.data() };
         forumCurrentPost = p;
-        var lv = typeof getLevel === 'function' ? getLevel(p.authorPoints || 0) : { emoji: '🟢' };
+        var lv = forumLevel(p.authorPoints);
         var hasVoted = p.voters && auth && auth.currentUser && p.voters.indexOf(auth.currentUser.uid) !== -1;
 
         var html = '<div style="max-width:700px;margin:0 auto;padding:16px 12px;">';
@@ -422,19 +566,24 @@ window.forumViewPost = async function(postId, fromPopState) {
         html += '<button onclick="forumBack()" style="background:none;border:none;color:var(--text-muted);font-size:0.85rem;cursor:pointer;padding:8px 0;margin-bottom:8px;font-family:inherit;touch-action:manipulation;">← Back to PlebTalk</button>';
 
         // Post
-        html += '<div style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px;">' +
+        html += '<div data-forum-card="post" style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px;">' +
             '<h2 style="color:var(--heading);font-size:1.15rem;font-weight:800;margin:0 0 8px;line-height:1.3;word-wrap:break-word;">' + fEsc(p.title) + '</h2>' +
             '<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap;">' +
-                '<span style="font-size:0.8rem;' + (p.authorFaction ? window._factionNameStyle(p.authorFaction) : 'color:var(--text-muted)') + ';cursor:pointer;" onclick="if(typeof showUserProfile===\'function\')showUserProfile(\'' + p.authorId + '\')">' + lv.emoji + ' ' + fEsc(p.authorName || 'Anon') + '</span>' +
+                '<span style="font-size:0.8rem;' + (p.authorFaction ? window._factionNameStyle(p.authorFaction) : 'color:var(--text-muted)') + ';cursor:pointer;"' + forumProfileAttrs(p.authorId) + '>' + lv.emoji + ' ' + fEsc(p.authorName || 'Anon') + '</span>' +
                 '<span style="font-size:0.75rem;color:var(--text-faint);">' + forumWhen(p.createdAt) + '</span>' +
             '</div>';
 
         if (p.body) {
-            // Simple markdown-ish: newlines to <br>, **bold**, links
-            var bodyHtml = fEsc(p.body).replace(/\n/g, '<br>').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-            // Auto-link URLs — word-break:break-all prevents long URLs forcing horizontal scroll on mobile
-            bodyHtml = bodyHtml.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--accent);word-break:break-all;">$1</a>');
-            bodyHtml = forumRenderMentions(bodyHtml);
+            var bodyHtml;
+            if (p.origin === 'topic') {
+                bodyHtml = forumPlainBodyHtml(p.body);
+            } else {
+                // Simple markdown-ish: newlines to <br>, **bold**, links
+                bodyHtml = fEsc(p.body).replace(/\n/g, '<br>').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+                // Auto-link URLs — word-break:break-all prevents long URLs forcing horizontal scroll on mobile
+                bodyHtml = bodyHtml.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--accent);word-break:break-all;">$1</a>');
+                bodyHtml = forumRenderMentions(bodyHtml);
+            }
             html += '<div style="color:var(--text);font-size:0.9rem;line-height:1.6;margin-bottom:12px;word-wrap:break-word;overflow-wrap:break-word;overflow-x:hidden;">' + bodyHtml + '</div>';
         }
 
@@ -445,16 +594,16 @@ window.forumViewPost = async function(postId, fromPopState) {
             // [VULN-5 FIX] sanitizeUrl blocks javascript:/data:/vbscript: before writing into href
             var safeLink = typeof sanitizeUrl === 'function' ? sanitizeUrl(p.link) : '';
             if (safeLink) {
-                html += '<a href="' + fEsc(safeLink) + '" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:4px;color:var(--accent);font-size:0.85rem;margin-bottom:12px;">🔗 ' + fEsc(safeLink).substring(0, 60) + (safeLink.length > 60 ? '...' : '') + '</a><br>';
+                html += '<a href="' + fEsc(safeLink) + '" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:4px;color:var(--accent);font-size:0.85rem;margin-bottom:12px;">🔗 ' + fEsc(safeLink.substring(0, 60)) + (safeLink.length > 60 ? '...' : '') + '</a><br>';
             }
         }
 
         // Vote + meta + admin delete
         var canDeletePost = (auth && auth.currentUser && p.authorId === auth.currentUser.uid) || isForumAdmin();
         html += '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
-            '<button onclick="forumVotePost(\'' + p.id + '\')" style="display:flex;align-items:center;gap:4px;background:' + (hasVoted ? 'var(--accent-bg)' : 'none') + ';border:1px solid ' + (hasVoted ? 'var(--accent)' : 'var(--border)') + ';border-radius:16px;padding:6px 12px;cursor:pointer;color:' + (hasVoted ? 'var(--accent)' : 'var(--text-muted)') + ';font-size:0.8rem;font-weight:600;font-family:inherit;touch-action:manipulation;">👍 ' + (p.upvotes || 0) + '</button>' +
-            '<span style="color:var(--text-faint);font-size:0.8rem;">💬 ' + (p.replyCount || 0) + ' replies</span>' +
-            (canDeletePost ? '<button onclick="forumDeletePost(\'' + p.id + '\')" style="background:none;border:1px solid var(--border);border-radius:16px;padding:4px 10px;color:#ef4444;font-size:0.75rem;cursor:pointer;font-family:inherit;touch-action:manipulation;">🗑️ Delete</button>' : '') +
+            '<button data-forum-action="vote-post" data-id="' + fEsc(p.id) + '" style="display:flex;align-items:center;gap:4px;background:' + (hasVoted ? 'var(--accent-bg)' : 'none') + ';border:1px solid ' + (hasVoted ? 'var(--accent)' : 'var(--border)') + ';border-radius:16px;padding:6px 12px;cursor:pointer;color:' + (hasVoted ? 'var(--accent)' : 'var(--text-muted)') + ';font-size:0.8rem;font-weight:600;font-family:inherit;touch-action:manipulation;">👍 ' + forumCount(p.upvotes) + '</button>' +
+            '<span style="color:var(--text-faint);font-size:0.8rem;">💬 ' + forumCount(p.replyCount) + ' replies</span>' +
+            (canDeletePost ? '<button data-forum-action="delete-post" data-id="' + fEsc(p.id) + '" style="background:none;border:1px solid var(--border);border-radius:16px;padding:4px 10px;color:#ef4444;font-size:0.75rem;cursor:pointer;font-family:inherit;touch-action:manipulation;">🗑️ Delete</button>' : '') +
         '</div>';
         html += '</div>';
 
@@ -468,7 +617,7 @@ window.forumViewPost = async function(postId, fromPopState) {
                 '<textarea id="forumReplyInput" rows="3" maxlength="1000" placeholder="Write a reply..." style="width:100%;padding:12px;background:var(--input-bg);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:16px;font-family:inherit;outline:none;resize:vertical;box-sizing:border-box;margin-bottom:8px;min-height:70px;-webkit-appearance:none;"></textarea>' +
                 '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
                     '<span id="forumReplyStatus" style="font-size:0.8rem;flex:1;min-width:0;"></span>' +
-                    '<button onclick="forumSubmitReply(\'' + p.id + '\')" style="padding:10px 20px;background:var(--accent);color:#fff;border:none;border-radius:10px;font-size:0.9rem;font-weight:700;cursor:pointer;font-family:inherit;touch-action:manipulation;flex-shrink:0;">Reply</button>' +
+                    '<button data-forum-action="submit-reply" data-id="' + fEsc(p.id) + '" style="padding:10px 20px;background:var(--accent);color:#fff;border:none;border-radius:10px;font-size:0.9rem;font-weight:700;cursor:pointer;font-family:inherit;touch-action:manipulation;flex-shrink:0;">Reply</button>' +
                 '</div></div>';
         } else {
             html += '<div style="text-align:center;padding:20px;color:var(--text-muted);font-size:0.9rem;margin-bottom:20px;background:var(--card-bg);border:2px solid var(--accent);border-radius:12px;">' +
@@ -520,7 +669,10 @@ async function forumLoadReplies(postId) {
         var snap = await db.collection('forum_replies').where('postId', '==', postId).orderBy('createdAt', 'asc').limit(100).get();
         var replies = [];
         snap.forEach(function(doc) { replies.push({ id: doc.id, ...doc.data() }); });
-        replies = replies.filter(function(r) { return r.deleted !== true && r.hidden !== true; });
+        replies = replies.filter(function(r) {
+            if (!forumIdOk(r.id)) { forumIdSkip('reply'); return false; }
+            return r.deleted !== true && r.hidden !== true;
+        });
 
         if (replies.length === 0) {
             container.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text-faint);font-size:0.85rem;">No replies yet. Be the first!</div>';
@@ -542,7 +694,7 @@ async function forumLoadReplies(postId) {
         var html = '<div style="font-size:0.8rem;color:var(--text-faint);margin-bottom:12px;">' + replies.length + ' ' + (replies.length === 1 ? 'reply' : 'replies') + '</div>';
 
         function _renderReplyCard(r, isNested) {
-            var rlv = typeof getLevel === 'function' ? getLevel(r.authorPoints || 0) : { emoji: '\uD83D\uDFE2' };
+            var rlv = forumLevel(r.authorPoints);
             var hasVotedR = r.voters && auth && auth.currentUser && r.voters.indexOf(auth.currentUser.uid) !== -1;
             var bodyHtml = fEsc(r.body).replace(/\n/g, '<br>');
             bodyHtml = bodyHtml.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--accent);">$1</a>');
@@ -551,17 +703,17 @@ async function forumLoadReplies(postId) {
             var canReply = auth && auth.currentUser && !auth.currentUser.isAnonymous;
             var replyToLabel = r.parentAuthorName ? '<div style="font-size:0.7rem;color:var(--accent);margin-bottom:4px;">\u21A9 ' + fEsc(r.parentAuthorName) + '</div>' : '';
             var indent = isNested ? 'margin-left:24px;border-left:2px solid var(--accent);' : '';
-            var out = '<div style="background:var(--card-bg);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px;word-wrap:break-word;overflow-wrap:break-word;' + indent + '">' +
+            var out = '<div data-forum-card="reply" style="background:var(--card-bg);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px;word-wrap:break-word;overflow-wrap:break-word;' + indent + '">' +
                 replyToLabel +
                 '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
-                    '<span style="font-size:0.8rem;' + (r.authorFaction ? window._factionNameStyle(r.authorFaction) : 'color:var(--text-muted)') + ';cursor:pointer;" onclick="if(typeof showUserProfile===\'function\')showUserProfile(\'' + r.authorId + '\')">' + rlv.emoji + ' ' + fEsc(r.authorName || 'Anon') + '</span>' +
+                    '<span style="font-size:0.8rem;' + (r.authorFaction ? window._factionNameStyle(r.authorFaction) : 'color:var(--text-muted)') + ';cursor:pointer;"' + forumProfileAttrs(r.authorId) + '>' + rlv.emoji + ' ' + fEsc(r.authorName || 'Anon') + '</span>' +
                     '<span style="font-size:0.7rem;color:var(--text-faint);">' + forumWhen(r.createdAt) + '</span>' +
                 '</div>' +
                 '<div style="color:var(--text);font-size:0.85rem;line-height:1.5;margin-bottom:8px;">' + bodyHtml + '</div>' +
                 '<div style="display:flex;gap:8px;align-items:center;">' +
-                    '<button onclick="forumVoteReply(\'' + r.id + '\')" style="display:flex;align-items:center;gap:4px;background:' + (hasVotedR ? 'var(--accent-bg)' : 'none') + ';border:1px solid ' + (hasVotedR ? 'var(--accent)' : 'var(--border)') + ';border-radius:12px;padding:3px 10px;cursor:pointer;color:' + (hasVotedR ? 'var(--accent)' : 'var(--text-faint)') + ';font-size:0.75rem;font-family:inherit;touch-action:manipulation;">\uD83D\uDC4D ' + (r.upvotes || 0) + '</button>' +
-                    (canReply ? '<button data-reply-id="' + r.id + '" data-reply-author="' + fEsc(r.authorName || 'Anon') + '" onclick="window.forumReplyToReply(this.dataset.replyId,this.dataset.replyAuthor)" style="display:flex;align-items:center;gap:4px;background:none;border:1px solid var(--border);border-radius:12px;padding:3px 10px;cursor:pointer;color:var(--text-faint);font-size:0.75rem;font-family:inherit;touch-action:manipulation;">\u21A9 Reply</button>' : '') +
-                    (canDeleteReply ? '<button onclick="forumDeleteReply(\'' + r.id + '\',\'' + r.postId + '\')" style="background:none;border:none;color:var(--text-faint);font-size:0.7rem;cursor:pointer;padding:2px;touch-action:manipulation;opacity:0.5;" title="Delete reply">\uD83D\uDDD1\uFE0F</button>' : '') +
+                    '<button data-forum-action="vote-reply" data-id="' + fEsc(r.id) + '" style="display:flex;align-items:center;gap:4px;background:' + (hasVotedR ? 'var(--accent-bg)' : 'none') + ';border:1px solid ' + (hasVotedR ? 'var(--accent)' : 'var(--border)') + ';border-radius:12px;padding:3px 10px;cursor:pointer;color:' + (hasVotedR ? 'var(--accent)' : 'var(--text-faint)') + ';font-size:0.75rem;font-family:inherit;touch-action:manipulation;">\uD83D\uDC4D ' + (r.upvotes || 0) + '</button>' +
+                    (canReply ? '<button data-forum-action="reply-to" data-id="' + fEsc(r.id) + '" data-author="' + fEsc(r.authorName || 'Anon') + '" style="display:flex;align-items:center;gap:4px;background:none;border:1px solid var(--border);border-radius:12px;padding:3px 10px;cursor:pointer;color:var(--text-faint);font-size:0.75rem;font-family:inherit;touch-action:manipulation;">\u21A9 Reply</button>' : '') +
+                    (canDeleteReply && forumIdOk(r.postId) ? '<button data-forum-action="delete-reply" data-id="' + fEsc(r.id) + '" data-parent="' + fEsc(r.postId) + '" style="background:none;border:none;color:var(--text-faint);font-size:0.7rem;cursor:pointer;padding:2px;touch-action:manipulation;opacity:0.5;" title="Delete reply">\uD83D\uDDD1\uFE0F</button>' : '') +
                 '</div>' +
             '</div>';
             return out;
@@ -1042,23 +1194,50 @@ window.forumSwitchTab = function(tab) {
 };
 
 // ---- Simple Markdown to HTML ----
+// Decode the entities fEsc adds, so a URL can be checked and escaped once.
+function mdUnescape(s) {
+    return String(s).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+function mdUnEsc(s) { return mdUnescape(s); }
+// Markdown URLs: http(s) or a same-site path only. Returns the URL escaped for
+// a double-quoted attribute, or '' when it is not allowed.
+var MD_DATA_IMG_RE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/]+=*$/;
+var MD_MAILTO_RE = /^mailto:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+// kind 'img' also accepts inline base64 pictures; kind 'link' also accepts plain mailto addresses.
+function mdSafeUrl(escapedUrl, kind) {
+    var url = mdUnescape(escapedUrl).trim();
+    if (!url || /[\u0000-\u001f\u007f\s]/.test(url)) return '';
+    if (kind === 'img' && MD_DATA_IMG_RE.test(url)) return fEsc(url);
+    if (kind === 'link' && MD_MAILTO_RE.test(url)) return fEsc(url);
+    if (!/^https?:\/\/[^\/\\]/i.test(url) && !/^\/(?![\/\\])/.test(url)) return '';
+    return fEsc(url);
+}
+
 function mdToHtml(md) {
-    if (!md) return '';
-    var h = fEsc(md);
-    // Images: ![alt](url) — [VULN-5 FIX] sanitize src to block javascript:/data: schemes
+    if (typeof md !== 'string' || !md) return '';
+    // Generated tags are held as tokens until the end so later passes only
+    // ever see plain text.
+    var tokens = [];
+    function hold(html) { tokens.push(html); return '\u0000' + (tokens.length - 1) + '\u0000'; }
+    var h = fEsc(String(md).replace(/\u0000/g, ''));
+    // Images: ![alt](url)
     h = h.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, function(m, alt, url) {
-        var safe = typeof sanitizeUrl === 'function' ? sanitizeUrl(url) : '';
+        var safe = mdSafeUrl(url, 'img');
         if (!safe) return '';
-        return '<img src="' + fEsc(safe) + '" alt="' + alt + '" style="max-width:100%;border-radius:12px;margin:16px 0;display:block;">';
+        return hold('<img src="' + safe + '" alt="' + alt + '" style="max-width:100%;border-radius:12px;margin:16px 0;display:block;">');
     });
-    // Links: [text](url) — [VULN-5 FIX] sanitize href to block javascript: scheme
+    // Links: [text](url)
     h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function(m, text, url) {
-        var safe = typeof sanitizeUrl === 'function' ? sanitizeUrl(url) : '';
-        if (!safe) return fEsc(text);
-        return '<a href="' + fEsc(safe) + '" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:underline;font-weight:600;">' + text + '</a>';
+        var safe = mdSafeUrl(url, 'link');
+        if (!safe) return text;
+        return hold('<a href="' + safe + '" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:underline;font-weight:600;">' + text + '</a>');
     });
-    // Bare URLs (not already in an href or src)
-    h = h.replace(/(?<!href="|src=")(https?:\/\/[^\s<"]+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:underline;">$1</a>');
+    // Bare URLs
+    h = h.replace(/https?:\/\/[^\s<"\u0000]+/g, function(url) {
+        var safe = mdSafeUrl(url);
+        if (!safe) return url;
+        return hold('<a href="' + safe + '" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:underline;">' + url + '</a>');
+    });
     h = h.replace(/^### (.+)$/gm, '<h3 style="color:var(--heading);font-size:1.1rem;font-weight:800;margin:20px 0 8px;">$1</h3>');
     h = h.replace(/^## (.+)$/gm, '<h2 style="color:var(--heading);font-size:1.25rem;font-weight:800;margin:24px 0 10px;">$1</h2>');
     h = h.replace(/^# (.+)$/gm, '<h1 style="color:var(--heading);font-size:1.4rem;font-weight:900;margin:28px 0 12px;">$1</h1>');
@@ -1071,6 +1250,11 @@ function mdToHtml(md) {
     h = h.replace(/---/g, '<hr style="border:none;border-top:1px solid var(--border);margin:20px 0;">');
     h = h.replace(/\n{2,}/g, '</p><p style="margin:12px 0;line-height:1.8;">');
     h = '<p style="margin:12px 0;line-height:1.8;">' + h + '</p>';
+    // Put the held tags back (a link may hold an image).
+    for (var guard = 0; guard < 4 && h.indexOf('\u0000') !== -1; guard++) {
+        h = h.replace(/\u0000(\d+)\u0000/g, function(m, i) { return tokens[Number(i)] || ''; });
+    }
+    h = h.replace(/\u0000/g, '');
     h = forumRenderMentions(h);
     return h;
 }
@@ -1124,43 +1308,52 @@ async function loadArticles() {
         
         var html = '';
         articles.forEach(function(a) {
-            var lv = typeof getLevel === 'function' ? getLevel(a.authorPoints || 0) : { emoji: '🟢' };
-            var readTime = Math.max(1, Math.round((a.wordCount || 500) / 200));
-            var dateStr = a.createdAt && a.createdAt.toDate ? a.createdAt.toDate().toLocaleDateString() : '';
-            var pinned = a.pinned ? '<span style="color:#f7931a;font-size:0.7rem;font-weight:700;">📌 PINNED</span> ' : '';
-            
-            html += '<div onclick="articleView(\'' + a.id + '\')" style="background:var(--card-bg);border:1px solid var(--border);border-radius:14px;padding:0;margin-bottom:12px;cursor:pointer;transition:0.2s;overflow:hidden;" onmouseover="this.style.borderColor=\'var(--accent)\'" onmouseout="this.style.borderColor=\'var(--border)\'">';
-            
-            if (a.coverUrl) {
-                html += '<div style="height:160px;background:url(' + fEsc(a.coverUrl) + ') center/cover no-repeat;"></div>';
+            try {
+                if (!forumIdOk(a.id)) { forumIdSkip('article'); return; }
+                var lv = forumLevel(a.authorPoints);
+                var readTime = Math.max(1, Math.round((forumCount(a.wordCount) || 500) / 200));
+                var dateStr = a.createdAt && typeof a.createdAt.toDate === 'function' ? fEsc(a.createdAt.toDate().toLocaleDateString()) : '';
+                var pinned = articlePinShown(a) ? '<span style="color:#f7931a;font-size:0.7rem;font-weight:700;">📌 PINNED</span> ' : '';
+                
+                html += '<div data-forum-action="article-view" data-id="' + fEsc(a.id) + '" style="background:var(--card-bg);border:1px solid var(--border);border-radius:14px;padding:0;margin-bottom:12px;cursor:pointer;transition:0.2s;overflow:hidden;" onmouseover="this.style.borderColor=\'var(--accent)\'" onmouseout="this.style.borderColor=\'var(--border)\'">';
+                
+                var listCover = articleImgUrl(a.coverUrl);
+                if (listCover && !/["'()\\]/.test(mdUnescape(listCover))) {
+                    html += '<div style="height:160px;background:url(' + listCover + ') center/cover no-repeat;"></div>';
+                }
+                
+                html += '<div style="padding:16px;">';
+                html += pinned + '<h3 style="color:var(--heading);font-size:1.05rem;font-weight:800;margin:0 0 6px;line-height:1.4;">' + forumText(a.title) + '</h3>';
+                if (a.subtitle) html += '<div style="color:var(--text-muted);font-size:0.85rem;margin-bottom:8px;line-height:1.4;">' + forumText(a.subtitle) + '</div>';
+                
+                // Tags
+                if (Array.isArray(a.tags) && a.tags.length) {
+                    html += '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px;">';
+                    a.tags.slice(0, 10).forEach(function(t) { html += '<span style="padding:2px 8px;background:var(--accent-bg);border-radius:10px;font-size:0.65rem;color:var(--accent);font-weight:600;">' + forumText(t) + '</span>'; });
+                    html += '</div>';
+                }
+                
+                // Meta
+                var authorNameHtml = (typeof usernameTagHtml === 'function')
+                    ? usernameTagHtml(a.authorName || 'Anon', a.authorId, { at: false })
+                    : forumText(a.authorName || 'Anon');
+                html += '<div style="display:flex;align-items:center;gap:8px;font-size:0.75rem;color:var(--text-faint);">' +
+                    '<span ' + (a.authorFaction ? 'style="' + window._factionNameStyle(a.authorFaction) + '"' : '') + ' onclick="event.stopPropagation()">' + lv.emoji + ' ' + authorNameHtml + '</span>' +
+                    '<span>·</span><span>' + readTime + ' min read</span>' +
+                    (dateStr ? '<span>·</span><span>' + dateStr + '</span>' : '') +
+                '</div>';
+                
+                // Stats
+                html += '<div style="display:flex;gap:12px;margin-top:8px;font-size:0.75rem;color:var(--text-faint);">' +
+                    '<span>👍 ' + forumCount(a.upvotes) + '</span>' +
+                    '<span>💬 ' + forumCount(a.replyCount) + '</span>' +
+                    (articleTipTotal(a) ? '<span>⚡ ' + articleTipTotal(a) + ' sats</span>' : '') +
+                '</div>';
+                
+                html += '</div></div>';
+            } catch (e) {
+                console.error('Article skipped');
             }
-            
-            html += '<div style="padding:16px;">';
-            html += pinned + '<h3 style="color:var(--heading);font-size:1.05rem;font-weight:800;margin:0 0 6px;line-height:1.4;">' + fEsc(a.title) + '</h3>';
-            if (a.subtitle) html += '<div style="color:var(--text-muted);font-size:0.85rem;margin-bottom:8px;line-height:1.4;">' + fEsc(a.subtitle) + '</div>';
-            
-            // Tags
-            if (a.tags && a.tags.length) {
-                html += '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px;">';
-                a.tags.forEach(function(t) { html += '<span style="padding:2px 8px;background:var(--accent-bg);border-radius:10px;font-size:0.65rem;color:var(--accent);font-weight:600;">' + fEsc(t) + '</span>'; });
-                html += '</div>';
-            }
-            
-            // Meta
-            html += '<div style="display:flex;align-items:center;gap:8px;font-size:0.75rem;color:var(--text-faint);">' +
-                '<span ' + (a.authorFaction ? 'style="' + window._factionNameStyle(a.authorFaction) + '"' : '') + '>' + lv.emoji + ' ' + fEsc(a.authorName || 'Anon') + '</span>' +
-                '<span>·</span><span>' + readTime + ' min read</span>' +
-                (dateStr ? '<span>·</span><span>' + dateStr + '</span>' : '') +
-            '</div>';
-            
-            // Stats
-            html += '<div style="display:flex;gap:12px;margin-top:8px;font-size:0.75rem;color:var(--text-faint);">' +
-                '<span>👍 ' + (a.upvotes || 0) + '</span>' +
-                '<span>💬 ' + (a.replyCount || 0) + '</span>' +
-                (a.tipTotal ? '<span>⚡ ' + a.tipTotal + ' sats</span>' : '') +
-            '</div>';
-            
-            html += '</div></div>';
         });
         
         container.innerHTML = html;
@@ -1513,9 +1706,9 @@ window.articleSubmit = async function() {
     if (status) status.innerHTML = '<span style="color:var(--text-muted);">Publishing...</span>';
     
     try {
-        var userName = (typeof currentUser !== 'undefined' && currentUser && currentUser.username) ? currentUser.username : 'Anon';
-        var userPts = (typeof currentUser !== 'undefined' && currentUser) ? currentUser.points || 0 : 0;
-        var userPic = (typeof currentUser !== 'undefined' && currentUser && currentUser.profilePic) ? currentUser.profilePic : '';
+        var userName = articleAuthorName((typeof currentUser !== 'undefined' && currentUser) ? currentUser.username : '');
+        var userPts = articleAuthorPoints((typeof currentUser !== 'undefined' && currentUser) ? currentUser.points : 0);
+        var userPic = articleAuthorPic((typeof currentUser !== 'undefined' && currentUser && currentUser.profilePic) ? currentUser.profilePic : '');
         
         // Upload cover image if provided
         var coverUrl = '';
@@ -1528,7 +1721,7 @@ window.articleSubmit = async function() {
                 var storage = firebase.storage();
                 var ref = storage.ref('articles/' + auth.currentUser.uid + '/' + Date.now() + '_cover');
                 var snap = await ref.put(file);
-                coverUrl = await snap.ref.getDownloadURL();
+                coverUrl = articleCoverUrl(await snap.ref.getDownloadURL());
             } catch(e) { console.warn('Cover upload failed:', e); }
         }
         
@@ -1581,6 +1774,8 @@ window.articleSubmit = async function() {
 window.articleView = async function(articleId) {
     var fc = document.getElementById('forumContainer');
     if (!fc || !db) return;
+    if (!forumIdOk(articleId)) { forumIdSkip('article'); return; }
+    forumBindActions(fc);
     
     fc.innerHTML = '<div style="max-width:700px;margin:0 auto;padding:40px 12px;text-align:center;color:var(--text-muted);">Loading article...</div>';
     
@@ -1589,43 +1784,52 @@ window.articleView = async function(articleId) {
         if (!doc.exists) { fc.innerHTML = '<div style="padding:40px;text-align:center;color:#ef4444;">Article not found</div>'; return; }
         var a = doc.data();
         a.id = articleId;
+        if (!ARTICLE_ID_RE.test(String(articleId || ''))) { fc.innerHTML = '<div style="padding:40px;text-align:center;color:#ef4444;">Article not found</div>'; return; }
         
-        var lv = typeof getLevel === 'function' ? getLevel(a.authorPoints || 0) : { emoji: '🟢' };
-        var readTime = Math.max(1, Math.round((a.wordCount || 500) / 200));
-        var dateStr = a.createdAt && a.createdAt.toDate ? a.createdAt.toDate().toLocaleDateString() : '';
+        var lv = forumLevel(a.authorPoints);
+        var readTime = Math.max(1, Math.round((forumCount(a.wordCount) || 500) / 200));
+        var dateStr = a.createdAt && typeof a.createdAt.toDate === 'function' ? fEsc(a.createdAt.toDate().toLocaleDateString()) : '';
         var isAuthor = auth && auth.currentUser && auth.currentUser.uid === a.authorId;
         var isAdmin = isForumAdmin();
-        var hasVoted = auth && auth.currentUser && (a.voters || []).indexOf(auth.currentUser.uid) !== -1;
+        var hasVoted = auth && auth.currentUser && Array.isArray(a.voters) && a.voters.indexOf(auth.currentUser.uid) !== -1;
         
         var html = '<div style="max-width:700px;margin:0 auto;padding:16px 12px;">';
         html += '<button onclick="forumTab=\'articles\';renderForum()" style="background:none;border:none;color:var(--text-muted);font-size:0.85rem;cursor:pointer;padding:8px 0;margin-bottom:12px;font-family:inherit;">← Back to Articles</button>';
         
         // Cover
-        if (a.coverUrl) {
-            html += '<div style="margin:-16px -12px 20px;border-radius:0 0 16px 16px;overflow:hidden;"><img src="' + fEsc(a.coverUrl) + '" alt="Cover" style="width:100%;display:block;object-fit:contain;max-height:500px;"></div>';
+        var viewCover = articleImgUrl(a.coverUrl);
+        if (viewCover) {
+            html += '<div style="margin:-16px -12px 20px;border-radius:0 0 16px 16px;overflow:hidden;"><img src="' + viewCover + '" alt="Cover" style="width:100%;display:block;object-fit:contain;max-height:500px;"></div>';
         }
         
         // Title
-        html += '<h1 style="color:var(--heading);font-size:1.6rem;font-weight:900;margin:0 0 8px;line-height:1.3;">' + fEsc(a.title) + '</h1>';
-        if (a.subtitle) html += '<div style="color:var(--text-muted);font-size:1rem;margin-bottom:16px;line-height:1.4;">' + fEsc(a.subtitle) + '</div>';
+        html += '<h1 style="color:var(--heading);font-size:1.6rem;font-weight:900;margin:0 0 8px;line-height:1.3;">' + forumText(a.title) + '</h1>';
+        if (a.subtitle) html += '<div style="color:var(--text-muted);font-size:1rem;margin-bottom:16px;line-height:1.4;">' + forumText(a.subtitle) + '</div>';
         
         // Author bar
         html += '<div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--border);">';
-        if (a.authorPic) html += '<img src="' + fEsc(a.authorPic) + '" style="width:36px;height:36px;border-radius:50%;object-fit:cover;border:1px solid var(--border);">';
+        var viewPic = articleImgUrl(a.authorPic);
+        if (viewPic) html += '<img src="' + viewPic + '" style="width:36px;height:36px;border-radius:50%;object-fit:cover;border:1px solid var(--border);">';
+        var viewAuthorHtml = (typeof usernameTagHtml === 'function')
+            ? usernameTagHtml(a.authorName || 'Anon', a.authorId, { at: false })
+            : forumText(a.authorName || 'Anon');
+        var viewAuthorClick = (typeof usernameTagHtml !== 'function' && ARTICLE_UID_RE.test(String(a.authorId || '')))
+            ? ' onclick="if(typeof showUserProfile===\'function\')showUserProfile(\'' + String(a.authorId).replace(/[^A-Za-z0-9_:-]/g, '') + '\')"'
+            : '';
         html += '<div>' +
-            '<div style="font-weight:700;font-size:0.9rem;' + (a.authorFaction ? window._factionNameStyle(a.authorFaction) : 'color:var(--text)') + ';cursor:pointer;" onclick="if(typeof showUserProfile===\'function\')showUserProfile(\'' + a.authorId + '\')">' + lv.emoji + ' ' + fEsc(a.authorName || 'Anon') + '</div>' +
-            '<div style="font-size:0.75rem;color:var(--text-faint);">' + dateStr + ' · ' + readTime + ' min read · ' + (a.wordCount || 0).toLocaleString() + ' words</div>' +
+            '<div style="font-weight:700;font-size:0.9rem;' + (a.authorFaction ? window._factionNameStyle(a.authorFaction) : 'color:var(--text)') + ';cursor:pointer;"' + (typeof usernameTagHtml === 'function' ? '' : forumProfileAttrs(a.authorId)) + '>' + lv.emoji + ' ' + viewAuthorHtml + '</div>' +
+            '<div style="font-size:0.75rem;color:var(--text-faint);">' + dateStr + ' · ' + readTime + ' min read · ' + forumCount(a.wordCount).toLocaleString() + ' words</div>' +
         '</div>';
         // Edit button for author
-        if (isAuthor) html += '<button onclick="articleEdit(\'' + articleId + '\')" style="margin-left:auto;padding:6px 12px;background:none;border:1px solid var(--border);border-radius:8px;color:var(--text-muted);font-size:0.75rem;cursor:pointer;font-family:inherit;">✏️ Edit</button>';
+        if (isAuthor) html += '<button data-forum-action="article-edit" data-id="' + fEsc(articleId) + '" style="margin-left:auto;padding:6px 12px;background:none;border:1px solid var(--border);border-radius:8px;color:var(--text-muted);font-size:0.75rem;cursor:pointer;font-family:inherit;">✏️ Edit</button>';
         // Pin button for admin
-        if (isAdmin) html += '<button onclick="articleTogglePin(\'' + articleId + '\',' + (a.pinned ? 'false' : 'true') + ')" style="margin-left:' + (isAuthor ? '4px' : 'auto') + ';padding:6px 12px;background:none;border:1px solid var(--border);border-radius:8px;color:var(--text-muted);font-size:0.75rem;cursor:pointer;font-family:inherit;">' + (a.pinned ? '📌 Unpin' : '📌 Pin') + '</button>';
+        if (isAdmin) html += '<button data-forum-action="article-pin" data-id="' + fEsc(articleId) + '" data-pin="' + (a.pinned === true ? '0' : '1') + '" style="margin-left:' + (isAuthor ? '4px' : 'auto') + ';padding:6px 12px;background:none;border:1px solid var(--border);border-radius:8px;color:var(--text-muted);font-size:0.75rem;cursor:pointer;font-family:inherit;">' + (a.pinned === true ? '📌 Unpin' : '📌 Pin') + '</button>';
         html += '</div>';
         
         // Tags
-        if (a.tags && a.tags.length) {
+        if (Array.isArray(a.tags) && a.tags.length) {
             html += '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:20px;">';
-            a.tags.forEach(function(t) { html += '<span style="padding:3px 10px;background:var(--accent-bg);border-radius:12px;font-size:0.7rem;color:var(--accent);font-weight:600;">' + fEsc(t) + '</span>'; });
+            a.tags.slice(0, 10).forEach(function(t) { html += '<span style="padding:3px 10px;background:var(--accent-bg);border-radius:12px;font-size:0.7rem;color:var(--accent);font-weight:600;">' + forumText(t) + '</span>'; });
             html += '</div>';
         }
         
@@ -1634,16 +1838,16 @@ window.articleView = async function(articleId) {
         
         // Action bar
         html += '<div style="display:flex;align-items:center;gap:12px;padding:16px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);margin-bottom:20px;">';
-        html += '<button onclick="articleVote(\'' + articleId + '\')" style="display:flex;align-items:center;gap:4px;background:' + (hasVoted ? 'var(--accent-bg)' : 'none') + ';border:1px solid ' + (hasVoted ? 'var(--accent)' : 'var(--border)') + ';border-radius:16px;padding:8px 14px;cursor:pointer;color:' + (hasVoted ? 'var(--accent)' : 'var(--text-muted)') + ';font-size:0.85rem;font-weight:600;font-family:inherit;">👍 ' + (a.upvotes || 0) + '</button>';
+        html += '<button data-forum-action="article-vote" data-id="' + fEsc(articleId) + '" style="display:flex;align-items:center;gap:4px;background:' + (hasVoted ? 'var(--accent-bg)' : 'none') + ';border:1px solid ' + (hasVoted ? 'var(--accent)' : 'var(--border)') + ';border-radius:16px;padding:8px 14px;cursor:pointer;color:' + (hasVoted ? 'var(--accent)' : 'var(--text-muted)') + ';font-size:0.85rem;font-weight:600;font-family:inherit;">👍 ' + forumCount(a.upvotes) + '</button>';
         
         // Tip button
         if (typeof tipButtonHtml === 'function') {
-            html += tipButtonHtml({ recipientName: a.authorName, recipientUid: a.authorId, context: 'article', contextId: articleId, label: '⚡ Tip Author', size: 'md' });
+            html += tipButtonHtml({ recipientName: typeof a.authorName === 'string' ? a.authorName : '', recipientUid: a.authorId, context: 'article', contextId: articleId, label: '⚡ Tip Author', size: 'md' });
         }
         
         // Delete for admin/author
         if (isAuthor || isAdmin) {
-            html += '<button onclick="articleDelete(\'' + articleId + '\')" style="margin-left:auto;padding:8px 14px;background:none;border:1px solid #ef4444;border-radius:10px;color:#ef4444;font-size:0.8rem;cursor:pointer;font-family:inherit;">🗑️ Delete</button>';
+            html += '<button data-forum-action="article-delete" data-id="' + fEsc(articleId) + '" style="margin-left:auto;padding:8px 14px;background:none;border:1px solid #ef4444;border-radius:10px;color:#ef4444;font-size:0.8rem;cursor:pointer;font-family:inherit;">🗑️ Delete</button>';
         }
         html += '</div>';
         
@@ -1659,7 +1863,7 @@ window.articleView = async function(articleId) {
                     '<button onclick="window.articleCancelReplyTo()" style="background:none;border:none;color:var(--text-faint);font-size:1rem;cursor:pointer;padding:2px 4px;line-height:1;touch-action:manipulation;" title="Cancel reply">✕</button>' +
                 '</div>' +
                 '<textarea id="articleReplyInput" rows="3" maxlength="1000" placeholder="Share your thoughts..." style="width:100%;padding:12px;background:var(--input-bg);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:16px;font-family:inherit;outline:none;box-sizing:border-box;resize:vertical;"></textarea>' +
-                '<button onclick="articleSubmitReply(\'' + articleId + '\')" style="margin-top:6px;padding:10px 20px;background:var(--accent);color:#fff;border:none;border-radius:10px;font-size:0.85rem;font-weight:700;cursor:pointer;font-family:inherit;">Post Comment</button>' +
+                '<button data-forum-action="article-submit-reply" data-id="' + fEsc(articleId) + '" style="margin-top:6px;padding:10px 20px;background:var(--accent);color:#fff;border:none;border-radius:10px;font-size:0.85rem;font-weight:700;cursor:pointer;font-family:inherit;">Post Comment</button>' +
                 '<div id="articleReplyStatus" style="margin-top:4px;font-size:0.8rem;"></div>' +
             '</div>';
         } else {
@@ -1749,7 +1953,10 @@ async function articleLoadReplies(articleId) {
         if (snap.empty) { container.innerHTML = '<div style="padding:12px;color:var(--text-faint);font-size:0.85rem;">No comments yet. Be the first!</div>'; return; }
 
         var replies = [];
-        snap.forEach(function(doc) { replies.push({ id: doc.id, ...doc.data() }); });
+        snap.forEach(function(doc) {
+            if (!forumIdOk(doc.id)) { forumIdSkip('comment'); return; }
+            replies.push({ id: doc.id, ...doc.data() });
+        });
 
         // Build threaded structure (one level deep)
         var topLevel = [];
@@ -1766,7 +1973,7 @@ async function articleLoadReplies(articleId) {
         var html = '<div style="font-size:0.8rem;color:var(--text-faint);margin-bottom:12px;">' + replies.length + ' ' + (replies.length === 1 ? 'comment' : 'comments') + '</div>';
 
         function _renderArticleComment(r, isNested) {
-            var rlv = typeof getLevel === 'function' ? getLevel(r.authorPoints || 0) : { emoji: '🟢' };
+            var rlv = forumLevel(r.authorPoints);
             var rDate = r.createdAt ? (typeof timeAgo === 'function' ? timeAgo(r.createdAt) : (r.createdAt.toDate ? r.createdAt.toDate().toLocaleDateString() : '')) : '';
             var canDel = auth && auth.currentUser && (auth.currentUser.uid === r.authorId || isForumAdmin());
             var canReply = auth && auth.currentUser && !auth.currentUser.isAnonymous;
@@ -1776,12 +1983,12 @@ async function articleLoadReplies(articleId) {
             return '<div style="padding:12px 0;border-bottom:1px solid var(--border);' + indent + '">' +
                 replyToLabel +
                 '<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">' +
-                    '<span style="font-size:0.8rem;' + (r.authorFaction ? window._factionNameStyle(r.authorFaction) : 'color:var(--text-muted)') + ';cursor:pointer;" onclick="if(typeof showUserProfile===\'function\')showUserProfile(\'' + r.authorId + '\')">' + rlv.emoji + ' ' + fEsc(r.authorName || 'Anon') + '</span>' +
+                    '<span style="font-size:0.8rem;' + (r.authorFaction ? window._factionNameStyle(r.authorFaction) : 'color:var(--text-muted)') + ';cursor:pointer;"' + forumProfileAttrs(r.authorId) + '>' + rlv.emoji + ' ' + fEsc(r.authorName || 'Anon') + '</span>' +
                     '<span style="font-size:0.7rem;color:var(--text-faint);">· ' + rDate + '</span>' +
-                    (canDel ? '<button onclick="forumDeleteReply(\'' + r.id + '\',\'' + articleId + '\')" style="margin-left:auto;background:none;border:none;color:var(--text-faint);font-size:0.7rem;cursor:pointer;touch-action:manipulation;">🗑️</button>' : '') +
+                    (canDel ? '<button data-forum-action="delete-reply" data-id="' + fEsc(r.id) + '" data-parent="' + fEsc(articleId) + '" style="margin-left:auto;background:none;border:none;color:var(--text-faint);font-size:0.7rem;cursor:pointer;touch-action:manipulation;">🗑️</button>' : '') +
                 '</div>' +
                 '<div style="font-size:0.9rem;color:var(--text);line-height:1.6;margin-bottom:6px;">' + bodyHtml + '</div>' +
-                (canReply ? '<button data-rid="' + r.id + '" data-rname="' + fEsc(r.authorName || 'Anon') + '" onclick="window.articleReplyToComment(this.dataset.rid,this.dataset.rname)" style="display:inline-flex;align-items:center;gap:4px;background:none;border:1px solid var(--border);border-radius:10px;padding:3px 10px;cursor:pointer;color:var(--text-faint);font-size:0.75rem;font-family:inherit;touch-action:manipulation;">↩ Reply</button>' : '') +
+                (canReply ? '<button data-forum-action="article-reply-to" data-id="' + fEsc(r.id) + '" data-author="' + fEsc(r.authorName || 'Anon') + '" style="display:inline-flex;align-items:center;gap:4px;background:none;border:1px solid var(--border);border-radius:10px;padding:3px 10px;cursor:pointer;color:var(--text-faint);font-size:0.75rem;font-family:inherit;touch-action:manipulation;">↩ Reply</button>' : '') +
             '</div>';
         }
 
@@ -1900,7 +2107,7 @@ window.articleUpdate = async function() {
             try {
                 var ref = firebase.storage().ref('articles/' + auth.currentUser.uid + '/' + Date.now() + '_cover');
                 var snap = await ref.put(file);
-                coverUrl = await snap.ref.getDownloadURL();
+                coverUrl = articleCoverUrl(await snap.ref.getDownloadURL());
             } catch(e) { console.warn('Cover upload failed:', e); }
         }
         
@@ -2009,13 +2216,15 @@ function snRenderFeedCards(items) {
     var h = '';
     for (var i = 0; i < items.length; i++) {
         var item = items[i];
+        var snId = parseInt(item && item.id, 10);
+        if (isNaN(snId)) continue;
         var ago = snTimeAgo(item.createdAt);
         var domain = '';
         if (item.url) {
             try { domain = new URL(item.url).hostname.replace('www.',''); } catch(e) {}
         }
         var subName = (item.sub && item.sub.name) ? item.sub.name : '';
-        h += '<div onclick="snOpenPost(' + item.id + ')" style="cursor:pointer;padding:14px 16px;border:1px solid var(--border);border-radius:12px;margin-bottom:8px;background:var(--card-bg);transition:border-color 0.2s,transform 0.1s;position:relative;" onmouseover="this.style.borderColor=\'var(--accent)\';this.style.transform=\'translateY(-1px)\'" onmouseout="this.style.borderColor=\'var(--border)\';this.style.transform=\'none\'">';
+        h += '<div onclick="snOpenPost(' + snId + ')" style="cursor:pointer;padding:14px 16px;border:1px solid var(--border);border-radius:12px;margin-bottom:8px;background:var(--card-bg);transition:border-color 0.2s,transform 0.1s;position:relative;" onmouseover="this.style.borderColor=\'var(--accent)\';this.style.transform=\'translateY(-1px)\'" onmouseout="this.style.borderColor=\'var(--border)\';this.style.transform=\'none\'">';
         h += '<div style="display:flex;gap:12px;align-items:flex-start;">';
         // Sats badge
         h += '<div style="min-width:52px;text-align:center;padding:6px 0;">';
@@ -2044,7 +2253,7 @@ function snRenderFeedCards(items) {
         }
         h += '</div></div>';
         // View on SN link
-        h += '<a href="https://stacker.news/items/' + item.id + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="position:absolute;top:12px;right:12px;color:var(--text-muted);font-size:0.8rem;text-decoration:none;opacity:0.5;padding:4px;" onmouseover="this.style.opacity=\'1\';this.style.color=\'var(--accent)\'" onmouseout="this.style.opacity=\'0.5\';this.style.color=\'var(--text-muted)\'">\u2197</a>';
+        h += '<a href="https://stacker.news/items/' + snId + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="position:absolute;top:12px;right:12px;color:var(--text-muted);font-size:0.8rem;text-decoration:none;opacity:0.5;padding:4px;" onmouseover="this.style.opacity=\'1\';this.style.color=\'var(--accent)\'" onmouseout="this.style.opacity=\'0.5\';this.style.color=\'var(--text-muted)\'">\u2197</a>';
         h += '</div></div>';
     }
     return h;
@@ -2054,6 +2263,8 @@ function snRenderFeedCards(items) {
 window.snOpenPost = function(id) {
     var fc = document.getElementById('forumContainer');
     if (!fc) return;
+    id = parseInt(id, 10);
+    if (isNaN(id)) return;
     fc.innerHTML = '<div style="max-width:700px;margin:0 auto;padding:16px 12px;">' +
         '<div style="text-align:center;padding:60px 0;color:var(--text-muted);">' +
             '<div style="width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 0.8s linear infinite;margin:0 auto 12px;"></div>' +
@@ -2113,8 +2324,9 @@ function snRenderPost(fc, item) {
     }
 
     // View on SN link
+    var snItemId = parseInt(item.id, 10);
     h += '<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);">';
-    h += '<a href="https://stacker.news/items/' + item.id + '" target="_blank" rel="noopener noreferrer" style="color:var(--text-muted);font-size:0.75rem;text-decoration:none;">View on stacker.news ↗</a>';
+    if (!isNaN(snItemId)) h += '<a href="https://stacker.news/items/' + snItemId + '" target="_blank" rel="noopener noreferrer" style="color:var(--text-muted);font-size:0.75rem;text-decoration:none;">View on stacker.news ↗</a>';
     h += '</div>';
 
     h += '</div>'; // end post card

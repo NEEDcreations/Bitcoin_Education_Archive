@@ -1,8 +1,7 @@
 // Bitcoin Quest Premium page script. Standalone: no Firebase, no app bundle.
 // Posts the chosen plan, email, Turnstile token and ?src= tag to the
 // premiumPublicCheckout function, then sends the buyer to Stripe Checkout.
-// The server sets every price. This page never offers the existing-player
-// discount (in-app only, verified accounts only).
+// The server sets every price; this page only shows list prices.
 (function () {
   var LIVE_HOSTS = ['bitcoineducation.quest', 'www.bitcoineducation.quest'];
   var ENDPOINTS = {
