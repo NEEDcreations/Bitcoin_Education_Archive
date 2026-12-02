@@ -3217,6 +3217,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Evolved companion app (Phil approved Dec 2, 5:22 PM ET). Owner read; all client writes denied.
+    match /evolved_players/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create, update, delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
