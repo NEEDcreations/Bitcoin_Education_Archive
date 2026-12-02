@@ -175,6 +175,7 @@ const bolt11 = require('bolt11');
 const dns = require('dns').promises;
 const faucetGuard = require('./src/faucetGuard');
 const age18Sats = require('./src/age18Sats');
+const raffleAge = require('./src/raffleAge');
 const sitewideCaps = require('./src/sitewideCaps');
 const payFailGuard = require('./src/payFailGuard');
 const rewardNotify = require('./src/rewardNotify');
@@ -7910,12 +7911,8 @@ exports.monthlyRaffleDraw = onSchedule({ schedule: '0 18 1 * *', timeZone: 'UTC'
     }
 
     // 2. Build pool — no exclusions at draw time (multi-account enforcement is done upstream)
-    const pool = [];
-    snap.forEach(doc => {
-        const d = doc.data();
-        if (d.withdrawalsDisabled || d.banned === true || d.ban_reason || d.satsDisabled === true) return;
-        pool.push({ uid: doc.id, username: d.username || 'Unknown', entries: d.raffleEntries || 0 });
-    });
+    // Under-18, Kids and no-age-answer accounts are not eligible to win (same 18+ check as sats claims).
+    const pool = raffleAge.buildPool(snap.docs);
 
     if (pool.length === 0) {
         console.log('[RAFFLE DRAW] No eligible entries after filtering — skipping.');
@@ -7956,7 +7953,7 @@ exports.monthlyRaffleDraw = onSchedule({ schedule: '0 18 1 * *', timeZone: 'UTC'
     const archiveData = {};
     snap.forEach(doc => {
         const d = doc.data();
-        archiveData[doc.id] = { username: d.username, entries: d.raffleEntries, excluded: !!d.withdrawalsDisabled };
+        archiveData[doc.id] = { username: d.username, entries: d.raffleEntries, excluded: !!d.withdrawalsDisabled || raffleAge.ageExcluded(d) };
     });
     let raffleWinCredited = false;
     await db.runTransaction(async function (tx) {
@@ -8296,6 +8293,13 @@ exports.spendTickets = functionsV1.https.onCall(async (data, context) => {
         const userDoc = snaps[0];
         if (!userDoc.exists) throw new functionsV1.https.HttpsError('not-found', 'User not found');
         const userData = userDoc.data();
+        // Raffle entries are for confirmed 18+ players only (same check as sats claims).
+        // Under 18, Kids, review-blocked and no-answer accounts are refused before any charge.
+        // Other shop items are unaffected.
+        if (item.type === 'raffle') {
+            const raffleAgeVerdict = raffleAge.entryVerdict(userData);
+            if (!raffleAgeVerdict.ok) throw age18Sats.errorFor(functionsV1.https.HttpsError, raffleAgeVerdict);
+        }
         const dailySnap = capDailyRef ? snaps[1] : null;
         const monthSnap = capMonthRef ? snaps[capDailyRef ? 2 : 1] : null;
         const caps = {

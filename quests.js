@@ -4200,8 +4200,10 @@ function _nookBuyItem(itemId, qty, btnEl) {
             setTimeout(function() { _renderNookSubTabs(); }, 300);
         }
     }).catch(function(err) {
+        // A raffle entry the server refuses for age: same prompt and copy as a sats claim, no raw error toast.
+        var _ageAsked = typeof window.bqSatsAge18Handle === 'function' && window.bqSatsAge18Handle(err, (typeof currentUser !== 'undefined' ? currentUser : null));
         var msg = (err && err.message) ? err.message : 'Purchase failed';
-        if (typeof showToast === 'function') showToast('❌ ' + msg);
+        if (!_ageAsked && typeof showToast === 'function') showToast('❌ ' + msg);
         btnEl.disabled = false;
         btnEl.textContent = origText;
         btnEl.style.opacity = '';
@@ -4390,6 +4392,8 @@ function _renderNookShop() {
     // ─── Raffle ───
     html += '<div style="font-size:0.72rem;font-weight:800;color:var(--text-faint);text-transform:uppercase;letter-spacing:1px;margin:14px 0 8px;">─── Monthly Raffle ───</div>';
     var raffleEntries = u.raffleEntries || 0;
+    // Raffle entry needs a confirmed 18+ answer (server-enforced). Under 18, Kids, review-blocked and no-answer players get a line instead of the Enter buttons.
+    var _raffleBlock = (typeof window.bqSatsAgeBlock === 'function') ? window.bqSatsAgeBlock(u) : null;
     html += '<div style="background:linear-gradient(135deg,rgba(234,179,8,0.1),rgba(247,147,26,0.05));border:1px solid rgba(234,179,8,0.3);border-radius:12px;padding:12px 14px;">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;">' +
         '<div style="flex:1;">' +
@@ -4399,11 +4403,11 @@ function _renderNookShop() {
         '<div id="_raffleCommTotal" style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;"><span style="display:inline-block;background:#f7931a;color:#fff;border-radius:4px;padding:1px 5px;font-size:0.7em;font-weight:900;letter-spacing:0.03em;vertical-align:middle;line-height:1.5;">TKT</span> Community entries this month: ...</div>' +
         '<div style="font-size:0.68rem;color:var(--text-muted);margin-top:4px;">No purchase necessary. <a href="/raffle-rules.html" target="_blank" rel="noopener" style="color:#f7931a;text-decoration:underline;">Official Rules</a></div>' +
         '</div>' +
-        '<div style="text-align:right;flex-shrink:0;">' +
+        (_raffleBlock ? _raffleAgeLineHtml(_raffleBlock) : '<div style="text-align:right;flex-shrink:0;">' +
         '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;"><input type="number" id="raffleQtyInput" min="1" max="10" value="1" oninput="window._updateRaffleCost()" style="width:52px;padding:4px 6px;background:var(--input-bg,rgba(255,255,255,0.05));border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:0.8rem;font-weight:700;text-align:center;font-family:inherit;" /><span id="raffleCostLabel" style="font-size:0.75rem;color:#f7931a;font-weight:800;">10 <span style="display:inline-block;background:#f7931a;color:#fff;border-radius:4px;padding:1px 5px;font-size:0.7em;font-weight:900;letter-spacing:0.03em;vertical-align:middle;line-height:1.5;">TKT</span></span></div>' +
         '<button id="raffleEnterBtn" onclick="window._buyRaffleQty(this)" style="padding:6px 14px;border-radius:8px;border:none;font-size:0.78rem;font-weight:700;cursor:pointer;font-family:inherit;background:linear-gradient(135deg,#f7931a,#e8720c);color:#fff;transition:0.2s;">Enter</button>' +
         '<button id="raffle10Btn" onclick="window._buyRaffle10(this)" style="margin-left:6px;padding:6px 10px;border-radius:8px;border:1px solid #f7931a;font-size:0.75rem;font-weight:700;cursor:pointer;font-family:inherit;background:transparent;color:#f7931a;">NEW · 10-pack (' + _nookPrice('raffle_entry_10') + ')</button>' +
-        '</div>' +
+        '</div>') +
         '</div>' +
     '</div>';
     // Fetch community raffle total for current month (dynamic)
@@ -4422,6 +4426,22 @@ function _renderNookShop() {
     el.innerHTML = html;
     setTimeout(window._updateRaffleCost, 10);
 }
+
+function _raffleAgeLineHtml(block) {
+    var line = String((block && block.message) || 'Sats are for players 18 and older.')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return '<div id="raffleAgeLine" style="text-align:right;flex-shrink:0;max-width:170px;font-size:0.75rem;font-weight:700;color:var(--text-muted);line-height:1.35;">' +
+        '<div>' + line + '</div>' +
+        (block && block.canConfirm
+            ? '<button id="raffleConfirmAgeBtn" onclick="window._raffleConfirmAge()" style="margin-top:6px;min-height:44px;padding:6px 14px;border-radius:8px;border:none;font-size:0.78rem;font-weight:700;cursor:pointer;font-family:inherit;background:linear-gradient(135deg,#f7931a,#e8720c);color:#fff;">Confirm age</button>'
+            : '') +
+    '</div>';
+}
+
+// Same path as a sats claim: toast the reason and re-show the age prompt.
+window._raffleConfirmAge = function() {
+    if (typeof window.bqSatsAge18Check === 'function') window.bqSatsAge18Check((typeof currentUser !== 'undefined' ? currentUser : null));
+};
 
 window._updateRaffleCost = function() {
     var inp = document.getElementById('raffleQtyInput');

@@ -761,6 +761,7 @@
     root.bqAgeUnder18FromUser = isUnder18;
     root.bqSatsAge18Check = satsAge18Check;
     root.bqSatsAge18Handle = satsAge18Handle;
+    root.bqSatsAgeBlock = satsBlock;
     root.bqIsAge18Required = isAge18Required;
     root.showAgeConfirmPrompt = showModal;
     root.bqAgeConfirmRecheck = recheck;
