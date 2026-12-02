@@ -3904,14 +3904,14 @@ function _ensureQuestScreen() {
     var overlay = document.createElement('div');
     overlay.id = 'questHubOverlay';
     var align = window.innerWidth <= 900 ? 'flex-start' : 'center';
-    var pad = window.innerWidth <= 900 ? '12px 12px 140px' : '20px';
+    var pad = window.innerWidth <= 900 ? 'calc(12px + env(safe-area-inset-top, 0px)) 12px 140px' : '20px';
     overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.88);z-index:100000;display:flex;align-items:' + align + ';justify-content:center;backdrop-filter:blur(5px);padding:' + pad + ';animation:nachoPop 0.25s ease;overflow-y:auto;-webkit-overflow-scrolling:touch;';
     overlay.onclick = function(e) {
         if (e.target === overlay && !window._flexJustCompleted) _closeQuestScreen();
     };
 
     var modal = document.createElement('div');
-    var maxH = window.innerWidth <= 900 ? 'calc(100vh - 140px)' : '85vh';
+    var maxH = window.innerWidth <= 900 ? 'calc(100vh - 140px - env(safe-area-inset-top, 0px))' : '85vh';
     modal.style.cssText = 'background:var(--bg-side,#141425);border:1px solid var(--border);width:100%;max-width:520px;max-height:' + maxH + ';border-radius:24px;overflow:hidden;display:flex;flex-direction:column;position:relative;';
 
     var header = document.createElement('div');
@@ -3919,7 +3919,7 @@ function _ensureQuestScreen() {
     header.style.cssText = 'padding:20px 24px 0;flex-shrink:0;';
     header.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:12px;">' +
         '<h2 id="questHubTitle" style="margin:0;color:var(--heading);font-size:1.3rem;">' + _questScreenTitle(window._questHubTab) + '</h2>' +
-        '<button type="button" aria-label="Close" onclick="if(window._closeQuestScreen)window._closeQuestScreen()" style="background:none;border:none;color:var(--text-muted);font-size:1.5rem;cursor:pointer;padding:4px;">✕</button></div>';
+        '<button type="button" aria-label="Close" onclick="if(window._closeQuestScreen)window._closeQuestScreen()" style="background:none;border:none;color:var(--text-muted);font-size:1.5rem;cursor:pointer;padding:4px;min-width:44px;min-height:44px;">✕</button></div>';
 
     var body = document.createElement('div');
     body.id = 'questHubBody';

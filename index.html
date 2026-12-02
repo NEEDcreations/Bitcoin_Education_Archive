@@ -1443,6 +1443,21 @@
     .whats-new-dot { width:8px; height:8px; border-radius:50%; background:#f7931a; display:inline-block; }
     .whats-new-dot[hidden] { display:none !important; }
     #bnavSettings .whats-new-dot { position:absolute; top:6px; right:18%; }
+
+    /* Top-anchored buttons clear the status bar and notch. viewport-fit=cover (see the viewport meta)
+       makes env(safe-area-inset-top) live on iPhones; it is 0 on desktop and in browsers without a notch.
+       Each rule adds the inset to the offset it already had, so layouts without a notch do not move. */
+    .bq-top-close { min-width:44px; min-height:44px; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; }
+    #searchOverlay { padding-top: calc(16px + env(safe-area-inset-top, 0px)) !important; }
+    #tosModal.open { padding-top: calc(16px + env(safe-area-inset-top, 0px)); }
+    #tosModal .tos-box { max-height: min(calc(100vh - 32px - env(safe-area-inset-top, 0px)), calc(100dvh - 32px - env(safe-area-inset-top, 0px))); }
+    @media (max-width: 900px) {
+        .sidebar-header { padding-top: calc(18px + env(safe-area-inset-top, 0px)); }
+        .mobile-close { top: calc(16px + env(safe-area-inset-top, 0px)); min-width: 44px; min-height: 44px; }
+        .theme-toggle, #audioBtn { top: calc(16px + env(safe-area-inset-top, 0px)); }
+        #volumeSlider { top: calc(24px + env(safe-area-inset-top, 0px)); }
+        .sidebar-header .theme-toggle, .sidebar-header #audioBtn { min-width: 44px; min-height: 44px; }
+    }
     </style>
     <!-- Google Sign-In (gsi/client) lazy-loaded on demand. Not integrity-pinned: Google replaces this file and does not send CORS headers, so a pinned hash blocks the button. -->
     <script>window._loadGSI=function(){if(window._gsiLoaded)return;window._gsiLoaded=true;var s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;document.head.appendChild(s);};</script>
@@ -1533,7 +1548,7 @@
     <div id="searchOverlay" style="display:none;position:fixed;top:0;right:0;bottom:0;left:0;z-index:20000;background:var(--bg);padding:16px;flex-direction:column;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
             <div style="font-size:1.1rem;font-weight:800;color:var(--heading);">🔍 Search Archive</div>
-            <button onclick="var _so=document.getElementById('searchOverlay');_so.style.display='none';_so.removeAttribute('data-open');" style="background:none;border:none;color:var(--text-muted);font-size:1.2rem;cursor:pointer;">✕</button>
+            <button class="bq-top-close" aria-label="Close search" onclick="var _so=document.getElementById('searchOverlay');_so.style.display='none';_so.removeAttribute('data-open');" style="background:none;border:none;color:var(--text-muted);font-size:1.2rem;cursor:pointer;">✕</button>
         </div>
         <input type="text" class="search-input" id="searchOverlayInput" placeholder="What are you looking for?" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;padding:14px;background:#0f172a;border:2px solid var(--accent);border-radius:12px;color:#fff;font-size:1rem;margin-bottom:12px;outline:none;" oninput="doSearch(this.value)">
         <div id="searchResults" class="search-results" style="flex:1;overflow-y:auto;background:none;padding:0;"></div>
@@ -2573,8 +2588,8 @@
     <script src="/pvp-lobby-alert.js?v=20261118_v2605" defer></script>
     <script src="/patches.js?v=20261128_v2744" defer></script>
     <script src="/onboarding.js?v=20261128_v2744" defer></script>
-    <script src="/learning-quests.js?v=20261026_v2377" defer></script>
-    <script src="/ads.js?v=20261128_v2748" defer></script>
+    <script src="/learning-quests.js?v=20261202_v2752" defer></script>
+    <script src="/ads.js?v=20261202_v2752" defer></script>
     <!-- timechain-tv.js is lazy-loaded on demand (282KB saved on non-TCTV page loads) -->
     <!-- Beats censor runs before chat, notifications, and Bitcoin Beats draw titles. -->
     <script src="/beats-censor.js?v=20261022_v2322"></script>
@@ -2588,7 +2603,7 @@
             'satoshi-favor.js?v=20261128_v2744'
         ];
         var _lazyScripts = [
-            'quests.js?v=20261128_v2746',
+            'quests.js?v=20261202_v2752',
             'hot-topics.js?v=20261128_v2744',
             'pvp.js?v=20261118_v2605','pvp-enhance.js?v=20261022_v2285','nacho-qa.js?v=20261128_v2744',
             'scholar.js?v=20261105_v2490','beats.js?v=20261128_v2744',
@@ -2599,7 +2614,7 @@
             'lightning-prompt.js?v=20260307','irl-sync.js?v=20261128_v2744',
             'meetup-builder.js?v=20260713','meetup-box.js?v=20260401','bitcoin-buddy.js?v=20261128_v2744',
             'timechain-tv.js?v=20261128_v2745',
-            'learning-quests.js?v=20261026_v2377',
+            'learning-quests.js?v=20261202_v2752',
             'proof-of-walk.js?v=20260527_strava_comply','proof-of-play.js?v=20261119_v2682'
         ];
         function _injectScript(src) {
@@ -2863,10 +2878,10 @@
             'proof-of-play': ['pvp.js?v=20261118_v2605', 'proof-of-play.js?v=20261119_v2682'],
             'proof-of-walk': ['proof-of-walk.js?v=20260527_strava_comply'],
             'trails':        ['modules.js?v=20261106_v2512'],
-            'learning-quests': ['learning-quests.js?v=20261026_v2377'],
-            'quests':        ['quests.js?v=20261128_v2746'],
-            'questhub':      ['quests.js?v=20261128_v2746'],
-            'app':           ['quests.js?v=20261128_v2746'],
+            'learning-quests': ['learning-quests.js?v=20261202_v2752'],
+            'quests':        ['quests.js?v=20261202_v2752'],
+            'questhub':      ['quests.js?v=20261202_v2752'],
+            'app':           ['quests.js?v=20261202_v2752'],
             'timechain-tv':  ['timechain-tv.js?v=20261128_v2745'],
             'tv':            ['timechain-tv.js?v=20261128_v2745'],
             'cert':          ['shareable-certs.js?v=20261028_v2410']

@@ -350,7 +350,7 @@ window._lqOpenLightbox = function(src) {
     // Close button
     var closeBtn = document.createElement('button');
     closeBtn.textContent = '✕';
-    closeBtn.style.cssText = 'position:fixed;top:16px;right:16px;background:rgba(255,255,255,0.15);border:none;color:#fff;font-size:1.2rem;font-weight:700;border-radius:50%;width:40px;height:40px;cursor:pointer;z-index:100000;font-family:inherit;';
+    closeBtn.style.cssText = 'position:fixed;top:calc(16px + env(safe-area-inset-top, 0px));right:16px;background:rgba(255,255,255,0.15);border:none;color:#fff;font-size:1.2rem;font-weight:700;border-radius:50%;width:44px;height:44px;cursor:pointer;z-index:100000;font-family:inherit;';
     closeBtn.onclick = function() { lb.remove(); };
     lb.appendChild(closeBtn);
     document.body.appendChild(lb);
