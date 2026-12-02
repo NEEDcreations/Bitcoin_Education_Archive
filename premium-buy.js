@@ -197,6 +197,100 @@
         return box;
     }
 
+
+    // ---- Offer video (Phil via Quest Tube, Dec 2). 9:16 MP4 self-hosted under /assets/video/.
+    // Until Jan 1, 2027 12:00 AM ET only players who actually have the existing-player offer
+    // see inapp-premium-v3 (it names that offer); from Jan 1 everyone sees the Jan 3 video.
+    // Lazy: nothing is fetched until the player is on screen and expanded (preload none).
+    // No autoplay under prefers-reduced-motion. Any load error removes the player entirely.
+    var VIDEO_SWITCH_MS = Date.parse('2027-01-01T05:00:00.000Z');
+    var VIDEOS = {
+        offer: { src: '/assets/video/premium-inapp-v3.mp4', poster: '/assets/video/premium-inapp-v3.jpg', title: 'Premium offer for verified players' },
+        jan3: { src: '/assets/video/premium-jan3.mp4', poster: '/assets/video/premium-jan3.jpg', title: 'What you unlock on January 3' }
+    };
+    function videoFor(st, nowMs) {
+        if (nowMs >= VIDEO_SWITCH_MS) return VIDEOS.jan3;
+        var o = st && st.existingUserOffer;
+        if (o && nowMs < (Number(o.endsAtMs) || VIDEO_SWITCH_MS)) return VIDEOS.offer;
+        return null;
+    }
+    function prefersReducedMotion() {
+        try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+    }
+    function smallScreen() {
+        try { return (window.innerHeight || 800) < 700; } catch (e) { return false; }
+    }
+    function videoBlock(st) {
+        var v = videoFor(st, Date.now());
+        if (!v) return null;
+        var reduce = prefersReducedMotion();
+        var open = !smallScreen();
+        var wrap = el('div', 'margin:8px 0 10px;border:1px solid #2a2f3a;border-radius:12px;background:#0b0d12;overflow:hidden');
+        wrap.id = 'bqPremiumVideo';
+        var bar = el('button', 'display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:#12151d;border:0;color:#e5e7eb;font:600 .88rem system-ui,sans-serif;cursor:pointer;min-height:44px', '');
+        bar.type = 'button';
+        var label = el('span', '', 'Watch: ' + v.title);
+        var chev = el('span', 'color:#9ca3af', '');
+        bar.appendChild(label); bar.appendChild(chev);
+        var stage = el('div', 'position:relative;display:flex;justify-content:center;background:#000');
+        var vid = document.createElement('video');
+        vid.muted = true; vid.defaultMuted = true;
+        vid.setAttribute('muted', ''); vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
+        vid.playsInline = true; vid.loop = false; vid.controls = false;
+        vid.preload = 'none';
+        vid.setAttribute('preload', 'none');
+        vid.setAttribute('poster', v.poster);
+        vid.setAttribute('aria-label', v.title);
+        // Height cap keeps the plan buttons on screen: 9:16 at no more than 34% of the viewport (max 300px).
+        vid.style.cssText = 'display:block;height:min(34vh,300px);aspect-ratio:9/16;width:auto;max-width:100%;object-fit:cover;background:#000;cursor:pointer';
+        var hint = el('div', 'position:absolute;left:50%;bottom:8px;transform:translateX(-50%);padding:4px 10px;border-radius:999px;background:rgba(0,0,0,.65);color:#fff;font:600 .78rem system-ui,sans-serif;pointer-events:none', '');
+        stage.appendChild(vid); stage.appendChild(hint);
+        wrap.appendChild(bar); wrap.appendChild(stage);
+
+        var started = false, failed = false;
+        function fail() {
+            if (failed) return; failed = true;
+            try { vid.pause(); } catch (e) {}
+            if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+        }
+        vid.addEventListener('error', fail);
+        function start() {
+            if (started || failed) return; started = true;
+            vid.src = v.src; // first network use happens here, never on page open
+            var pr; try { pr = vid.play(); } catch (e) { pr = null; }
+            if (pr && typeof pr.catch === 'function') pr.catch(function () { hint.textContent = 'Tap to play'; });
+        }
+        function syncHint() {
+            hint.textContent = vid.paused ? (started ? 'Tap to play' : '▶ Tap to play') : (vid.muted ? '🔊 Tap for sound' : '');
+        }
+        function setOpen(on) {
+            open = on;
+            stage.style.display = on ? 'flex' : 'none';
+            chev.textContent = on ? 'Hide ▲' : 'Show ▼';
+            bar.setAttribute('aria-expanded', on ? 'true' : 'false');
+            if (!on) { try { vid.pause(); } catch (e) {} }
+            else if (!reduce) start();
+            syncHint();
+        }
+        vid.addEventListener('play', syncHint);
+        vid.addEventListener('pause', syncHint);
+        vid.addEventListener('volumechange', syncHint);
+        vid.addEventListener('click', function () {
+            if (!started) { vid.muted = false; start(); return; }
+            if (vid.paused) { vid.muted = false; var q = vid.play(); if (q && q.catch) q.catch(function () {}); return; }
+            if (vid.muted) { vid.muted = false; return; }
+            vid.pause();
+        });
+        bar.addEventListener('click', function () { setOpen(!open); });
+        wrap._bqVideo = vid;
+        wrap._bqInit = function () {
+            // Called once the block is in the document. The sheet is a fixed overlay and the player sits at
+            // the top of it, so it is on screen; muted autoplay only when expanded and motion is allowed.
+            setOpen(open);
+        };
+        return wrap;
+    }
+
     function offerFor(st, plan, rail) {
         var list = (st && st.offers) || [];
         for (var i = 0; i < list.length; i++) if (list[i].plan === plan && list[i].rail === rail) return list[i];
@@ -232,6 +326,11 @@
                 'Thanks for playing early: ' + pct + '% off' + (st.lightningOpen ? ' (' + (pct + 10) + '% with bitcoin)' : '') +
                 ' until ' + etDate(st.existingUserOffer.endsAtMs) + '.'));
         }
+
+        var vblock = videoBlock(st);
+        if (vblock) body.appendChild(vblock);
+        // Start playback only after the block is in the document.
+        if (vblock) setTimeout(function () { if (vblock.parentNode) vblock._bqInit(); }, 0);
 
         var state = { rail: 'card', plan: hint === 'founders' ? 'founders' : 'yearly', months: 1 };
         var railRow = el('div', 'display:flex;gap:8px;margin:8px 0');
@@ -576,7 +675,7 @@
             setTimeout(wait, 500);
         })();
     }
-    window._bqPremiumBuyTest = { safeCheckoutUrl: safeCheckoutUrl, safePortalUrl: safePortalUrl, usd: usd, REASONS: REASONS, holdText: holdText, holdMinutesLeft: holdMinutesLeft, isCardSubscriber: isCardSubscriber, mountSettingsBilling: mountSettingsBilling, render: render, watchReturn: watchReturn, boot: boot, allowlistedPlan: allowlistedPlan, isLightTheme: isLightTheme, showPaymentReceived: showPaymentReceived, handleSuccessReturn: handleSuccessReturn, PLAN_NAMES: PLAN_NAMES, close: close };
+    window._bqPremiumBuyTest = { safeCheckoutUrl: safeCheckoutUrl, safePortalUrl: safePortalUrl, usd: usd, REASONS: REASONS, holdText: holdText, holdMinutesLeft: holdMinutesLeft, isCardSubscriber: isCardSubscriber, mountSettingsBilling: mountSettingsBilling, render: render, watchReturn: watchReturn, boot: boot, allowlistedPlan: allowlistedPlan, isLightTheme: isLightTheme, showPaymentReceived: showPaymentReceived, handleSuccessReturn: handleSuccessReturn, PLAN_NAMES: PLAN_NAMES, close: close, videoFor: videoFor, videoBlock: videoBlock, VIDEO_SWITCH_MS: VIDEO_SWITCH_MS };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
     else boot();
 })();

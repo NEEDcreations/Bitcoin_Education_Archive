@@ -70,6 +70,21 @@ const T = ctx._bqPremiumBuyTest;
 test('window.bqOpenPremium is exposed', function () {
     assert.strictEqual(typeof ctx.bqOpenPremium, 'function');
 });
+test('offer video: date switch, lazy, reduced motion, hides on error, height cap (Dec 2 spec)', function () {
+    const SW = T.VIDEO_SWITCH_MS;
+    assert.strictEqual(SW, Date.parse('2027-01-01T05:00:00.000Z'));
+    const offer = { existingUserOffer: { pct: 5, endsAtMs: SW } };
+    assert.ok(/premium-inapp-v3\.mp4/.test(T.videoFor(offer, SW - 1).src));
+    assert.strictEqual(T.videoFor({}, SW - 1), null, 'no 5% offer video for players without the offer');
+    assert.strictEqual(T.videoFor(null, SW - 1), null);
+    assert.strictEqual(T.videoFor(offer, SW).src, '/assets/video/premium-jan3.mp4');
+    assert.strictEqual(T.videoFor({}, SW).poster, '/assets/video/premium-jan3.jpg');
+    assert.ok(/preload = 'none'/.test(js) && /setAttribute\('playsinline'/.test(js) && /vid\.muted = true/.test(js));
+    assert.ok(/vid\.addEventListener\('error', fail\)/.test(js));
+    assert.ok(/prefers-reduced-motion: reduce/.test(js) && /else if \(!reduce\) start\(\)|!reduce\) start\(\)/.test(js));
+    assert.ok(/height:min\(34vh,300px\)/.test(js) && /aria-expanded/.test(js));
+    assert.ok(!/vid\.src = /.test(js.slice(0, js.indexOf('function start()'))), 'src is set only inside start()');
+});
 test('card: only checkout.stripe.com over https', function () {
     assert.strictEqual(T.safeCheckoutUrl('https://checkout.stripe.com/c/pay/cs_test_1', 'card'), 'https://checkout.stripe.com/c/pay/cs_test_1');
     assert.strictEqual(T.safeCheckoutUrl('https://evil.example/pay', 'card'), null);
