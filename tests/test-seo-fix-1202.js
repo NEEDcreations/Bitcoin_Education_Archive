@@ -100,15 +100,17 @@ test('JSON-LD is WebSite, Organization and FAQPage with the right facts', () => 
     assert.ok(faq[0].acceptedAnswer.text.includes('not Escape from Tarkov and not Questrade'));
 });
 
-test('homepage hero drops the topic count and the earn line, and states the 18+ rule', () => {
+test('homepage hero drops the topic count and the earn line, and the page states the 18+ rule', () => {
     assert.ok(!html.includes('Play, Learn, and Earn real bitcoin!'));
+    assert.ok(html.includes('<p class="home-subtitle">Play and learn Bitcoin, free in your browser.</p>'));
     assert.ok(!/>145<\/span><span class="home-stat-label">Topics/.test(html));
     assert.ok(!html.includes('145 topics'));
-    const hero = html.indexOf('<div id="homeHero">');
-    const note = html.indexOf('class="home-sats-note"');
-    const guest = html.indexOf('id="homeGuestActions"');
-    assert.ok(hero !== -1 && note > hero && note < guest);
+    // The 18+ line lives in the footer on purpose: a line in the hero pushes the mode bar into the
+    // Nacho hint on a 320x568 phone (test-nacho-mobile-tap.js).
+    assert.strictEqual((html.match(/class="home-sats-note"/g) || []).length, 1);
     assert.ok(/Optional small Lightning sats are for adults 18\+ only\. Caps and rules are in the <a href="\/terms\.html"/.test(html));
+    const foot = html.indexOf('<p class="home-footer"');
+    assert.ok(html.indexOf('class="home-sats-note"') > foot);
 });
 
 test('homepage footer and Start Here area link the three landing pages', () => {
