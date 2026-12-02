@@ -4,7 +4,8 @@ Prepared Wed Dec 2, 2026 (ET). Branch `feat/badge-tiers-consolidate-1120`. **Not
 
 ## Rules this follows (Phil)
 - Nobody loses an earned badge or earned XP. Older badges stay on profiles, shares and in sets.
-- No double XP: a tier a player already qualifies for is recorded at **0 XP / 0 OrangeTix** before the switch, so it can never pay again.
+- No double XP: a tier already paid via an older badge (or already on the profile) is recorded at **0 XP / 0 OrangeTix**. Counter-only milestones that were never paid are paid at the tier's normal reward (Phil, Dec 2 4:00 PM ET: "They should be paid for what they earned.").
+- Each player who is actually paid gets **one** in-app notification explaining the upgrade and the XP / OrangeTix they received (Phil, Dec 2 4:03 PM ET).
 - Tiers reached after the switch pay normally, once (award doc id = tier id).
 - The server stays authoritative: tiers are granted only by server counters or verified server jobs.
 - Live families (Timechain TV Watcher, Spark Citizen) are **not** touched: their own server path already pays each tier once. (Grandfathering them at 0 XP could take XP a player is still owed, so the backfill now skips them.)
@@ -13,7 +14,7 @@ Prepared Wed Dec 2, 2026 (ET). Branch `feat/badge-tiers-consolidate-1120`. **Not
 1. **Export first** (User Data team): `users` + every `badge_awards` subcollection, to the backups bucket.
 2. **Dry run** (read-only, default): `node functions/scripts/backfill_tier_grandfather.js --out <file>`. Prints per-tier counts and totals only.
 3. **Phil reviews** the counts below (fresh dry run on ship day) and OKs.
-4. **Apply** needs three switches: `--apply --confirm=GRANDFATHER` **and** `BQ_GRANDFATHER_LIVE_OK=yes` for the live project. Writes only `create()` 0-XP docs tagged `source: grandfather`, `ggSkip: true` (no chat GG burst). Re-running is a no-op.
+4. **Apply** needs three switches: `--apply --confirm=GRANDFATHER` **and** `BQ_GRANDFATHER_LIVE_OK=yes` for the live project. Award docs are `create()` only (re-running is a no-op). Counter-only credits increment lifetime points and OrangeTix and write one notice (`notifications/tier_backpay_v1_{uid}`, also `create()` only). Already-paid credits stay 0 XP, tagged `source: grandfather`, `ggSkip: true`. Held, banned, alt-flagged, and under-7-day accounts are not paid; their would-be paying records are written at 0 XP and tagged `excludedPendingReview`.
 5. **Flip** `CONSOLIDATION_PHASE = 1`, regenerate the catalog tier ids and `badge-tiers.data.js`, staging first, then functions + hosting together.
 6. **Re-run the dry run after the flip**: it must report 0 to write.
 
@@ -102,7 +103,56 @@ Families covered: 60 (59 server counters + Proof of Walk km). 56 have at least o
 | trivia_correct | 105 | 26 | 6 | 0 | 0 | 137 |
 | trivia_streak | 33 | 26 | 6 | 0 | 0 | 65 |
 
+
+## Decision M1 (Phil, Dec 2, 2026, 4:00 PM ET)
+Phil, his words: "They should be paid for what they earned." And at 4:03 PM ET: "Yeah just make sure each user affected gets a notification explanation summary."
+
+- **Counter-only credits** (passed the new threshold, never earned the matching older badge) are paid at the tier's normal XP and OrangeTix at the switch.
+- **Older-badge credits** stay 0 XP / 0 OrangeTix (already paid). If a player has both a counter and an older badge at that tier or higher, it is treated as already paid.
+- **One notification per paid player**, idempotent, copy in `/workspace/private/badge-tiers-1120/backpay-review.md` for Phil to approve.
+- **Abuse holds:** banned, age-gate held, alt-flagged (`flagged` or `multiAccount`), or accounts younger than 7 days are not paid, pending Security / Spam-Abuse review.
+
+## Dry run, Dec 2, 2026 4:06 PM ET (live, read-only, M1 back-pay)
+Nothing written. Classification now prefers an older badge over the counter, so the earlier 3,499 "counter" figure is split into never-paid vs already-paid.
+
+| | |
+|---|---|
+| User docs scanned | 2,106 |
+| Players who qualify for at least one tier | 520 |
+| Never-paid credits that would be **paid** | **757 records, 68,560 XP, 309 OrangeTix** |
+| Players who would get one notification | 258 |
+| Already-paid / zero-XP records (older badges, plus excluded locks) | 3,705 |
+| Why they qualify | counter (never paid) 977 · older badge held 3,485 · tier on profile 0 |
+| Of the 977 never-paid: paid 757, excluded pending review 220 | |
+| Excluded users (pending review) | 56 (banned 45, held 23, alt-flagged 11, very new 11; a user can match more than one). Withheld: 22,770 XP and 129 OrangeTix |
+| Already recorded | 0 |
+| Older badges held (all families) | 8,571, every one maps to a tier |
+
+### Paid credits by tier (after exclusions)
+| Tier | Records | XP | OrangeTix |
+|---|---:|---:|---:|
+| Bronze | 336 | 3,360 | 0 |
+| Silver | 230 | 11,500 | 0 |
+| Gold | 158 | 23,700 | 0 |
+| Platinum | 24 | 12,000 | 120 |
+| Diamond | 9 | 18,000 | 189 |
+| **Total** | **757** | **68,560** | **309** |
+
+### Largest per-player totals (anonymized, payable only)
+| Rank | XP | OrangeTix | Paid tiers | Already-paid tiers |
+|---|---:|---:|---:|---:|
+| 1 | 3,380 | 26 | 14 | 117 |
+| 2 | 2,890 | 5 | 28 | 63 |
+| 3 | 2,450 | 5 | 24 | 47 |
+| 4 | 2,410 | 15 | 12 | 60 |
+| 5 | 2,140 | 0 | 24 | 60 |
+| 6 | 2,070 | 21 | 4 | 7 |
+| 7 | 2,070 | 21 | 4 | 8 |
+| 8 | 2,070 | 21 | 4 | 7 |
+| 9 | 2,060 | 21 | 3 | 8 |
+| 10 | 2,060 | 21 | 3 | 8 |
+
 ## Rollback
 - Before the flip: nothing to roll back (dry run only).
-- After the apply: the 0-XP docs are tagged `source: grandfather` and can be listed and removed; they never changed XP or tickets.
+- After the apply: 0-XP docs are tagged `source: grandfather`. Paid docs are tagged `source: grandfather-backpay` and have already incremented lifetime points and OrangeTix; rolling those back needs a separate, reviewed clawback, not a silent delete. Notices are `notifications/tier_backpay_v1_{uid}`.
 - After the flip: set `CONSOLIDATION_PHASE = 0` and redeploy; older ids pay again only for people who never earned them.

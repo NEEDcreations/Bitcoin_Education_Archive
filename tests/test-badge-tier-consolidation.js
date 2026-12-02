@@ -178,7 +178,7 @@ test('backfill covers staged families and is still dry-run by default', () => {
     assert.deepStrictEqual(backfill.parseArgs(['--apply']).apply, false);
     assert.strictEqual(backfill.parseArgs(['--apply', '--confirm=GRANDFATHER']).apply, true);
 });
-test('backfill credits counters and older badges, including lower tiers, at 0 XP', () => {
+test('backfill credits counters and older badges, including lower tiers; counter-only pays, older badges stay 0 XP', () => {
     const chatTier = byId.chat.legacy.chat_100;
     const user = { chatCount: byId.chat.tiers[2], badges: ['streak_30'] };
     const got = backfill.qualifyingTiers(user).map((r) => r.id + ':' + r.reason);
@@ -187,13 +187,89 @@ test('backfill credits counters and older badges, including lower tiers, at 0 XP
     for (let n = 1; n <= st; n++) assert.ok(got.some((g) => g.indexOf('streak_t' + n + ':') === 0), 'streak_t' + n);
     assert.ok(!got.some((g) => g.indexOf('streak_t' + (st + 1) + ':') === 0));
     assert.ok(chatTier >= 1);
-    const rec = backfill.grandfatherRecord({ firestore: { FieldValue: { serverTimestamp: () => 'ts' } } }, 'chat_t1', 'counter', '2026-11-20');
-    assert.strictEqual(rec.xp, 0); assert.strictEqual(rec.tickets, 0); assert.strictEqual(rec.grandfathered, true);
+    const fake = { firestore: { FieldValue: { serverTimestamp: () => 'ts' } } };
+    const paid = backfill.grandfatherRecord(fake, 'chat_t1', 'counter', '2026-11-20');
+    assert.strictEqual(paid.xp, byId.chat.xp[0]); assert.strictEqual(paid.tickets, 0); assert.strictEqual(paid.grandfathered, false);
+    assert.strictEqual(paid.source, 'grandfather-backpay'); assert.strictEqual(paid.ggSkip, true);
+    const plat = backfill.grandfatherRecord(fake, 'chat_t4', 'counter', '2026-11-20');
+    assert.strictEqual(plat.xp, byId.chat.xp[3]); assert.strictEqual(plat.tickets, 5);
+    const zero = backfill.grandfatherRecord(fake, 'chat_t1', 'legacy_badge', '2026-11-20');
+    assert.strictEqual(zero.xp, 0); assert.strictEqual(zero.tickets, 0); assert.strictEqual(zero.grandfathered, true);
 });
-test('backfill writes with create() only (idempotent, never overwrites)', () => {
+test('a held older badge at or above a tier wins over the counter, so that tier is not paid twice', () => {
+    const n = byId.chat.legacy.chat_100;
+    assert.ok(n >= 1);
+    const user = { chatCount: byId.chat.tiers[4], badges: ['chat_100'] };
+    const got = backfill.qualifyingTiers(user);
+    for (let i = 1; i <= n; i++) {
+        const row = got.find((r) => r.id === 'chat_t' + i);
+        assert.ok(row && row.reason === 'legacy_badge' && row.pay === false, 'chat_t' + i + ' ' + JSON.stringify(row));
+    }
+    for (let i = n + 1; i <= 5; i++) {
+        const row = got.find((r) => r.id === 'chat_t' + i);
+        assert.ok(row && row.reason === 'counter' && row.pay === true, 'chat_t' + i + ' ' + JSON.stringify(row));
+    }
+});
+test('backfill writes award docs with create() only (idempotent, never overwrites)', () => {
     const src = read('functions/scripts/backfill_tier_grandfather.js');
-    assert.ok(src.includes('.create('));
-    assert.ok(!/\.set\(|\.update\(/.test(src.replace(/\/\/.*$/gm, '')));
+    assert.ok(src.includes('tx.create(ref, rec)') || src.includes('.create('));
+    assert.ok(!/ref\.set\(|awardRef\.set\(|awardRef\.update\(/.test(src));
+    assert.ok(src.includes("BQ_GRANDFATHER_LIVE_OK !== 'yes'"));
+});
+test('abuse flags exclude held, banned, alt-flagged and very-new accounts from payment', () => {
+    const now = Date.parse('2026-12-02T21:00:00Z');
+    assert.deepStrictEqual(backfill.abuseFlags({}, { now: now }), []);
+    assert.ok(backfill.abuseFlags({ banned: true }, { now: now }).indexOf('banned') !== -1);
+    assert.ok(backfill.abuseFlags({ ban_reason: 'x' }, { now: now }).indexOf('banned') !== -1);
+    assert.ok(backfill.abuseFlags({ satsDisabled: true }, { now: now }).indexOf('banned') !== -1);
+    assert.ok(backfill.abuseFlags({}, { ledgerBanned: true, now: now }).indexOf('banned') !== -1);
+    assert.ok(backfill.abuseFlags({}, { held: true, now: now }).indexOf('held') !== -1);
+    assert.ok(backfill.abuseFlags({ flagged: true }, { now: now }).indexOf('alt_flagged') !== -1);
+    assert.ok(backfill.abuseFlags({ multiAccount: true }, { now: now }).indexOf('alt_flagged') !== -1);
+    const fresh = backfill.abuseFlags({ createdAtMs: now - 2 * 24 * 3600 * 1000 }, { now: now });
+    assert.ok(fresh.indexOf('very_new') !== -1);
+    const old = backfill.abuseFlags({ createdAtMs: now - 30 * 24 * 3600 * 1000 }, { now: now });
+    assert.ok(old.indexOf('very_new') === -1);
+    const fake = { firestore: { FieldValue: { serverTimestamp: () => 'ts' } } };
+    const held = backfill.grandfatherRecord(fake, 'chat_t5', 'counter', '2026-12-02', { excluded: true });
+    assert.strictEqual(held.xp, 0); assert.strictEqual(held.tickets, 0); assert.strictEqual(held.excludedPendingReview, true);
+});
+test('back-pay notice is one 180-char summary, deterministic id, and stays behind the triple-switch', () => {
+    const items = backfill.backpayNoticeItems([
+        { id: 'chat_t3', family: 'chat', n: 3 },
+        { id: 'streak_t2', family: 'streak', n: 2 },
+    ]);
+    const text = backfill.backpayNoticeText(items, 200, 5);
+    assert.ok(text.indexOf(backfill.NOTICE_EXPLAIN) === 0, text);
+    assert.ok(text.indexOf('+200 XP') !== -1);
+    assert.ok(text.indexOf('OrangeTix') !== -1);
+    assert.ok(/Chatter|Chat/.test(text) && /Gold/.test(text), text);
+    assert.ok(text.length <= backfill.NOTICE_MAX, text.length + ' ' + text);
+    const many = [];
+    for (let i = 0; i < 40; i++) many.push({ id: 'chat_t5', family: 'chat', n: 5 });
+    const long = backfill.backpayNoticeText(backfill.backpayNoticeItems(many), 80000, 840);
+    assert.ok(long.length <= backfill.NOTICE_MAX, long);
+    assert.ok(/\+\d+ more/.test(long), long);
+    assert.strictEqual(backfill.backpayNoticeId('abc-def_12'), 'tier_backpay_v1_abc-def_12');
+    const rec = backfill.backpayNoticeData('u1', [{ id: 'chat_t1', family: 'chat', n: 1 }], 10, 0, 'ts');
+    assert.strictEqual(rec.recipientId, 'u1');
+    assert.strictEqual(rec.senderId, 'system');
+    assert.strictEqual(rec.type, 'reward');
+    assert.strictEqual(rec.targetType, 'badges');
+    assert.strictEqual(rec.source, 'tier_backpay');
+    assert.strictEqual(rec.createdAt, 'ts');
+    assert.ok(rec.message.length <= 180);
+    const src = read('functions/scripts/backfill_tier_grandfather.js');
+    assert.ok(src.includes("collection('notifications').doc(backpayNoticeId("));
+    assert.ok(src.includes('tx.create(noticeRef'));
+    assert.ok(src.indexOf('if (args.apply') < src.indexOf('tx.create(noticeRef'));
+    assert.ok(src.includes("BQ_GRANDFATHER_LIVE_OK !== 'yes'"));
+});
+test('dry-run output helpers never include uids', () => {
+    const src = read('functions/scripts/backfill_tier_grandfather.js');
+    assert.ok(!/samples\.push|shortUid\(doc\.id\)|console\.log\([^)]*uid/i.test(src));
+    assert.ok(src.includes('topPlayers'));
+    assert.ok(src.includes('payByTier'));
 });
 
 // ---------- phase 1 (simulated in a temp copy) ----------

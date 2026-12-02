@@ -10,6 +10,8 @@ Phil's asks, in his words:
 - "everything that can be 5 tiers should be built to have 5 tiers, normalizing them all"
 
 
+> **Dec 2, 2026, 4:06 PM ET update (M1 back-pay).** Phil: "They should be paid for what they earned," and each affected player gets one in-app notification. Counter-only credits pay the normal tier reward; older-badge credits stay 0 XP. Held/banned/alt-flagged/very-new accounts are excluded pending review. Read-only dry run: 757 records would pay **68,560 XP** and **309 OrangeTix** to 258 players; 56 accounts (22,770 XP, 129 OT) held out. Copy and review points: `docs/badge-tiers/BACKPAY-REVIEW.md`. Nothing written to live.
+
 > **Dec 2, 2026 update (after the reset).** Merged current `gh-pages` `bc95be000` (SW v2748; placeholder pin now **v2760** / bundle `20261202_v2760`, re-bump at ship). Families: **124** (Spark Citizen added as the second live family, tiers 1/3/7/14/28 days, 10/30/100/250/500 XP, +5/+21 OT, unchanged). Every family now has its **own icon** (14 duplicate emoji fixed; 124 unique). Search records carry how-to-earn text and every tier; **Nacho answers badge questions from the same records** (secret badges stay hidden until earned). New feature families carry a **proposed collection** (display-only; `collection-groups.json` is not edited). **104 DRAFT descriptions** for Phil in `DRAFT-DESCRIPTIONS.md` (not used by the app). Backfill now skips live families, prints aggregates only, and needs `BQ_GRANDFATHER_LIVE_OK=yes` on top of `--apply --confirm=GRANDFATHER` for live. Read-only live dry run: see `MIGRATION-PLAN.md`. Still phase 0: nothing on the server changes when this merges.
 
 ## 0. Summary
