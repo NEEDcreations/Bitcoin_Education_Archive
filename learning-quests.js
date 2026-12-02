@@ -656,11 +656,11 @@ window.renderLearningQuestHub = function() {
     hub.id = 'lqHub';
     hub.className = 'lq-overlay';
     hub.style.cssText = 'position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,0.97);overflow-y:auto;-webkit-overflow-scrolling:touch;animation:lqFadeIn 0.3s ease;';
-    hub.innerHTML = '<div style="max-width:540px;margin:0 auto;padding:56px 16px 40px;">' +
+    hub.innerHTML = '<div style="max-width:540px;margin:0 auto;padding:calc(56px + env(safe-area-inset-top, 0px)) 16px 40px;">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">' +
         '<div><div style="font-size:1.4rem;font-weight:900;color:var(--text,#fff);">📖 Learning Quests</div>' +
         '<div style="font-size:0.85rem;color:rgba(255,255,255,0.5);margin-top:2px;">' + passedCount + '/8 completed</div></div>' +
-        '<button onclick="document.getElementById(\'lqHub\').remove();if(typeof goHome===\'function\'&&document.getElementById(\'home\')&&document.getElementById(\'home\').classList.contains(\'hidden\'))goHome();" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.6);border-radius:10px;padding:8px 14px;cursor:pointer;font-family:inherit;font-weight:700;">✕</button>' +
+        '<button class="bq-top-close" onclick="document.getElementById(\'lqHub\').remove();if(typeof goHome===\'function\'&&document.getElementById(\'home\')&&document.getElementById(\'home\').classList.contains(\'hidden\'))goHome();" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.6);border-radius:10px;padding:8px 14px;cursor:pointer;font-family:inherit;font-weight:700;">✕</button>' +
         '</div>' +
         '<div style="height:6px;background:rgba(255,255,255,0.08);border-radius:3px;margin-bottom:20px;overflow:hidden;">' +
         '<div style="height:100%;width:' + Math.round(passedCount/8*100) + '%;background:#22c55e;border-radius:3px;transition:width 0.5s ease;"></div>' +
@@ -723,10 +723,10 @@ window._lqOpenTopic = function(slug) {
         var overlay = document.createElement('div');
         overlay.id = 'lqLesson';
         overlay.style.cssText = 'position:fixed;inset:0;z-index:9510;background:rgba(0,0,0,0.98);overflow-y:auto;-webkit-overflow-scrolling:touch;';
-        overlay.innerHTML = '<div style="max-width:540px;margin:0 auto;padding:56px 16px 40px;min-height:100vh;display:flex;flex-direction:column;">' +
+        overlay.innerHTML = '<div style="max-width:540px;margin:0 auto;padding:calc(56px + env(safe-area-inset-top, 0px)) 16px 40px;min-height:100vh;display:flex;flex-direction:column;">' +
             '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">' +
             '<div style="font-size:0.9rem;color:' + topic.color + ';font-weight:700;">' + topic.emoji + ' ' + topic.title + '</div>' +
-            '<button onclick="document.getElementById(\'lqLesson\').remove()" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.6);border-radius:10px;padding:6px 12px;cursor:pointer;font-family:inherit;font-weight:700;font-size:0.85rem;">✕</button>' +
+            '<button class="bq-top-close" onclick="document.getElementById(\'lqLesson\').remove()" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.6);border-radius:10px;padding:6px 12px;cursor:pointer;font-family:inherit;font-weight:700;font-size:0.85rem;">✕</button>' +
             '</div>' +
             '<div style="text-align:center;margin-bottom:16px;">' + dots + '</div>' +
             '<div style="' + animStyle + ';flex:1;">' +
@@ -817,7 +817,7 @@ function _lqShowQuestion() {
     var overlay = document.createElement('div');
     overlay.id = 'lqQuiz';
     overlay.style.cssText = 'position:fixed;inset:0;z-index:9520;background:rgba(0,0,0,0.98);overflow-y:auto;-webkit-overflow-scrolling:touch;animation:lqFadeIn 0.25s ease;';
-    overlay.innerHTML = '<div style="max-width:540px;margin:0 auto;padding:56px 16px 40px;">' +
+    overlay.innerHTML = '<div style="max-width:540px;margin:0 auto;padding:calc(56px + env(safe-area-inset-top, 0px)) 16px 40px;">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">' +
         '<div style="font-size:0.85rem;color:' + state.topic.color + ';font-weight:700;">' + state.topic.emoji + ' ' + state.topic.title + '</div>' +
         '<div style="font-size:0.85rem;color:rgba(255,255,255,0.5);">Question ' + (state.qIdx + 1) + ' of 5</div>' +
@@ -934,7 +934,7 @@ function _lqShowScore() {
           '<div style="font-size:0.95rem;font-weight:700;color:#ef4444;">' + score + '/5 — Almost! Need 4 to pass</div>' +
           '</div>';
 
-    overlay.innerHTML = '<div style="max-width:540px;margin:0 auto;padding:56px 16px 40px;">' +
+    overlay.innerHTML = '<div style="max-width:540px;margin:0 auto;padding:calc(56px + env(safe-area-inset-top, 0px)) 16px 40px;">' +
         '<div style="text-align:center;margin-bottom:20px;">' +
         '<div style="font-size:0.9rem;color:' + topic.color + ';font-weight:700;margin-bottom:12px;">' + topic.emoji + ' ' + topic.title + '</div>' +
         '<div style="font-size:4rem;font-weight:900;color:' + scoreColor + ';animation:lqBounce 0.5s ease;">' + score + '/5</div>' +
@@ -1012,14 +1012,14 @@ window._lqShowDigDeeper = function(slug) {
     var overlay = document.createElement('div');
     overlay.id = 'lqDigDeeper';
     overlay.style.cssText = 'position:fixed;inset:0;z-index:9530;background:rgba(0,0,0,0.98);overflow-y:auto;-webkit-overflow-scrolling:touch;animation:lqFadeIn 0.3s ease;';
-    overlay.innerHTML = '<div style="max-width:540px;margin:0 auto;padding:56px 16px 40px;">' +
+    overlay.innerHTML = '<div style="max-width:540px;margin:0 auto;padding:calc(56px + env(safe-area-inset-top, 0px)) 16px 40px;">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">' +
         '<div style="font-size:1rem;font-weight:800;color:var(--text,#fff);">📖 Dig Deeper</div>' +
-        '<button onclick="document.getElementById(\'lqDigDeeper\').remove()" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.6);border-radius:10px;padding:6px 12px;cursor:pointer;font-family:inherit;font-weight:700;font-size:0.85rem;">✕</button>' +
+        '<button class="bq-top-close" onclick="document.getElementById(\'lqDigDeeper\').remove()" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.6);border-radius:10px;padding:6px 12px;cursor:pointer;font-family:inherit;font-weight:700;font-size:0.85rem;">✕</button>' +
         '</div>' +
         '<p style="color:rgba(255,255,255,0.55);font-size:0.9rem;margin-bottom:16px;">Want to go deeper? Explore these archive channels:</p>' +
         '<div style="display:flex;flex-direction:column;gap:10px;margin-bottom:20px;">' + linksHtml + '</div>' +
-        '<button onclick="document.getElementById(\'lqDigDeeper\').remove();document.getElementById(\'lqQuiz\')&&document.getElementById(\'lqQuiz\').remove();window.renderLearningQuestHub&&renderLearningQuestHub();" style="padding:12px 16px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);color:rgba(255,255,255,0.5);border-radius:12px;cursor:pointer;font-family:inherit;font-weight:700;font-size:0.85rem;width:100%;">← Back to Learning Quests</button>' +
+        '<button class="bq-top-close" onclick="document.getElementById(\'lqDigDeeper\').remove();document.getElementById(\'lqQuiz\')&&document.getElementById(\'lqQuiz\').remove();window.renderLearningQuestHub&&renderLearningQuestHub();" style="padding:12px 16px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);color:rgba(255,255,255,0.5);border-radius:12px;cursor:pointer;font-family:inherit;font-weight:700;font-size:0.85rem;width:100%;">← Back to Learning Quests</button>' +
         '</div>';
 
     document.body.appendChild(overlay);

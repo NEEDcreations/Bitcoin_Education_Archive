@@ -569,6 +569,7 @@ function _injectPOPStyles() {
             display: flex; align-items: center; justify-content: space-between;
             gap: 8px; flex-wrap: wrap;
             padding: 10px 16px;
+            padding-top: calc(10px + env(safe-area-inset-top, 0px));
             background: #030712;
             border-bottom: 1px solid rgba(247,147,26,0.2);
             flex-shrink: 0;
@@ -1065,7 +1066,7 @@ window.enterProofOfPlay = function(startTab) {
 
     overlay.innerHTML =
         '<div class="pop-header">' +
-            '<button onclick="exitProofOfPlay()" style="background:none;border:none;color:var(--text-muted);font-size:1.4rem;cursor:pointer;padding:4px 8px;display:flex;align-items:center;touch-action:manipulation;" title="Back">←</button>' +
+            '<button class="bq-top-close" onclick="exitProofOfPlay()" style="background:none;border:none;color:var(--text-muted);font-size:1.4rem;cursor:pointer;padding:4px 8px;display:flex;align-items:center;touch-action:manipulation;" title="Back">←</button>' +
             '<div style="display:flex;align-items:center;gap:8px;">' +
                 '<span style="font-size:1.2rem;">🕹️</span>' +
                 '<span style="font-size:0.95rem;font-weight:800;color:var(--heading);">Proof of Play</span>' +

@@ -83,5 +83,49 @@ test('cache busters moved with the edited files', function () {
     assert.ok(read('global-chat.js').includes("'quests.js?v=20261202_v2752'"));
 });
 
+const lq2 = read('learning-quests.js');
+const msg = read('messaging.js');
+const pop = read('proof-of-play.js');
+const app = read('app.js');
+
+test('learning quests pages add the inset to their 56px top padding and the X buttons are 44x44', function () {
+    const pads = lq2.match(/padding:calc\(56px \+ env\(safe-area-inset-top, 0px\)\) 16px 40px/g) || [];
+    assert.strictEqual(pads.length, 5);
+    assert.ok(!lq2.includes('padding:56px 16px 40px'));
+    assert.ok(/<button class="bq-top-close" onclick="document\.getElementById\(\\'lqHub\\'\)\.remove\(\);/.test(lq2));
+    assert.ok(/<button class="bq-top-close" onclick="document\.getElementById\(\\'lqLesson\\'\)\.remove\(\)"/.test(lq2));
+    assert.ok(/<button class="bq-top-close" onclick="document\.getElementById\(\\'lqDigDeeper\\'\)\.remove\(\)"/.test(lq2));
+});
+
+test('the top-flush user profile modal adds the inset and its X is 44x44', function () {
+    assert.ok(msg.includes('align-items:flex-start;justify-content:center;padding:calc(20px + ' + INSET + ') 0 20px;overflow-y:auto;'));
+    assert.ok(msg.includes('<button class="bq-top-close" aria-label="Close" onclick="event.stopPropagation();document.getElementById(\\\'userProfileModal\\\').remove()" style="float:right;'));
+    assert.ok(!msg.includes('flex-start;justify-content:center;padding:20px 0;overflow-y:auto;'));
+});
+
+test('Proof of Play header clears the notch and its back button is 44x44', function () {
+    assert.ok(/padding: 10px 16px;\n\s+padding-top: calc\(10px \+ env\(safe-area-inset-top, 0px\)\);/.test(pop));
+    assert.ok(pop.includes('<button class="bq-top-close" onclick="exitProofOfPlay()"'));
+    assert.ok(app.includes("'proof-of-play.js?v=20261202_v2752'"));
+    assert.ok(html.includes('proof-of-play.js?v=20261202_v2752'));
+});
+
+test('the rebuilt bundle carries the profile modal change and the new buster', function () {
+    const src = read('bundle.src.js');
+    assert.ok(src.includes('padding:calc(20px + ' + INSET + ') 0 20px;overflow-y:auto;'));
+    assert.ok(src.includes('class="bq-top-close" aria-label="Close" onclick="event.stopPropagation();document.getElementById(\\\'userProfileModal\\\').remove()"'));
+    assert.strictEqual(read('bundle.js'), read('bundle.min.js'));
+    assert.ok(read('bundle.min.js').includes('class="bq-top-close" aria-label="Close"'));
+    assert.ok(html.includes('/bundle.min.js?v=20261202_v2752" as="script"'));
+    assert.ok(html.includes('src="/bundle.min.js?v=20261202_v2752" defer fetchpriority="high"'));
+});
+
+test('centered-card and margin:40px overlays were measured clear and left alone', function () {
+    // card top = overlay padding 20 + card margin 40 = 60px, below a 59px inset
+    assert.ok(read('bitcoin-dashboard.js').includes("margin:40px auto;box-shadow:0 20px 60px"));
+    assert.ok(read('meetup-builder.js').includes('max-width:600px;width:100%;margin:40px auto'));
+    assert.ok(read('features.js').includes('max-width:500px;width:100%;margin:40px auto'));
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
