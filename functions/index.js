@@ -940,7 +940,7 @@ exports.onForumPost = onDocumentCreated({
             if (functions.config().mail && functions.config().mail.user) {
                 await transporter.sendMail({
                     from: '"Bitcoin Education Archive" <' + functions.config().mail.user + '>',
-                    to: 'needcreations@gmail.com',
+                    to: 'info.603btc@gmail.com',
                     subject: '🗣️ New Forum Post: ' + (post.title || 'Untitled'),
                     html: '<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;">' +
                         '<h2 style="color:#f7931a;">🗣️ New Forum Post</h2>' +
