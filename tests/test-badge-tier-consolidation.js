@@ -250,7 +250,11 @@ test('back-pay notice is one 180-char summary, deterministic id, and stays behin
     const long = backfill.backpayNoticeText(backfill.backpayNoticeItems(many), 80000, 840);
     assert.ok(long.length <= backfill.NOTICE_MAX, long);
     assert.ok(/\+\d+ more/.test(long), long);
-    assert.strictEqual(backfill.backpayNoticeId('abc-def_12'), 'tier_backpay_v1_abc-def_12');
+    const nid = backfill.backpayNoticeId('abc-def_12');
+    assert.ok(/^tier_backpay_v1_[0-9a-f]{32}$/.test(nid), nid);
+    assert.strictEqual(nid, backfill.backpayNoticeId('abc-def_12'));
+    assert.notStrictEqual(backfill.backpayNoticeId('ln:abc'), backfill.backpayNoticeId('lnabc'));
+    assert.ok(nid.length <= 64 && nid.indexOf('abc-def_12') === -1);
     const rec = backfill.backpayNoticeData('u1', [{ id: 'chat_t1', family: 'chat', n: 1 }], 10, 0, 'ts');
     assert.strictEqual(rec.recipientId, 'u1');
     assert.strictEqual(rec.senderId, 'system');
@@ -462,6 +466,133 @@ test('missing descriptions are DRAFT rows for Phil, not wired into the app', () 
     ['badges.js', 'badge-search.js', 'nacho-qa.js', 'resets.html'].forEach((f) => assert.ok(!read(f).includes('badge-desc-drafts'), f));
     const fresh = require('../scripts/draft-badge-descriptions.js').build();
     assert.strictEqual(fresh.count, d.count, 'drafts file is stale: run node scripts/draft-badge-descriptions.js');
+});
+
+// ---------- back-pay holds (Spam/Abuse C1, C2, L1, L2; Red Team F1-F10) ----------
+const holds = require('../functions/src/backpayHolds');
+const profile = require('../functions/src/badgeProfile');
+const guestGate = require('../functions/src/guestGate');
+const DAY = 24 * 3600 * 1000;
+test('F1/L2: Badge Collector is not back-paid, so a re-run cannot pay more collector tiers', () => {
+    assert.ok(backfill.EXCLUDED_FAMILIES.indexOf('badge_collector') !== -1);
+    assert.ok(backfill.backfillFamilies().indexOf('badge_collector') === -1);
+    assert.ok(backfill.qualifyingTiers({ payingBadgeCount: 500 }).every((r) => r.family !== 'badge_collector'));
+});
+test('F2/L2: lock docs and 0-XP grandfather docs never count toward collector progress; real paid docs do', () => {
+    const user = {};
+    const rows = [
+        { id: 'chat_t1', award: { xp: 0, grandfatherReason: 'legacy_badge', grandfathered: true } },
+        { id: 'chat_t2', award: { xp: 0, grandfatherReason: 'counter', excludedPendingReview: true } },
+        { id: 'chat_t3', award: { xp: 150, grandfatherReason: 'counter', source: 'grandfather-backpay' } },
+        { id: 'streak_t1', award: { xp: 10, source: 'badge' } },
+    ];
+    const set = profile.progressAwardIds(user, rows, {});
+    assert.ok(!set.has('chat_t1') && !set.has('chat_t2'), Array.from(set).join(','));
+    assert.ok(set.has('chat_t3') && set.has('streak_t1'));
+    const ids = profile.countableAwardIds(user, rows);
+    assert.deepStrictEqual(ids.sort(), ['chat_t3', 'streak_t1']);
+    assert.strictEqual(profile.awardIgnoredForCounts({ excludedPendingReview: true, xp: 500 }), true);
+    assert.strictEqual(profile.awardIgnoredForCounts({ source: 'badge', xp: 0 }), false);
+});
+test('L1: age is the oldest of Auth and the doc fields; no known age is held', () => {
+    const now = Date.parse('2026-12-02T21:00:00Z');
+    assert.strictEqual(backfill.accountAgeMs({}, 0), 0);
+    assert.strictEqual(backfill.accountAgeMs({ createdAtMs: now - 3 * DAY }, now - 40 * DAY), now - 40 * DAY);
+    assert.strictEqual(backfill.accountAgeMs({ realAccountAt: now - DAY, createdAtMs: now - 20 * DAY }, 0), now - 20 * DAY);
+    // doc says old, Auth says brand new: the older value wins (documented choice)
+    assert.ok(backfill.abuseFlags({ createdAtMs: now - 60 * DAY }, { now: now, authCreatedMs: now - DAY }).indexOf('very_new') === -1);
+    // doc field missing, Auth is new
+    assert.ok(backfill.abuseFlags({}, { now: now, authCreatedMs: now - DAY, requireAge: true }).indexOf('very_new') !== -1);
+    assert.ok(backfill.abuseFlags({}, { now: now, requireAge: true }).indexOf('age_unknown') !== -1);
+    assert.ok(backfill.abuseFlags({}, { now: now }).indexOf('age_unknown') === -1);
+    assert.ok(backfill.abuseFlags({}, { now: now, requireAge: true, authCreatedMs: now - 30 * DAY }).length === 0);
+});
+test('F4/F9: guests, sats holds, linked bans and merged accounts are held', () => {
+    const now = Date.parse('2026-12-02T21:00:00Z');
+    const o = { now: now, authCreatedMs: now - 90 * DAY, requireAge: true };
+    assert.ok(backfill.abuseFlags({}, Object.assign({ guest: true }, o)).indexOf('guest') !== -1);
+    assert.ok(backfill.abuseFlags({ satsHold: now + 1000 }, o).indexOf('sats_hold') !== -1);
+    assert.ok(backfill.abuseFlags({ satsHold: now - 1000 }, o).indexOf('sats_hold') === -1);
+    assert.ok(backfill.abuseFlags({ linkedBanned: true }, o).indexOf('linked_banned') !== -1);
+    assert.ok(backfill.abuseFlags({ mergedInto: 'x' }, o).indexOf('merged') !== -1);
+    assert.ok(backfill.abuseFlags({ mergedFromGuest: true }, o).indexOf('merged') !== -1);
+    assert.ok(backfill.abuseFlags({}, Object.assign({ monitorHit: true }, o)).indexOf('abuse_cluster') !== -1);
+    assert.ok(backfill.abuseFlags({}, Object.assign({ liveClusterHit: true }, o)).indexOf('abuse_cluster_live') !== -1);
+    assert.ok(backfill.abuseFlags({}, Object.assign({ explorerReview: true }, o)).indexOf('explorer_review') !== -1);
+    // custom-token uids are signed in, never guests
+    assert.strictEqual(guestGate.isCustomTokenUid('ln:abc'), true);
+    assert.strictEqual(guestGate.isCustomTokenUid('nostr:abc'), true);
+    assert.strictEqual(guestGate.isCustomTokenUid('abc'), false);
+});
+test('C2: monitor cluster members are matched by salted id hash and by uid prefix', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bt-mon-'));
+    const salt = Buffer.from('0123456789abcdef0123456789abcdef');
+    fs.writeFileSync(path.join(tmp, '.salt'), salt);
+    const uidA = 'AAAAAbbbbbcccccdddddeeeeefff';
+    const uidB = 'ZZZZZyyyyyxxxxxwwwwwvvvvvuuu';
+    const mk = (u) => ({ gid: 'g', member_hids: [holds.hid6(salt, u)], member_pfx: [u.slice(0, 5)] });
+    fs.writeFileSync(path.join(tmp, '2026-01-01-0000.3b.json'), JSON.stringify({ groups_cashing: [mk(uidA)] }));
+    fs.writeFileSync(path.join(tmp, '2026-01-02-0000.3b.json'), JSON.stringify({ groups_cashing: [mk(uidB)] }));
+    const idx = holds.loadMonitorClusters({ runsDir: tmp, saltPath: path.join(tmp, '.salt') });
+    assert.strictEqual(holds.matchMonitorCluster(idx, uidA).any, true);
+    assert.strictEqual(holds.matchMonitorCluster(idx, uidA).newest, false, 'older run member still held');
+    assert.strictEqual(holds.matchMonitorCluster(idx, uidB).newest, true);
+    assert.strictEqual(holds.matchMonitorCluster(idx, 'QQQQQrrrrrssssstttttuuuuuvvv').any, false);
+    assert.throws(() => holds.loadMonitorClusters({ runsDir: path.join(tmp, 'nope'), saltPath: path.join(tmp, '.salt') }));
+    assert.throws(() => holds.loadMonitorClusters({ runsDir: tmp, saltPath: path.join(tmp, 'missing') }));
+    fs.rmSync(tmp, { recursive: true, force: true });
+});
+test('C2: live clusters link by device, wallet address and address conflict (size 2+)', () => {
+    const u = (c) => c.repeat(24);
+    const c = holds.buildLiveClusters({
+        fingerprints: [{ uids: [u('a'), u('b')] }, { uids: [u('x')] }],
+        addresses: [{ uid: u('b'), address: 'Pay@x.io' }, { uid: u('c'), address: 'pay@x.io' }, { uid: u('d'), address: 'solo@x.io' }],
+        flags: [{ type: 'locked_address_conflict', uid: u('e'), ownerUid: u('f') }, { type: 'other', uid: u('g'), ownerUid: u('h') }],
+    });
+    ['a', 'b', 'c', 'e', 'f'].forEach((k) => assert.ok(c.members.has(u(k)), k));
+    ['x', 'd', 'g', 'h'].forEach((k) => assert.ok(!c.members.has(u(k)), k));
+    assert.strictEqual(c.clusters, 2);
+});
+test('C1: Explorer timing flags topics opened in a burst; normal pacing and no data are separate', () => {
+    const t0 = Date.parse('2026-12-01T12:00:00Z');
+    const burst = []; for (let i = 0; i < 60; i++) burst.push(t0 + i * 5000);
+    const slow = []; for (let i = 0; i < 60; i++) slow.push(t0 + i * 3600 * 1000);
+    assert.strictEqual(holds.explorerTiming(burst).class, 'burst');
+    assert.strictEqual(holds.explorerTiming(slow).class, 'normal');
+    assert.strictEqual(holds.explorerTiming([]).class, 'no_timing_data');
+    assert.strictEqual(holds.maxInWindow([0, 1000, 2000, 700000], 600000), 3);
+});
+test('F3/F5/F7/F9: tx overwrites a squatted notice, re-reads flags in the tx, counts failures and exits non-zero', () => {
+    const src = read('functions/scripts/backfill_tier_grandfather.js');
+    assert.ok(/source !== 'tier_backpay'\) \{ tx\.set\(noticeRef/.test(src));
+    assert.ok(src.includes("tx.get(db.collection(ageGateHeld.DOC_COLLECTION)"));
+    assert.ok(src.includes('txFailures += 1') && src.includes('process.exitCode = 1'));
+    assert.ok(src.indexOf('tx.get(row.doc.ref)') !== -1 && src.indexOf("faucet_ledger').doc(uid)") !== -1);
+    assert.ok(src.includes('auth().getUsers') && src.includes('Fail closed'));
+});
+test('F8: pvpBestStreak is server-only in firestore.rules', () => {
+    const rules = read('firestore.rules');
+    const i = rules.indexOf('function userProfileServerOnlyKeys()');
+    assert.ok(i !== -1 && rules.slice(i, i + 4000).indexOf("'pvpBestStreak'") !== -1);
+});
+test('F10: the tier data and description scripts are tracked (not swallowed by scripts/*)', () => {
+    const ig = read('.gitignore');
+    assert.ok(ig.includes('!scripts/build-badge-tier-data.js') && ig.includes('!scripts/draft-badge-descriptions.js'));
+    assert.ok(fs.existsSync(path.join(root, 'scripts/build-badge-tier-data.js')) && fs.existsSync(path.join(root, 'scripts/draft-badge-descriptions.js')));
+});
+test('count-only candidate report: signatures, same-day clusters, p99 and shared Diamond family', () => {
+    const cands = [];
+    for (let i = 0; i < 4; i++) cands.push({ sig: '2070|21|4', xp: 2070, day: 100, dia: ['explorer'], payable: i < 2, ratios: { explorer: 50 } });
+    cands.push({ sig: '10|0|1', xp: 10, day: 5, dia: [], payable: true, ratios: { explorer: 0.1 } });
+    const pop = { explorer: [] }; for (let i = 0; i < 100; i++) pop.explorer.push(i / 10);
+    const r = backfill.candidateReport(cands, pop);
+    assert.strictEqual(r.candidates, 5);
+    assert.strictEqual(r.sameSignature3plus.signatures, 1);
+    assert.strictEqual(r.sameSignature3plus.players, 4);
+    assert.strictEqual(r.sameDayAndSignature.groups3plus, 1);
+    assert.strictEqual(r.aboveP99PerAge.playersAboveAnyCounter, 4);
+    assert.strictEqual(r.diamondFamilyShared.explorer, 4);
+    assert.ok(!/uid/i.test(JSON.stringify(r)));
 });
 
 if (P1) { try { fs.rmSync(path.dirname(P1), { recursive: true, force: true }); } catch (e) { /* tmp */ } }

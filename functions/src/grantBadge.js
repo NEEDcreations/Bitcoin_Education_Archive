@@ -24,7 +24,7 @@ function awardRowsFromSnap(snap) {
     const visit = function (doc) {
         if (!doc || !doc.id) return;
         const data = typeof doc.data === 'function' ? (doc.data() || {}) : {};
-        rows.push({ id: doc.id, source: data.source || '' });
+        rows.push({ id: doc.id, source: data.source || '', excludedPendingReview: data.excludedPendingReview === true, grandfatherReason: data.grandfatherReason || '', xp: Number(data.xp) || 0 });
     };
     if (!snap) return rows;
     if (typeof snap.forEach === 'function') {
@@ -116,7 +116,7 @@ async function grantFamily(db, adminSdk, uid, ids, opts) {
         options.flexClaims = badgeRules.tallyFlexClaims(idsFromSnap(countsSnap));
     }
     const countable = progressAwardIds(user, awardRows.map(function (row) {
-        return { id: row.id, award: { source: row.source } };
+        return { id: row.id, award: { source: row.source, excludedPendingReview: row.excludedPendingReview === true, grandfatherReason: row.grandfatherReason || '', xp: row.xp } };
     }), {
         signedIn: options.signedIn !== false,
         flexClaims: options.flexClaims || null,

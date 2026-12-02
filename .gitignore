@@ -19,6 +19,8 @@ scripts/*
 !scripts/backfill-leaderboard-snapshots.js
 !scripts/backfill-join-dates.js
 !scripts/render-miniapp-og.py
+!scripts/build-badge-tier-data.js
+!scripts/draft-badge-descriptions.js
 !scripts/staging/
 scripts/staging/*
 !scripts/staging/seed-favor-winners.js
