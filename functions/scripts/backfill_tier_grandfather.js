@@ -20,7 +20,10 @@
  *     (Auth lookup, fail closed; ln:/nostr: uids count as signed in),
  *     satsHold, linkedBanned, merged accounts, younger than 7 days (oldest
  *     of Auth creationTime and the profile's dates; no known age = held), and
- *     Explorer Platinum/Diamond payees (explorer_review). Their would-be
+ *     Explorer Platinum/Diamond payees (explorer_review), payable players
+ *     above p99 of a counter per account-day (alt_pattern_p99), and still-
+ *     payable members of same-day, same-signature groups of 3+ (alt_pattern_sameday).
+ *     Their would-be
  *     paying records are written at 0 XP and tagged excludedPendingReview,
  *     so the flip cannot pay them automatically. Review can delete those docs
  *     and repay later. Badge, ban and held flags are re-read inside the tx.
@@ -270,6 +273,8 @@ function abuseFlags(user, opts) {
     if (age && (now - age) < NEW_ACCOUNT_DAYS * 24 * 60 * 60 * 1000) flags.push('very_new');
     else if (!age && o.requireAge === true) flags.push('age_unknown');
     if (o.explorerReview === true) flags.push('explorer_review');
+    if (o.altPatternP99 === true) flags.push('alt_pattern_p99');
+    if (o.altPatternSameday === true) flags.push('alt_pattern_sameday');
     return flags;
 }
 
@@ -415,6 +420,7 @@ async function main() {
     const fams = backfillFamilies();
     const popRatios = {}; fams.forEach(function (f) { popRatios[f] = []; });
     const cands = [];
+    const pendingWrites = [];
     for (;;) {
         let q = db.collection('users').orderBy(admin.firestore.FieldPath.documentId()).limit(PAGE);
         if (last) q = q.startAfter(last);
@@ -565,16 +571,44 @@ async function main() {
                 extra.wouldNotify += 1;
                 recordTop(top, { xp: playerXp, tickets: playerTickets, paidTiers: playerPaid, zeroTiers: playerZero });
             }
+            let cand = null;
             if (potTiers > 0) {
                 const best = accountAgeMs(row.user, row.authCreatedMs || 0);
                 const ageDays = best ? Math.max(1, (now - best) / 86400000) : 0;
                 const ratios = {};
                 if (ageDays) fams.forEach(function (f) { const p = badgeTiers.progress(f, row.user); if (p && p.value > 0) ratios[f] = p.value / ageDays; });
-                cands.push({ sig: potXp + '|' + potTickets + '|' + potTiers, xp: potXp, day: best ? Math.floor(best / 86400000) : null, dia: diamondFams, payable: !excluded && playerPaid > 0, ratios: ratios });
+                const paid = planOps.filter(function (op) { return op.r.pay; }).map(function (op) {
+                    const info = badgeTiers.stagedTierInfo(op.t.id) || {};
+                    return { id: op.t.id, xp: op.r.xp, tickets: op.r.tickets, tierName: info.tierName };
+                });
+                cand = { sig: potXp + '|' + potTickets + '|' + potTiers, xp: potXp, day: best ? Math.floor(best / 86400000) : null, dia: diamondFams, payable: !excluded && playerPaid > 0, ratios: ratios, paid: paid, playerXp: playerXp, playerTickets: playerTickets, playerPaid: playerPaid, playerZero: playerZero };
+                cands.push(cand);
             }
             if (wroteAny) extra.usersWithAnyWrite += 1;
-            if (args.apply && planOps.length) {
-                try {
+            if (planOps.length) pendingWrites.push({ row: row, tiers: tiers, excluded: excluded, baseOpts: row.baseOpts, planOps: planOps, cand: cand });
+        }
+        last = snap.docs[snap.docs.length - 1];
+        if (snap.size < PAGE) break;
+    }
+    extra.topPlayers = top.map(function (p, i) { return { rank: i + 1, xp: p.xp, tickets: p.tickets, paidTiers: p.paidTiers, zeroTiers: p.zeroTiers }; });
+    extra.candidateReport = candidateReport(cands, popRatios);
+    extra.patternHolds = applyAltPatternHolds(extra, counts, cands);
+    pendingWrites.forEach(function (pw) {
+        const c = pw.cand;
+        if (!c || !c.patternFlags || !c.patternFlags.length) return;
+        pw.excluded = true;
+        pw.baseOpts = Object.assign({}, pw.baseOpts || {}, {
+            altPatternP99: c.patternFlags.indexOf('alt_pattern_p99') !== -1,
+            altPatternSameday: c.patternFlags.indexOf('alt_pattern_sameday') !== -1,
+        });
+        if (pw.row) pw.row.baseOpts = pw.baseOpts;
+        // Recompute pay vs lock now that the player is held.
+        pw.planOps = opsFor(pw.row, pw.tiers, null, true).map(function (op) { return { t: op.t, r: op.r, wouldExclude: op.wouldExclude }; });
+    });
+    if (args.apply) {
+        for (const pw of pendingWrites) {
+            const row = pw.row; const tiers = pw.tiers; const excluded = pw.excluded; const planOps = pw.planOps; const uid = row.doc.id;
+            try {
                     const res = await db.runTransaction(async function (tx) {
                         // Re-read everything the hold decision depends on, inside the tx (F9).
                         const freshUserSnap = await tx.get(row.doc.ref);
@@ -584,9 +618,9 @@ async function main() {
                         if (!freshHeld.ok) throw Object.assign(new Error('held list unreadable'), { code: 'held-unreadable' });
                         const freshUser = freshUserSnap.exists ? (freshUserSnap.data() || {}) : {};
                         const freshLedgerBanned = !!(freshLedgerSnap.exists && freshLedgerSnap.data() && freshLedgerSnap.data().banned === true);
-                        const freshFlags = abuseFlags(freshUser, Object.assign({}, row.baseOpts || {}, {
-                            held: ageGateHeld.isHeldUid(uid, freshHeld) || (row.baseOpts && row.baseOpts.held === true),
-                            ledgerBanned: freshLedgerBanned || (row.baseOpts && row.baseOpts.ledgerBanned === true),
+                        const freshFlags = abuseFlags(freshUser, Object.assign({}, pw.baseOpts || {}, {
+                            held: ageGateHeld.isHeldUid(uid, freshHeld) || (pw.baseOpts && pw.baseOpts.held === true),
+                            ledgerBanned: freshLedgerBanned || (pw.baseOpts && pw.baseOpts.ledgerBanned === true),
                             now: Date.now(),
                         }));
                         const txExcluded = excluded || freshFlags.length > 0;
@@ -623,7 +657,7 @@ async function main() {
                                 const ts = admin.firestore.FieldValue.serverTimestamp();
                                 const data = backpayNoticeData(uid, paidItems, xp, tickets, ts);
                                 if (!noticeSnap.exists) tx.create(noticeRef, data);
-                                else if ((noticeSnap.data() || {}).source !== 'tier_backpay') { tx.set(noticeRef, data); overwritten = 1; } // squatted id (F3)
+                                else if ((noticeSnap.data() || {}).source !== 'tier_backpay') { tx.set(noticeRef, data); overwritten = 1; }
                             }
                         }
                         return { created: nCreated, overwritten: overwritten, heldAtTx: (!excluded && txExcluded) ? 1 : 0 };
@@ -641,13 +675,8 @@ async function main() {
                         if (op.r.pay) { c.payRecords -= 1; c.payXp -= op.r.xp; c.payTickets -= op.r.tickets; }
                     });
                 }
-            }
         }
-        last = snap.docs[snap.docs.length - 1];
-        if (snap.size < PAGE) break;
     }
-    extra.topPlayers = top.map(function (p, i) { return { rank: i + 1, xp: p.xp, tickets: p.tickets, paidTiers: p.paidTiers, zeroTiers: p.zeroTiers }; });
-    extra.candidateReport = candidateReport(cands, popRatios);
     const summary = summarize(counts, extra);
     summary.mode = args.apply ? 'apply' : 'dry-run';
     summary.phase = badgeTiers.CONSOLIDATION_PHASE;
@@ -685,6 +714,7 @@ async function main() {
         clusterMatches: extra.clusterMatches,
         explorer: extra.explorer,
         candidateReport: extra.candidateReport,
+        patternHolds: extra.patternHolds,
         txFailures: extra.txFailures,
         txFailureCodes: extra.txFailureCodes,
         noticeOverwritten: extra.noticeOverwritten,
@@ -701,7 +731,37 @@ async function main() {
 }
 
 // Count-only reports on the would-pay candidates (no uids). Red Team / Spam C1.
+// Assign alt_pattern_p99 / alt_pattern_sameday to still-payable candidates.
+// sameSignature3plus alone is not a hold. Mutates c.patternFlags only (not c.payable).
+function assignPatternHolds(cands, popRatios) {
+    const pop = popRatios || {};
+    const p99 = {};
+    Object.keys(pop).forEach(function (f) { p99[f] = holds.percentile(pop[f].slice().sort(function (a, b) { return a - b; }), 0.99); });
+    const dayGroups = {};
+    (cands || []).forEach(function (c) {
+        c.patternFlags = [];
+        if (c.day != null) (dayGroups[c.day + '#' + c.sig] = dayGroups[c.day + '#' + c.sig] || []).push(c);
+    });
+    (cands || []).forEach(function (c) {
+        if (!c.payable) return;
+        let above = false;
+        Object.keys(c.ratios || {}).forEach(function (f) {
+            if (pop[f] && pop[f].length >= 20 && c.ratios[f] > p99[f]) above = true;
+        });
+        if (above) c.patternFlags.push('alt_pattern_p99');
+    });
+    Object.keys(dayGroups).forEach(function (k) {
+        if (dayGroups[k].length < 3) return;
+        dayGroups[k].forEach(function (c) {
+            if (!c.payable) return;
+            if (c.patternFlags.indexOf('alt_pattern_sameday') === -1) c.patternFlags.push('alt_pattern_sameday');
+        });
+    });
+    return p99;
+}
+
 function candidateReport(cands, popRatios) {
+    assignPatternHolds(cands, popRatios);
     const totalXp = cands.reduce(function (s, c) { return s + c.xp; }, 0);
     const bySig = {};
     cands.forEach(function (c) { (bySig[c.sig] = bySig[c.sig] || []).push(c); });
@@ -713,27 +773,89 @@ function candidateReport(cands, popRatios) {
     cands.forEach(function (c) { if (c.day != null) (dayGroups[c.day + '#' + c.sig] = dayGroups[c.day + '#' + c.sig] || []).push(c); });
     const d2 = Object.keys(dayGroups).filter(function (k) { return dayGroups[k].length >= 2; });
     const d3 = Object.keys(dayGroups).filter(function (k) { return dayGroups[k].length >= 3; });
+    const d3Cands = d3.reduce(function (a, k) { return a.concat(dayGroups[k]); }, []);
+    const d3Payable = d3Cands.filter(function (c) { return c.payable; }).length;
+    const d3PayableAfter = d3Cands.filter(function (c) { return c.payable && !(c.patternFlags && c.patternFlags.length); }).length;
     const p99 = {};
-    Object.keys(popRatios).forEach(function (f) { p99[f] = holds.percentile(popRatios[f].slice().sort(function (a, b) { return a - b; }), 0.99); });
-    const above = {}; let aboveAny = 0; let aboveAnyPayable = 0;
+    Object.keys(popRatios || {}).forEach(function (f) { p99[f] = holds.percentile((popRatios[f] || []).slice().sort(function (a, b) { return a - b; }), 0.99); });
+    const above = {}; let aboveAny = 0; let aboveAnyPayable = 0; let aboveAnyPayableAfter = 0;
     cands.forEach(function (c) {
         let any = false;
-        Object.keys(c.ratios).forEach(function (f) {
-            if (popRatios[f].length >= 20 && c.ratios[f] > p99[f]) { above[f] = (above[f] || 0) + 1; any = true; }
+        Object.keys(c.ratios || {}).forEach(function (f) {
+            if (popRatios[f] && popRatios[f].length >= 20 && c.ratios[f] > p99[f]) { above[f] = (above[f] || 0) + 1; any = true; }
         });
-        if (any) { aboveAny += 1; if (c.payable) aboveAnyPayable += 1; }
+        if (any) {
+            aboveAny += 1;
+            if (c.payable) {
+                aboveAnyPayable += 1;
+                if (!(c.patternFlags && c.patternFlags.length)) aboveAnyPayableAfter += 1;
+            }
+        }
     });
     const dia = {};
-    cands.forEach(function (c) { c.dia.forEach(function (f) { dia[f] = (dia[f] || 0) + 1; }); });
+    cands.forEach(function (c) { (c.dia || []).forEach(function (f) { dia[f] = (dia[f] || 0) + 1; }); });
     const diaShared = {}; Object.keys(dia).forEach(function (f) { if (dia[f] >= 2) diaShared[f] = dia[f]; });
+    const p99Held = cands.filter(function (c) { return c.payable && c.patternFlags && c.patternFlags.indexOf('alt_pattern_p99') !== -1; }).length;
+    const dayHeld = cands.filter(function (c) { return c.payable && c.patternFlags && c.patternFlags.indexOf('alt_pattern_sameday') !== -1; }).length;
+    const eitherHeld = cands.filter(function (c) { return c.payable && c.patternFlags && c.patternFlags.length; }).length;
     return {
         candidates: cands.length,
         payableAfterHolds: cands.filter(function (c) { return c.payable; }).length,
+        payableAfterPatternHolds: cands.filter(function (c) { return c.payable && !(c.patternFlags && c.patternFlags.length); }).length,
         sameSignature3plus: { signatures: sig3.length, players: sig3Players, payableAfterHolds: sig3Payable, xpShare: totalXp ? Math.round(1000 * sig3Xp / totalXp) / 10 : 0 },
-        sameDayAndSignature: { groups2plus: d2.length, players2plus: d2.reduce(function (s, k) { return s + dayGroups[k].length; }, 0), groups3plus: d3.length, players3plus: d3.reduce(function (s, k) { return s + dayGroups[k].length; }, 0) },
-        aboveP99PerAge: { playersAboveAnyCounter: aboveAny, ofWhichPayableAfterHolds: aboveAnyPayable, byFamily: above },
+        sameDayAndSignature: {
+            groups2plus: d2.length,
+            players2plus: d2.reduce(function (s, k) { return s + dayGroups[k].length; }, 0),
+            groups3plus: d3.length,
+            players3plus: d3.reduce(function (s, k) { return s + dayGroups[k].length; }, 0),
+            payableAfterHolds: d3Payable,
+            payableAfterPatternHolds: d3PayableAfter,
+        },
+        aboveP99PerAge: { playersAboveAnyCounter: aboveAny, ofWhichPayableAfterHolds: aboveAnyPayable, ofWhichPayableAfterPatternHolds: aboveAnyPayableAfter, byFamily: above },
         diamondFamilyShared: diaShared,
+        patternHoldTargets: { alt_pattern_p99: p99Held, alt_pattern_sameday: dayHeld, either: eitherHeld },
     };
+}
+
+// Move still-payable pattern-hold targets from would-pay into excluded (whole-player lock).
+// Call after candidateReport so the "payable before this change" counts are already recorded.
+function applyAltPatternHolds(extra, counts, cands) {
+    const newly = { users: 0, records: 0, xp: 0, tickets: 0, alt_pattern_p99: 0, alt_pattern_sameday: 0, both: 0 };
+    (cands || []).forEach(function (c) {
+        if (!c.payable || !c.patternFlags || !c.patternFlags.length) return;
+        const hasP = c.patternFlags.indexOf('alt_pattern_p99') !== -1;
+        const hasD = c.patternFlags.indexOf('alt_pattern_sameday') !== -1;
+        if (hasP) newly.alt_pattern_p99 += 1;
+        if (hasD) newly.alt_pattern_sameday += 1;
+        if (hasP && hasD) newly.both += 1;
+        c.payable = false;
+        newly.users += 1;
+        extra.excludedUsers += 1;
+        extra.wouldNotify -= 1;
+        c.patternFlags.forEach(function (f) { extra.excludedBy[f] = (extra.excludedBy[f] || 0) + 1; });
+        const primary = holds.HOLD_REASONS.find(function (f) { return c.patternFlags.indexOf(f) !== -1; });
+        if (primary) extra.excludedPrimary[primary] = (extra.excludedPrimary[primary] || 0) + 1;
+        (c.paid || []).forEach(function (p) {
+            const ct = counts[p.id];
+            if (ct) {
+                ct.payRecords -= 1; ct.payXp -= p.xp; ct.payTickets -= p.tickets;
+                ct.excluded += 1;
+            }
+            extra.wouldPayRecords -= 1; extra.wouldPayXp -= p.xp; extra.wouldPayTickets -= p.tickets;
+            extra.wouldZeroRecords += 1;
+            extra.excludedRecords += 1;
+            extra.excludedXp += p.xp; extra.excludedTickets += p.tickets;
+            const bucket = extra.payByTier && extra.payByTier[p.tierName];
+            if (bucket) { bucket.records -= 1; bucket.xp -= p.xp; bucket.tickets -= p.tickets; }
+            newly.records += 1; newly.xp += p.xp; newly.tickets += p.tickets;
+        });
+    });
+    const newTop = [];
+    (cands || []).forEach(function (c) {
+        if (c.payable && c.playerPaid > 0) recordTop(newTop, { xp: c.playerXp, tickets: c.playerTickets, paidTiers: c.playerPaid, zeroTiers: c.playerZero });
+    });
+    extra.topPlayers = newTop.map(function (p, i) { return { rank: i + 1, xp: p.xp, tickets: p.tickets, paidTiers: p.paidTiers, zeroTiers: p.zeroTiers }; });
+    return newly;
 }
 
 module.exports = {
@@ -751,6 +873,8 @@ module.exports = {
     EXCLUDED_FAMILIES: EXCLUDED_FAMILIES,
     opsFor: opsFor,
     candidateReport: candidateReport,
+    assignPatternHolds: assignPatternHolds,
+    applyAltPatternHolds: applyAltPatternHolds,
     parseArgs: parseArgs,
     shortUid: shortUid,
     LEGACY_MAP: LEGACY_MAP,

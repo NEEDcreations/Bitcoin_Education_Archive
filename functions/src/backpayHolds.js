@@ -22,6 +22,7 @@ const EXPLORER_BURST_COUNT = 25; // 25+ new topics inside 10 minutes = farmed-lo
 const HOLD_REASONS = [
     'banned', 'held', 'alt_flagged', 'abuse_cluster', 'abuse_cluster_live', 'guest', 'sats_hold',
     'linked_banned', 'merged', 'very_new', 'age_unknown', 'explorer_review',
+    'alt_pattern_p99', 'alt_pattern_sameday',
 ];
 
 function hid6(saltBuf, uid) {

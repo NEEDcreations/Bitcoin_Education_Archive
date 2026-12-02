@@ -519,6 +519,8 @@ test('F4/F9: guests, sats holds, linked bans and merged accounts are held', () =
     assert.ok(backfill.abuseFlags({}, Object.assign({ monitorHit: true }, o)).indexOf('abuse_cluster') !== -1);
     assert.ok(backfill.abuseFlags({}, Object.assign({ liveClusterHit: true }, o)).indexOf('abuse_cluster_live') !== -1);
     assert.ok(backfill.abuseFlags({}, Object.assign({ explorerReview: true }, o)).indexOf('explorer_review') !== -1);
+    assert.ok(backfill.abuseFlags({}, Object.assign({ altPatternP99: true }, o)).indexOf('alt_pattern_p99') !== -1);
+    assert.ok(backfill.abuseFlags({}, Object.assign({ altPatternSameday: true }, o)).indexOf('alt_pattern_sameday') !== -1);
     // custom-token uids are signed in, never guests
     assert.strictEqual(guestGate.isCustomTokenUid('ln:abc'), true);
     assert.strictEqual(guestGate.isCustomTokenUid('nostr:abc'), true);
@@ -590,9 +592,73 @@ test('count-only candidate report: signatures, same-day clusters, p99 and shared
     assert.strictEqual(r.sameSignature3plus.signatures, 1);
     assert.strictEqual(r.sameSignature3plus.players, 4);
     assert.strictEqual(r.sameDayAndSignature.groups3plus, 1);
+    assert.strictEqual(r.sameDayAndSignature.payableAfterHolds, 2);
+    assert.strictEqual(r.sameDayAndSignature.payableAfterPatternHolds, 0);
     assert.strictEqual(r.aboveP99PerAge.playersAboveAnyCounter, 4);
+    assert.strictEqual(r.aboveP99PerAge.ofWhichPayableAfterHolds, 2);
+    assert.strictEqual(r.aboveP99PerAge.ofWhichPayableAfterPatternHolds, 0);
     assert.strictEqual(r.diamondFamilyShared.explorer, 4);
+    assert.strictEqual(r.patternHoldTargets.alt_pattern_p99, 2);
+    assert.strictEqual(r.patternHoldTargets.alt_pattern_sameday, 2);
     assert.ok(!/uid/i.test(JSON.stringify(r)));
+});
+test('alt_pattern holds: p99 and same-day 3+ move payable players to lock docs; signature-only stays payable', () => {
+    const mk = (o) => Object.assign({ sig: '10|0|1', xp: 10, day: 1, dia: [], payable: true, ratios: { explorer: 0.1 }, paid: [{ id: 'chat_t1', xp: 10, tickets: 0, tierName: 'Bronze' }], playerXp: 10, playerTickets: 0, playerPaid: 1, playerZero: 0 }, o);
+    const pop = { explorer: [] }; for (let i = 0; i < 100; i++) pop.explorer.push(i / 10);
+    // 3 same-day same-sig (2 payable), 1 above-p99 payable alone, 1 signature-twin on a different day (stays payable)
+    const cands = [
+        mk({ sig: 'a|0|1', day: 7, payable: true }),
+        mk({ sig: 'a|0|1', day: 7, payable: true }),
+        mk({ sig: 'a|0|1', day: 7, payable: false, paid: [] }),
+        mk({ sig: 'b|0|1', day: 9, payable: true, ratios: { explorer: 50 }, paid: [{ id: 'chat_t2', xp: 50, tickets: 0, tierName: 'Silver' }], playerXp: 50, playerPaid: 1 }),
+        mk({ sig: 'a|0|1', day: 8, payable: true }), // same signature, different day: not held
+    ];
+    const r = backfill.candidateReport(cands, pop);
+    assert.strictEqual(r.sameDayAndSignature.groups3plus, 1);
+    assert.strictEqual(r.sameDayAndSignature.players3plus, 3);
+    assert.strictEqual(r.sameDayAndSignature.payableAfterHolds, 2);
+    assert.strictEqual(r.sameDayAndSignature.payableAfterPatternHolds, 0);
+    assert.strictEqual(r.aboveP99PerAge.ofWhichPayableAfterHolds, 1);
+    assert.strictEqual(r.patternHoldTargets.alt_pattern_sameday, 2);
+    assert.strictEqual(r.patternHoldTargets.alt_pattern_p99, 1);
+    assert.strictEqual(r.patternHoldTargets.either, 3);
+    assert.strictEqual(r.sameSignature3plus.payableAfterHolds, 3); // two same-day + the other-day twin
+    const extra = {
+        wouldPayRecords: 4, wouldPayXp: 80, wouldPayTickets: 0, wouldZeroRecords: 0, wouldNotify: 4,
+        excludedUsers: 0, excludedRecords: 0, excludedXp: 0, excludedTickets: 0,
+        excludedBy: {}, excludedPrimary: {},
+        payByTier: { Bronze: { records: 3, xp: 30, tickets: 0 }, Silver: { records: 1, xp: 50, tickets: 0 } },
+        topPlayers: [],
+    };
+    const counts = {
+        chat_t1: { payRecords: 3, payXp: 30, payTickets: 0, excluded: 0 },
+        chat_t2: { payRecords: 1, payXp: 50, payTickets: 0, excluded: 0 },
+    };
+    const newly = backfill.applyAltPatternHolds(extra, counts, cands);
+    assert.strictEqual(newly.users, 3);
+    assert.strictEqual(newly.alt_pattern_sameday, 2);
+    assert.strictEqual(newly.alt_pattern_p99, 1);
+    assert.strictEqual(newly.records, 3);
+    assert.strictEqual(newly.xp, 70);
+    assert.strictEqual(extra.wouldPayRecords, 1);
+    assert.strictEqual(extra.wouldPayXp, 10);
+    assert.strictEqual(extra.wouldNotify, 1);
+    assert.strictEqual(extra.excludedUsers, 3);
+    assert.strictEqual(extra.excludedRecords, 3);
+    assert.strictEqual(extra.excludedXp, 70);
+    assert.strictEqual(extra.wouldZeroRecords, 3);
+    assert.strictEqual(counts.chat_t1.payRecords, 1);
+    assert.strictEqual(counts.chat_t1.excluded, 2);
+    assert.strictEqual(counts.chat_t2.payRecords, 0);
+    assert.strictEqual(counts.chat_t2.excluded, 1);
+    assert.strictEqual(extra.payByTier.Bronze.records, 1);
+    assert.strictEqual(extra.payByTier.Silver.records, 0);
+    assert.strictEqual(extra.topPlayers.length, 1);
+    assert.strictEqual(extra.topPlayers[0].xp, 10);
+    assert.ok(cands[4].payable, 'same signature on a different day stays payable');
+    const src = read('functions/scripts/backfill_tier_grandfather.js');
+    assert.ok(src.indexOf('applyAltPatternHolds(') < src.indexOf('if (args.apply)'));
+    assert.ok(src.indexOf('pendingWrites') !== -1);
 });
 
 if (P1) { try { fs.rmSync(path.dirname(P1), { recursive: true, force: true }); } catch (e) { /* tmp */ } }
