@@ -90,6 +90,15 @@ test('final-sale terms and a required box sit above the pay button', function ()
     const server = require('../functions/src/premiumPricing').REFUND_POLICY.text;
     assert.ok(text.indexOf(server.replace(/^All sales are final\. No refunds\. /, '')) !== -1, 'page copy matches server REFUND_POLICY');
 });
+test('L2-6: 18+ line sits above the pay button; server age reasons have copy', function () {
+    const line = html.indexOf('id="pmAgeLine"'), btn = html.indexOf('id="pmSubmit"');
+    assert.ok(line !== -1 && btn !== -1 && line < btn);
+    assert.ok(text.indexOf('Premium is for players 18 and older.') !== -1);
+    ['unconfirmed', 'under18', 'kids', 'age_18_required', 'blocked'].forEach(function (k) {
+        assert.ok(new RegExp('\\b' + k + ': \\[').test(js), k);
+    });
+    assert.ok(js.indexOf('Premium is for players 18 and older.') !== -1);
+});
 test('not indexed until launch; live launch gate is closed', function () {
     assert.ok(/<meta name="robots" content="noindex,nofollow">/.test(html));
     assert.ok(/var PAGE_OPEN_ON_LIVE = false;/.test(js));

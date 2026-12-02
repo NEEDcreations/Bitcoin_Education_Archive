@@ -24,10 +24,18 @@
         email_not_verified: 'Verify your email in Settings first, then come back.',
         already_premium: 'You already have Premium.',
         already_founders: "You're already a Founder.",
-        subscription_renewing: 'Turn off card renewal in Manage billing before prepaying with bitcoin.',
+        subscription_renewing: 'Turn off card renewal in Manage subscription before prepaying with bitcoin.',
         lightning_closed: 'Bitcoin checkout is not open yet. Card works now.',
         rate_limited: 'Too many tries. Please wait a few minutes.',
-        provider_error: 'Checkout could not start. Try again in a minute.'
+        provider_error: 'Checkout could not start. Try again in a minute.',
+        unconfirmed: 'Premium is for players 18 and older.',
+        under18: 'Premium is for players 18 and older.',
+        kids: 'Premium is for players 18 and older.',
+        age_18_required: 'Premium is for players 18 and older.',
+        no_subscription: 'Manage subscription is only for card subscribers.',
+        no_customer: 'Manage subscription is only for card subscribers.',
+        portal_not_configured: 'Subscription management opens soon.',
+        blocked: 'Your age confirmation needs a review. Contact support to buy Premium.'
     };
 
     function el(tag, css, text) {
@@ -146,7 +154,7 @@
         return n;
     }
     function billingButton() {
-        var mb = el('button', 'width:100%;padding:12px;border-radius:10px;border:1px solid #374151;background:#1f2937;color:#fff;font-weight:600;cursor:pointer', 'Manage billing');
+        var mb = el('button', 'width:100%;padding:12px;border-radius:10px;border:1px solid #374151;background:#1f2937;color:#fff;font-weight:600;cursor:pointer', 'Manage subscription');
         mb.type = 'button';
         mb.addEventListener('click', function () {
             mb.disabled = true;
@@ -157,7 +165,7 @@
         });
         return mb;
     }
-    // Settings > Account: shows a Manage billing card to Premium card
+    // Settings > Account: shows a Manage subscription card to Premium card
     // subscribers only. Stays hidden for everyone else or on any error.
     function mountSettingsBilling(holder, known) {
         if (!holder || !signedIn()) return;
@@ -165,7 +173,7 @@
             if (!holder.isConnected || !isCardSubscriber(st)) return;
             while (holder.firstChild) holder.removeChild(holder.firstChild);
             holder.appendChild(el('div', 'font-size:0.75rem;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;font-weight:800;color:#f7931a', 'Premium'));
-            holder.appendChild(el('div', 'font-size:0.85rem;margin-bottom:12px;line-height:1.5;opacity:.85', 'Update your card or turn off renewal. Premium stays on until the end of the period you paid for.'));
+            holder.appendChild(el('div', 'font-size:0.85rem;margin-bottom:12px;line-height:1.5;opacity:.85', 'Update your card, see receipts, or cancel. Cancel any time and keep access to the end of the period you paid for. No refunds.'));
             if (st.checkoutPaused) holder.appendChild(pausedNote());
             holder.appendChild(billingButton());
             holder.hidden = false;
@@ -314,6 +322,14 @@
         body.appendChild(noAds);
         if (st.checkoutPaused) {
             body.appendChild(pausedNote());
+            return;
+        }
+        // 18+ (same server check as sats claims). Hide the buy button; do not start checkout.
+        if (st.ageOk === false) {
+            var ageNote = el('p', 'margin:8px 0 12px;padding:10px 12px;border-radius:10px;background:#1a1410;border:1px solid #5a3a12;color:#f3d9b5',
+                (st.ageMessage && String(st.ageMessage)) || REASONS.under18);
+            ageNote.id = 'bqPremiumAge';
+            body.appendChild(ageNote);
             return;
         }
         if (!st.checkoutOpen) {

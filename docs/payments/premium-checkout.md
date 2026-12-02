@@ -324,7 +324,7 @@ entitlement, allowance and per-account rate docs are deleted, as before.
 
 ## Round 7
 
-- **Manage billing in Settings:** Settings > Account shows a Premium card with a
+- **Manage subscription in Settings (was Manage billing):** Settings > Account shows a Premium card with a
   Manage billing button only to active card subscribers (`active`, not Founders,
   `autoRenew: true` from `getPremiumStatus`). It opens `createPremiumPortal` and
   follows only `billing.stripe.com`. Founders, bitcoin prepay, non-Premium,
@@ -434,6 +434,24 @@ entitlement, allowance and per-account rate docs are deleted, as before.
   batch for it. Create the account (plan script) before any deploy that names it.
 - **L1** `premium_entitlements/{uid}` is server-only in firestore.rules (no client reads it; use `getPremiumStatus`).
   Manual revoke runbook: `docs/payments/premium-manual-revoke-runbook.md`.
+
+## Round 13 (Dec 2, Red Team L2-6: 18+ before checkout; Manage subscription)
+
+- **18+ at purchase.** `createPremiumCheckout` (card, Founders and BTCPay all go through it) and `claimPremiumByEmail` call
+  `premiumAgeVerdict`, which is `age18Sats.assess` unchanged (same fields and order as sats claims: blocked, kids,
+  `ageUnder18`, then `over18` or `ageConfirmed18`; a missing users doc is unconfirmed). Refusal is `failed-precondition` with
+  `details.reason` of `unconfirmed`, `under18`, `kids` or `blocked`, before any order, Founders hold or provider call.
+  Copy: "Premium is for players 18 and older." (blocked: "Your age confirmation needs a review. Contact support to buy
+  Premium."). `getPremiumStatus` returns `ageOk`, `ageReason`, `ageMessage`, and no offer video unless `ageOk`.
+  The buy sheet shows the line instead of the offers when `ageOk === false`.
+- **Public `/premium` page.** It has no account, so it cannot know a visitor's age: it shows the 18+ line above the pay
+  button, and `publicCheckout` cannot check an age (looking up the email's account would reveal whether an account
+  exists). The gate for those purchases is the claim: an under-18 or unanswered account cannot claim, an unanswered one can
+  confirm 18+ and claim, an under-18 one stays unclaimed (manual refund via Stripe). Decision for Phil if that is not enough.
+- **Manage subscription** (was "Manage billing"). Settings > Account > Premium card, and the Premium sheet when active.
+  Shown only to active card monthly/yearly subscribers (`manageBilling`). `createPremiumPortal` uses `auth.uid` only,
+  ignores the request body, and refuses Founders, bitcoin and one-off buyers (`no_customer`, `no_subscription`).
+  Under-18 card subscribers can still open it (cancelling is never blocked).
 
 ## Running the tests
 

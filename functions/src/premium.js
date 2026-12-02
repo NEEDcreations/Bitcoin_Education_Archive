@@ -43,6 +43,21 @@
 
 const crypto = require('crypto');
 const pricing = require('./premiumPricing');
+const age18Sats = require('./age18Sats');
+
+// Same field test as sats claims (age18Sats.assess). Premium copy only.
+// Under-18 (with or without guardian OK), no 18+ answer, admin-blocked,
+// and Kids/Classroom accounts all fail closed. A missing user doc is
+// treated as unconfirmed.
+const PREMIUM_AGE_MESSAGE = 'Premium is for players 18 and older.';
+const PREMIUM_AGE_BLOCKED = 'Your age confirmation needs a review. Contact support to buy Premium.';
+function premiumAgeVerdict(user) {
+    const v = age18Sats.assess(user);
+    if (v.ok) return v;
+    const error = v.reason === age18Sats.REASON.BLOCKED ? PREMIUM_AGE_BLOCKED : PREMIUM_AGE_MESSAGE;
+    return { ok: false, reason: v.reason, error: error, canConfirm: !!v.canConfirm };
+}
+
 const faucetGuard = require('./faucetGuard');
 
 const LIVE_PROJECT = 'bitcoin-education-archive';
@@ -657,9 +672,11 @@ function createPremiumHandlers(deps) {
     function blockedUser(u) {
         if (!u) return null;
         if (u.banned === true) return 'banned';
-        // Minors get no sats/prizes and under-13 is blocked from the app.
-        if (u.isMinor === true || u.under13 === true || u.ageBand === 'under13' || u.ageBand === 'minor') return 'minor';
         return null;
+    }
+    function requireAdult(user) {
+        const v = premiumAgeVerdict(user);
+        if (!v.ok) throw fail('failed-precondition', v.error, v.reason);
     }
 
     async function accountCreatedMs(uid) {
@@ -984,6 +1001,7 @@ function createPremiumHandlers(deps) {
         const userDoc = userSnap.exists ? userSnap.data() : null;
         const blocked = blockedUser(userDoc);
         if (blocked) throw fail('permission-denied', 'This account cannot buy Premium.', blocked);
+        requireAdult(userDoc);
 
         const nowMs = now();
         const elig = await eligibilityFor(auth, cfg, nowMs, userDoc);
@@ -1001,8 +1019,8 @@ function createPremiumHandlers(deps) {
         const st = summarize(ent, nowMs);
         if (st.founders) throw fail('failed-precondition', "You already have Founders' Lifetime.", 'already_lifetime');
         const subLive = ent.autoRenew === true && Number(ent.subscriptionUntilMs) > nowMs;
-        if (q.cardMode === 'subscription' && subLive) throw fail('failed-precondition', 'You already have a subscription. Use Manage billing to change it.', 'already_subscribed');
-        if (q.rail === 'lightning' && subLive) throw fail('failed-precondition', 'Turn off card renewal in Manage billing before prepaying with Lightning.', 'subscription_renewing');
+        if (q.cardMode === 'subscription' && subLive) throw fail('failed-precondition', 'You already have a subscription. Use Manage subscription to change it.', 'already_subscribed');
+        if (q.rail === 'lightning' && subLive) throw fail('failed-precondition', 'Turn off card renewal in Manage subscription before prepaying with Lightning.', 'subscription_renewing');
         if (q.cardMode === 'subscription' && Number(ent.prepaidUntilMs) - nowMs > CARD_SUB_PREPAID_WINDOW_MS) {
             throw fail('failed-precondition', 'Your prepaid time is still running. You can start a card plan in its last 3 days.', 'prepaid_active');
         }
@@ -2280,6 +2298,13 @@ function createPremiumHandlers(deps) {
         const entSnap = await ref(COL.entitlements, auth.uid).get();
         const ent = entSnap.exists ? entSnap.data() : {};
         if (!ent.stripeCustomerId) throw fail('failed-precondition', 'No card billing on this account.', 'no_customer');
+        // Card monthly/yearly subscribers only (the same test the app uses to show
+        // Manage subscription). Founders' Lifetime and bitcoin or one-off buyers have
+        // nothing to manage. Only the caller's own customer id is ever used; the
+        // request body is ignored.
+        if (ent.founders === true || !ent.stripeSubscriptionId || (ent.subscriptionPlan !== 'monthly' && ent.subscriptionPlan !== 'yearly')) {
+            throw fail('failed-precondition', 'No card subscription on this account.', 'no_subscription');
+        }
         // Always our own portal configuration (no promotion codes, no plan
         // switching); never Stripe's default. Missing id = portal stays closed.
         const cfg = await loadConfig();
@@ -2311,6 +2336,7 @@ function createPremiumHandlers(deps) {
             const u = await tx.get(uRef);
             const blocked = blockedUser(u.exists ? u.data() : null);
             if (blocked) throw fail('permission-denied', 'This account cannot use Premium.', blocked);
+            requireAdult(u.exists ? u.data() : null);
             if (!e.exists) return { claimed: false, reason: 'nothing_to_claim' };
             const held = e.data();
             if (held.claimedByUid && held.claimedByUid !== auth.uid) throw fail('failed-precondition', 'Already claimed by another account.', 'claimed_elsewhere');
@@ -2368,8 +2394,12 @@ function createPremiumHandlers(deps) {
             offers.push({ plan: q.plan, rail: q.rail, amountCents: q.amountCents, baseCents: q.baseCents, discounts: q.discounts });
         });
         const checkoutOpenNow = cfg.checkoutEnabled === true && !paused;
+        const age = premiumAgeVerdict(userSnap.exists ? userSnap.data() : null);
         return {
-            video: (checkoutOpenNow && !s.active) ? videoFor(cfg, elig.ok, nowMs) : null,
+            video: (checkoutOpenNow && !s.active && age.ok) ? videoFor(cfg, elig.ok, nowMs) : null,
+            ageOk: age.ok,
+            ageReason: age.ok ? null : age.reason,
+            ageMessage: age.ok ? null : age.error,
             active: s.active,
             plan: s.plan,
             founders: s.founders,
@@ -2780,6 +2810,9 @@ module.exports = {
     maskDeletedUid,
     nonLightningPayments,
     lightningSettlement,
+    premiumAgeVerdict,
+    PREMIUM_AGE_MESSAGE,
+    PREMIUM_AGE_BLOCKED,
     btcAdditionalStatusOk,
     purgePremiumForAccount,
     btcpayOff,

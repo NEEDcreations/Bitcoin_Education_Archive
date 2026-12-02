@@ -20,10 +20,14 @@ function test(name, fn) { queue.push({ name: name, fn: fn }); }
 
 // ---------- in-memory Firestore fake (enough for this module)
 function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+const db_strict = { on: false };
 function makeDb() {
     const store = new Map();
     function snap(p) {
-        const v = store.get(p);
+        let v = store.get(p);
+        // Test accounts with no users doc are treated as confirmed 18+ unless a test
+        // asks for strict age handling (strictAge); the age tests set docs explicitly.
+        if (v === undefined && !db_strict.on && /^users\/[^/]+$/.test(p)) v = { over18: true };
         return { exists: v !== undefined, id: p.split('/').pop(), ref: docRef(p), data: function () { return clone(v); } };
     }
     function merge(a, b) {
@@ -114,6 +118,7 @@ const FAKE_ENV = {
 function setup(opts) {
     const o = opts || {};
     const db = makeDb();
+    db_strict.on = o.strictAge === true;
     const clock = { now: o.now || T0 };
     const calls = [];
     const btcInvoices = {};
@@ -235,8 +240,9 @@ function setup(opts) {
     if (o.config !== false) {
         db.store.set('premium_config/settings', Object.assign({ checkoutEnabled: true, lightningEnabled: true, btcpayHost: 'btcpay.example.test', checkoutLaunchedAtMs: LAUNCH, trialDays: 0 }, o.config || {}));
     }
-    db.store.set('users/old', { displayName: 'Old' });
-    db.store.set('users/new', { displayName: 'New' });
+    // Confirmed 18+ (over18 is server-set by confirmAge18). Age tests override these docs.
+    db.store.set('users/old', { displayName: 'Old', over18: true });
+    db.store.set('users/new', { displayName: 'New', over18: true });
     return { db: db, h: h, clock: clock, calls: calls, btcInvoices: btcInvoices, ts: a_ts, env: envObj };
 }
 function ctx(uid, extra) {
@@ -393,7 +399,7 @@ test('signed out, anonymous, banned and minor accounts refused', async function 
     await rejects(a.h.createPremiumCheckout({ plan: 'yearly', rail: 'card' }, {}), 'signed_out');
     await rejects(a.h.createPremiumCheckout({ plan: 'yearly', rail: 'card' }, ctx('old', { firebase: { sign_in_provider: 'anonymous' } })), 'anonymous');
     a.db.store.set('users/kid', { ageBand: 'under13' });
-    await rejects(a.h.createPremiumCheckout({ plan: 'yearly', rail: 'card' }, ctx('kid')), 'minor');
+    await rejects(a.h.createPremiumCheckout({ plan: 'yearly', rail: 'card' }, ctx('kid')), 'kids');
     a.db.store.set('users/bad', { banned: true });
     await rejects(a.h.createPremiumCheckout({ plan: 'yearly', rail: 'card' }, ctx('bad')), 'banned');
     assert.strictEqual(a.calls.length, 0);
@@ -512,8 +518,36 @@ test('already subscribed / lifetime refused; portal needs a Stripe customer', as
     // Always our own portal configuration (promotion codes off), never Stripe's default.
     assert.ok(bodyOf(a.calls[a.calls.length - 1]).indexOf('configuration=bpc_test123456') !== -1);
     const noCfg = setup();
-    noCfg.db.store.set('premium_entitlements/old', { stripeCustomerId: 'cus_9' });
+    noCfg.db.store.set('premium_entitlements/old', { stripeCustomerId: 'cus_9', stripeSubscriptionId: 'sub_9', subscriptionPlan: 'monthly' });
     await rejects(noCfg.h.createPremiumPortal({}, ctx('old')), 'portal_not_configured');
+});
+
+test('Manage subscription: portal is for the caller\'s own card subscription only; not Founders, bitcoin or one-off', async function () {
+    const a = setup({ config: { stripePortalConfigId: 'bpc_test123456' } });
+    // Card subscriber: uses own customer; request body (other uid / customer) is ignored.
+    a.db.store.set('premium_entitlements/old', { stripeCustomerId: 'cus_own', stripeSubscriptionId: 'sub_own', subscriptionPlan: 'yearly', subscriptionUntilMs: T0 + 9e9, autoRenew: true });
+    a.db.store.set('premium_entitlements/new', { stripeCustomerId: 'cus_other', stripeSubscriptionId: 'sub_other', subscriptionPlan: 'monthly', subscriptionUntilMs: T0 + 9e9 });
+    await a.h.createPremiumPortal({ uid: 'new', customer: 'cus_other', configuration: 'bpc_evil', return_url: 'https://evil.example' }, ctx('old'));
+    const body = bodyOf(a.calls[a.calls.length - 1]);
+    assert.ok(body.indexOf('customer=cus_own') !== -1 && body.indexOf('cus_other') === -1 && body.indexOf('evil') === -1, body);
+    // Signed out / anonymous refused.
+    await rejects(a.h.createPremiumPortal({}, {}), 'signed_out');
+    await rejects(a.h.createPremiumPortal({}, ctx('old', { firebase: { sign_in_provider: 'anonymous' } })), 'anonymous');
+    // Founders (card, has a customer id), bitcoin prepay (no customer), one-off card without subscription: no portal.
+    const callsBefore = a.calls.length;
+    a.db.store.set('premium_entitlements/f1', { founders: true, stripeCustomerId: 'cus_f', stripeSubscriptionId: 'sub_f', subscriptionPlan: 'yearly' });
+    a.db.store.set('premium_entitlements/btc', { prepaidUntilMs: T0 + 9e9 });
+    a.db.store.set('premium_entitlements/oneoff', { stripeCustomerId: 'cus_o', prepaidUntilMs: T0 + 9e9 });
+    await rejects(a.h.createPremiumPortal({}, ctx('f1')), 'no_subscription');
+    await rejects(a.h.createPremiumPortal({}, ctx('btc')), 'no_customer');
+    await rejects(a.h.createPremiumPortal({}, ctx('oneoff')), 'no_subscription');
+    assert.strictEqual(a.calls.length, callsBefore, 'no Stripe call for refused accounts');
+    // Server flag the app uses to show the entry: card monthly/yearly only.
+    const st = await a.h.getPremiumStatus({}, ctx('old'));
+    assert.strictEqual(st.manageBilling, true);
+    a.db.store.set('users/f1', { over18: true }); a.db.store.set('users/btc', { over18: true });
+    assert.strictEqual((await a.h.getPremiumStatus({}, ctx('f1'))).manageBilling, false);
+    assert.strictEqual((await a.h.getPremiumStatus({}, ctx('btc'))).manageBilling, false);
 });
 
 test('provider error releases the order and the Founders hold', async function () {
@@ -749,7 +783,7 @@ test('Founders: exactly 500 seats, one open hold per account, holds expire, sold
     await a.h.createPremiumCheckout({ plan: 'founders', rail: 'card' }, ctx('old'));
     await rejects(a.h.createPremiumCheckout({ plan: 'founders', rail: 'lightning' }, ctx('old')), 'hold_exists');
     await a.h.createPremiumCheckout({ plan: 'founders', rail: 'lightning' }, ctx('new'));
-    a.db.store.set('users/third', {});
+    a.db.store.set('users/third', { over18: true });
     await rejects(a.h.createPremiumCheckout({ plan: 'founders', rail: 'card' }, ctx('third')), 'founders_sold_out');
     a.clock.now += 40 * 60000;
     await a.h.createPremiumCheckout({ plan: 'founders', rail: 'card' }, ctx('third'));
@@ -793,7 +827,7 @@ test('Founders counter never exceeds 500 with 520 buyers', async function () {
     let sold = 0;
     for (let i = 0; i < 520; i++) {
         const uid = 'u' + i;
-        a.db.store.set('users/' + uid, {});
+        a.db.store.set('users/' + uid, { over18: true });
         try {
             const o = await a.h.createPremiumCheckout({ plan: 'founders', rail: 'card' }, ctx(uid));
             const sid = a.db.store.get('premium_orders/' + o.orderId).providerSessionId;
@@ -844,7 +878,7 @@ test('public checkout: per-IP limit; paid order held by email until a verified a
     assert.strictEqual((await stripePost(b, completed(orderId, order[1].providerSessionId, { amount_total: r.body.amountCents }))).body.outcome, 'granted');
     const ek = premium.emailKey('buyer@example.com', FAKE_ENV.PREMIUM_HASH_KEY);
     assert.strictEqual(b.db.store.get('premium_email_entitlements/' + ek).active, true);
-    b.db.store.set('users/buyer', {});
+    b.db.store.set('users/buyer', { over18: true });
     await rejects(b.h.claimPremiumByEmail({}, ctx('buyer', { email: 'buyer@example.com', email_verified: false })), 'email_not_verified');
     const c = await b.h.claimPremiumByEmail({}, ctx('buyer', { email: 'BUYER@example.com' }));
     assert.strictEqual(c.claimed, true);
@@ -1144,6 +1178,84 @@ test('L2-1: getPremiumStatus.video only for eligible players, from config, rando
     });
 });
 
+// ---------- Red Team L2-6: 18+ before any checkout (same fields as sats claims, age18Sats.assess)
+const ADULT = { over18: true };
+function ageUsers(a, over) {
+    a.db.store.set('users/old', Object.assign({ displayName: 'Old' }, over));
+}
+test('L2-6: createPremiumCheckout refuses under-18, unanswered, blocked and kids accounts with failed-precondition before any provider call', async function () {
+    const cases = {
+        unconfirmed: {},
+        under18: { ageUnder18: true, guardianOk: true },
+        under18_even_if_flagged_adult: { ageUnder18: true, over18: true },
+        blocked: { over18: true, ageConfirmBlocked: true },
+        kids: { over18: true, isMinor: true },
+    };
+    const want = { unconfirmed: 'unconfirmed', under18: 'under18', under18_even_if_flagged_adult: 'under18', blocked: 'blocked', kids: 'kids' };
+    for (const rail of ['card', 'lightning']) {
+        for (const plan of ['yearly', 'founders']) {
+            for (const k of Object.keys(cases)) {
+                const a = setup({ strictAge: true });
+                ageUsers(a, cases[k]);
+                const e = await rejects(a.h.createPremiumCheckout({ plan: plan, rail: rail }, ctx('old')), want[k]);
+                assert.strictEqual(e.code, 'failed-precondition', k);
+                assert.strictEqual(e.message, k === 'blocked' ? premium.PREMIUM_AGE_BLOCKED : premium.PREMIUM_AGE_MESSAGE, k);
+                assert.strictEqual(a.calls.length, 0, rail + ' ' + plan + ' ' + k + ': no Stripe or BTCPay call');
+                assert.ok(!a.db.store.has('premium_counters/founders') || !Object.keys(a.db.store.get('premium_counters/founders').holds || {}).length, 'no Founders seat held');
+                assert.ok(![...a.db.store.keys()].some(function (p) { return p.indexOf('premium_orders/') === 0; }), 'no order created');
+            }
+        }
+    }
+    // A missing user doc fails closed too.
+    const b = setup({ strictAge: true });
+    b.db.store.delete('users/old');
+    await rejects(b.h.createPremiumCheckout({ plan: 'yearly', rail: 'card' }, ctx('old')), 'unconfirmed');
+});
+test('L2-6: a confirmed 18+ account still checks out on card, Founders and bitcoin', async function () {
+    const a = setup();
+    ageUsers(a, ADULT);
+    assert.ok((await a.h.createPremiumCheckout({ plan: 'yearly', rail: 'card' }, ctx('old'))).url);
+    const b = setup();
+    ageUsers(b, { ageConfirmed18: true });
+    assert.ok((await b.h.createPremiumCheckout({ plan: 'founders', rail: 'card' }, ctx('old'))).url);
+    const c = setup();
+    ageUsers(c, ADULT);
+    assert.ok((await c.h.createPremiumCheckout({ plan: 'yearly', rail: 'lightning' }, ctx('old'))).url);
+});
+test('L2-6: claimPremiumByEmail refuses accounts that are not confirmed 18+, and keeps the purchase unclaimed', async function () {
+    const a = setup({ strictAge: true });
+    a.db.store.set('users/kid2', { ageUnder18: true });
+    a.db.store.set('users/blank', {});
+    await rejects(a.h.claimPremiumByEmail({}, ctx('kid2')), 'under18');
+    await rejects(a.h.claimPremiumByEmail({}, ctx('blank')), 'unconfirmed');
+});
+test('L2-6: getPremiumStatus tells the app: ageOk, reason, message; no video for accounts that cannot buy', async function () {
+    const OV = { src: '/assets/video/pv-' + 'a1'.repeat(16) + '.mp4', poster: null };
+    const a = setup({ config: { offerVideo: OV }, strictAge: true });
+    ageUsers(a, ADULT);
+    const ok = await a.h.getPremiumStatus({}, ctx('old'));
+    assert.strictEqual(ok.ageOk, true);
+    assert.strictEqual(ok.ageMessage, null);
+    assert.ok(ok.video);
+    ageUsers(a, { ageUnder18: true });
+    const u = await a.h.getPremiumStatus({}, ctx('old'));
+    assert.strictEqual(u.ageOk, false);
+    assert.strictEqual(u.ageReason, 'under18');
+    assert.strictEqual(u.ageMessage, 'Premium is for players 18 and older.');
+    assert.strictEqual(u.video, null);
+    ageUsers(a, {});
+    assert.strictEqual((await a.h.getPremiumStatus({}, ctx('old'))).ageReason, 'unconfirmed');
+});
+test('L2-6: same verdict as the sats-claim helper (no drift)', function () {
+    const age = require('../functions/src/age18Sats');
+    const samples = [null, {}, { over18: true }, { ageConfirmed18: true }, { ageUnder18: true }, { ageUnder18: true, over18: true }, { ageConfirmBlocked: true, over18: true }, { isMinor: true, over18: true }, { ageBand: 'under13' }, { accountType: 'kids', over18: true }, { guardianOk: true }];
+    samples.forEach(function (u) {
+        const a = age.assess(u), p = premium.premiumAgeVerdict(u);
+        assert.strictEqual(p.ok, a.ok, JSON.stringify(u));
+        assert.strictEqual(p.reason, a.ok ? undefined : a.reason, JSON.stringify(u));
+    });
+});
+
 // ---------- Red Team re-review L2-4: only a card grants
 test('L2-4: a non-card payment method (bank debit, Link, unreadable) goes to review; no grant', async function () {
     const cases = { us_bank_account: 'us_bank_account', link: 'link', cashapp: 'cashapp', notype: null };
@@ -1204,7 +1316,7 @@ test('expiry sweep flips active off when paid time runs out; lifetime never expi
     const a = setup();
     a.db.store.set('premium_entitlements/old', { prepaidUntilMs: T0 - 1, active: true, expiresAtMs: T0 - 1 });
     a.db.store.set('premium_entitlements/new', { founders: true, active: true, expiresAtMs: null });
-    a.db.store.set('users/old', { premium: { active: true } });
+    a.db.store.set('users/old', { over18: true, premium: { active: true } });
     assert.strictEqual((await a.h.sweepExpired(100)).flipped, 1);
     assert.strictEqual(a.db.store.get('premium_entitlements/old').active, false);
     assert.strictEqual(a.db.store.get('users/old').premium.active, false);
@@ -1650,7 +1762,7 @@ test('Spam: a dispute freezes perks by Stripe customer, review row + admin alert
     // A later renewal does not unfreeze; only the admin tool restores.
     await stripePost(a, invoicePaid(out.orderId, 475));
     assert.strictEqual(a.db.store.get('premium_entitlements/old').frozen, true);
-    a.db.store.set('users/adminx', {});
+    a.db.store.set('users/adminx', { over18: true });
     await a.h.adminRevokePremium({ action: 'restore', uid: 'old', reason: 'dispute won' }, ctx('adminx', { admin: true }));
     assert.strictEqual(premium.isPremiumActive(a.db.store.get('premium_entitlements/old'), a.clock.now), true);
 });
@@ -1718,7 +1830,7 @@ test('No refunds: a refunded Founders seat never returns to sale (sold stays, re
     assert.strictEqual(premium.foundersLeft(a.db.store.get('premium_counters/founders'), a.clock.now), 0);
     await rejects(a.h.createPremiumCheckout({ plan: 'founders', rail: 'card' }, ctx('new')), 'founders_sold_out');
     // Admin restore does not touch the counter either.
-    a.db.store.set('users/adminx', {});
+    a.db.store.set('users/adminx', { over18: true });
     await a.h.adminRevokePremium({ action: 'restore', uid: 'old', reason: 'refund reversed' }, ctx('adminx', { admin: true }));
     assert.strictEqual(a.db.store.get('premium_counters/founders').sold, 500);
 });
@@ -1760,7 +1872,7 @@ test('User Data: unclaimed public order email cleared after 3 months (configurab
     const c = setup();
     const r3 = await publicPost(c, { plan: 'monthly', rail: 'card', email: 'claim.me+x@gmail.com', turnstileToken: 'ok-token' });
     await stripePost(c, completed(lastOrderId(c), c.db.store.get('premium_orders/' + lastOrderId(c)).providerSessionId, { amount_total: 500 }));
-    c.db.store.set('users/claimer', {});
+    c.db.store.set('users/claimer', { over18: true });
     assert.strictEqual((await c.h.claimPremiumByEmail({}, ctx('claimer', { email: 'claim.me+x@gmail.com' }))).claimed, true);
     const o = c.db.store.get('premium_orders/' + lastOrderId(c));
     assert.strictEqual(o.email, null);
@@ -1782,37 +1894,37 @@ test('Red Team L3: email-held claims use the exact email; plus-tags and Gmail do
     // alice+x@ cannot claim alice@'s held purchase.
     const a = setup();
     await paidPublic(a, 'alice@corp.com', 'a1');
-    a.db.store.set('users/plus', {});
+    a.db.store.set('users/plus', { over18: true });
     const plus = await a.h.claimPremiumByEmail({}, ctx('plus', { email: 'alice+x@corp.com' }));
     assert.strictEqual(plus.claimed, false);
     assert.strictEqual(plus.reason, 'nothing_to_claim');
-    a.db.store.set('users/alice', {});
+    a.db.store.set('users/alice', { over18: true });
     assert.strictEqual((await a.h.claimPremiumByEmail({}, ctx('alice', { email: 'alice@corp.com' }))).claimed, true);
     // alice@ cannot claim alice+x@'s held purchase.
     const b = setup();
     await paidPublic(b, 'alice+x@corp.com', 'b1');
-    b.db.store.set('users/plain', {});
+    b.db.store.set('users/plain', { over18: true });
     const plain = await b.h.claimPremiumByEmail({}, ctx('plain', { email: 'alice@corp.com' }));
     assert.strictEqual(plain.claimed, false);
     assert.strictEqual(plain.reason, 'nothing_to_claim');
-    b.db.store.set('users/tagged', {});
+    b.db.store.set('users/tagged', { over18: true });
     assert.strictEqual((await b.h.claimPremiumByEmail({}, ctx('tagged', { email: 'alice+x@corp.com' }))).claimed, true);
     // Gmail dots: j.doe@ cannot claim jdoe@'s purchase, and the reverse.
     const c = setup();
     await paidPublic(c, 'jdoe@gmail.com', 'c1');
-    c.db.store.set('users/dotted', {});
+    c.db.store.set('users/dotted', { over18: true });
     const dotted = await c.h.claimPremiumByEmail({}, ctx('dotted', { email: 'j.doe@gmail.com' }));
     assert.strictEqual(dotted.claimed, false);
     assert.strictEqual(dotted.reason, 'nothing_to_claim');
-    c.db.store.set('users/nodot', {});
+    c.db.store.set('users/nodot', { over18: true });
     assert.strictEqual((await c.h.claimPremiumByEmail({}, ctx('nodot', { email: 'jdoe@gmail.com' }))).claimed, true);
     const d = setup();
     await paidPublic(d, 'j.doe@gmail.com', 'd1');
-    d.db.store.set('users/nodot2', {});
+    d.db.store.set('users/nodot2', { over18: true });
     const nodot = await d.h.claimPremiumByEmail({}, ctx('nodot2', { email: 'jdoe@gmail.com' }));
     assert.strictEqual(nodot.claimed, false);
     assert.strictEqual(nodot.reason, 'nothing_to_claim');
-    d.db.store.set('users/dotted2', {});
+    d.db.store.set('users/dotted2', { over18: true });
     assert.strictEqual((await d.h.claimPremiumByEmail({}, ctx('dotted2', { email: 'j.doe@gmail.com' }))).claimed, true);
 });
 test('Spam: claimPremiumByEmail re-checks banned and minor accounts', async function () {
@@ -1820,7 +1932,7 @@ test('Spam: claimPremiumByEmail re-checks banned and minor accounts', async func
     a.db.store.set('users/bad', { banned: true });
     a.db.store.set('users/kid', { isMinor: true });
     await rejects(a.h.claimPremiumByEmail({}, ctx('bad')), 'banned');
-    await rejects(a.h.claimPremiumByEmail({}, ctx('kid')), 'minor');
+    await rejects(a.h.claimPremiumByEmail({}, ctx('kid')), 'kids');
 });
 test('Spam: Turnstile must match action premium_checkout and an allowed hostname for the environment', async function () {
     const wrongHost = setup({ tsHost: 'evil.example' });
@@ -2495,7 +2607,7 @@ test('F2-R: lapsed Founders hold also cools down its network (keyed IP hash, 30 
     assert.strictEqual(a.db.store.get(ipDocs[0]).untilMs, T0 + 40 * MIN);
     assert.strictEqual(storeJson(a).indexOf('198.51.100.31'), -1);
     // Still cooling after pruning; clears after 30 minutes.
-    a.db.store.set('users/n2', {});
+    a.db.store.set('users/n2', { over18: true });
     await rejects(a.h.createPremiumCheckout({ plan: 'founders', rail: 'card' }, ipCtx('n2', '198.51.100.31')), 'founders_cooldown_ip');
     a.clock.now = T0 + 40 * MIN + 1;
     await a.h.createPremiumCheckout({ plan: 'founders', rail: 'card' }, ipCtx('n2', '198.51.100.31'));

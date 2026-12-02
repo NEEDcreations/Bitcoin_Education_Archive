@@ -154,7 +154,7 @@ test('signed-out open asks to sign in (no checkout call)', function () {
     assert.ok(toasts.indexOf('Sign in to buy Premium.') !== -1);
 });
 
-test('Manage billing only for active card subscribers (QA P2)', function () {
+test('Manage subscription only for active card subscribers (QA P2)', function () {
     assert.strictEqual(T.isCardSubscriber({ active: true, founders: false, autoRenew: true }), true);
     assert.strictEqual(T.isCardSubscriber({ active: true, founders: true, autoRenew: true }), false);
     assert.strictEqual(T.isCardSubscriber({ active: true, founders: false, autoRenew: false }), false);
@@ -195,7 +195,7 @@ async function mountWith(status, fail) {
         const r = await mountWith({ active: true, founders: false, autoRenew: true });
         assert.strictEqual(r.holder.hidden, false);
         const btn = r.holder.children[r.holder.children.length - 1];
-        assert.strictEqual(btn.textContent, 'Manage billing');
+        assert.strictEqual(btn.textContent, 'Manage subscription');
         btn.onclick();
         assert.deepStrictEqual(r.calls, ['getPremiumStatus', 'createPremiumPortal']);
     });
@@ -231,11 +231,11 @@ async function mountWith(status, fail) {
         T.render(box, { active: true, founders: false, autoRenew: true, checkoutPaused: true }, 'buy');
         const t = texts(box);
         assert.ok(t.indexOf('Checkout is paused right now.') !== -1);
-        assert.ok(t.indexOf('Manage billing') !== -1);
+        assert.ok(t.indexOf('Manage subscription') !== -1);
         const r = await mountWith({ active: true, founders: false, autoRenew: true, checkoutPaused: true });
         const st = texts(r.holder);
         assert.ok(st.indexOf('Checkout is paused right now.') !== -1);
-        assert.ok(st.indexOf('Manage billing') !== -1);
+        assert.ok(st.indexOf('Manage subscription') !== -1);
         const r2 = await mountWith({ active: true, founders: false, autoRenew: true, checkoutPaused: false });
         assert.strictEqual(texts(r2.holder).indexOf('Checkout is paused right now.'), -1);
     });
@@ -244,6 +244,48 @@ async function mountWith(status, fail) {
         const box = fakeNode('div');
         T.render(box, { active: false, checkoutOpen: true, checkoutPaused: false, offers: [{ plan: 'yearly', rail: 'card', amountCents: 5000 }] }, 'buy');
         assert.ok(texts(box).indexOf('Continue to payment') !== -1);
+    });
+    await atest('L2-6: under-18 / unanswered / blocked accounts see the 18+ line instead of the buy button', async function () {
+        ctx.document.createElement = fakeNode;
+        const offers = [{ plan: 'yearly', rail: 'card', amountCents: 5000 }, { plan: 'founders', rail: 'card', amountCents: 12750 }];
+        const cases = [
+            [{ ageOk: false, ageReason: 'under18', ageMessage: 'Premium is for players 18 and older.' }, 'Premium is for players 18 and older.'],
+            [{ ageOk: false, ageReason: 'unconfirmed', ageMessage: 'Premium is for players 18 and older.' }, 'Premium is for players 18 and older.'],
+            [{ ageOk: false, ageReason: 'kids' }, 'Premium is for players 18 and older.'],
+            [{ ageOk: false, ageReason: 'blocked', ageMessage: 'Your age confirmation needs a review. Contact support to buy Premium.' }, 'Your age confirmation needs a review. Contact support to buy Premium.'],
+        ];
+        cases.forEach(function (c) {
+            const box = fakeNode('div');
+            T.render(box, Object.assign({ active: false, checkoutOpen: true, checkoutPaused: false, offers: offers }, c[0]), 'buy');
+            const t = texts(box);
+            assert.ok(t.indexOf(c[1]) !== -1, t);
+            assert.strictEqual(t.indexOf('Continue to payment'), -1);
+            assert.strictEqual(t.indexOf('Founders'), -1, 'no offer UI at all');
+        });
+        const adult = fakeNode('div');
+        T.render(adult, { active: false, ageOk: true, ageMessage: null, checkoutOpen: true, checkoutPaused: false, offers: offers }, 'buy');
+        assert.ok(texts(adult).indexOf('Continue to payment') !== -1);
+        assert.strictEqual(texts(adult).indexOf('players 18 and older'), -1);
+        // Source check: the age line is only text; no checkout call sits in that branch.
+        const m = js.match(/if \(st\.ageOk === false\) \{[\s\S]*?return;\s*\}/);
+        assert.ok(m && m[0].indexOf('createPremiumCheckout') === -1 && m[0].indexOf('call(') === -1);
+        // The server's reason codes all have copy.
+        ['unconfirmed', 'under18', 'kids', 'age_18_required', 'blocked'].forEach(function (k) { assert.ok(T.REASONS[k], k); });
+        assert.strictEqual(T.REASONS.under18, 'Premium is for players 18 and older.');
+    });
+    await atest('Manage subscription: shown in the Premium screen for card subscribers only', async function () {
+        ctx.document.createElement = fakeNode;
+        const want = function (st) { const b = fakeNode('div'); T.render(b, st, 'buy'); return texts(b).indexOf('Manage subscription') !== -1; };
+        assert.strictEqual(want({ active: true, founders: false, manageBilling: true, autoRenew: true }), true);
+        assert.strictEqual(want({ active: true, founders: false, manageBilling: true, autoRenew: true, ageOk: false }), true, 'an under-18 card subscriber can still cancel');
+        assert.strictEqual(want({ active: true, founders: true, manageBilling: false, autoRenew: false }), false, 'Founders');
+        assert.strictEqual(want({ active: true, founders: false, manageBilling: false, autoRenew: false }), false, 'bitcoin prepay / one-off');
+        assert.strictEqual(want({ active: false, founders: false, manageBilling: false }), false, 'not Premium');
+        // Click opens only the server-made portal URL (billing.stripe.com), never a client-built one.
+        const r = await mountWith({ active: true, founders: false, manageBilling: true });
+        const btn = r.holder.children[r.holder.children.length - 1];
+        assert.strictEqual(btn.textContent, 'Manage subscription');
+        assert.ok(/call\('createPremiumPortal', \{\}\)/.test(js), 'no client-supplied customer or uid');
     });
     await atest('QA P2: server manageBilling shows the card even without autoRenew', async function () {
         assert.strictEqual(T.isCardSubscriber({ active: true, founders: false, autoRenew: false, manageBilling: true }), true);

@@ -65,7 +65,12 @@
     founders_sign_in: ["Founders' Lifetime is sold in the app. Sign in to Bitcoin Quest to buy it.", 'err'],
     founders_busy: ["All open Founders' seats are in checkout right now. Try again in about 30 minutes.", 'err'],
     hold_exists_ip: ["A Founders' checkout is already open from this network. Finish it, or try again in about 30 minutes.", 'err'],
-    down: ["Checkout isn't available right now. Please try again later.", 'err']
+    down: ["Checkout isn't available right now. Please try again later.", 'err'],
+    unconfirmed: ['Premium is for players 18 and older.', 'err'],
+    under18: ['Premium is for players 18 and older.', 'err'],
+    kids: ['Premium is for players 18 and older.', 'err'],
+    age_18_required: ['Premium is for players 18 and older.', 'err'],
+    blocked: ['Your age confirmation needs a review. Contact support to buy Premium.', 'err']
   };
   function show(key) {
     var m = MESSAGES[key] || MESSAGES.down;
