@@ -210,7 +210,7 @@ async function rejects(p, code) {
             survey.makeSubmitSurvey({ functionsV1: makeFunctionsV1({}), admin: makeAdmin(), getDb: function () { return makeDb(); } });
         }, /App Check/);
         const idx = fs.readFileSync(path.join(root, 'functions/index.js'), 'utf8');
-        assert.ok(/exports\.submitSurvey = require\('\.\/src\/survey'\)\.makeSubmitSurvey\(\{\n(\s+\/\/[^\n]*\n)?\s+runWith: \{ enforceAppCheck: true, secrets: \[deletionHmacSecret\] \}/.test(idx));
+        assert.ok(/exports\.submitSurvey = require\('\.\/src\/survey'\)\.makeSubmitSurvey\(\{\n(\s+\/\/[^\n]*\n)?\s+runWith: \{ enforceAppCheck: true, secrets: \[deletionHmacSecret\], serviceAccount: runtimeSa\('submitSurvey'\) \}/.test(idx));
     });
 
     await test('submitSurvey is gated by the kill switch (rewards list) and the client waits for App Check', function () {

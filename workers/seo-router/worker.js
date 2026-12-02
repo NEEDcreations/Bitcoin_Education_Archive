@@ -188,7 +188,11 @@ function buildCSP(nonce, opts) {
             " https://pagead2.googlesyndication.com" +  // AdSense (RLDA-40)
             " https://www.googletagservices.com" +
             " https://adservice.google.com" +
-            " https://fundingchoicesmessages.google.com", // AdSense Privacy & messaging / Funding Choices
+            " https://fundingchoicesmessages.google.com" +
+            " https://www.googleadservices.com" +
+            " https://securepubads.g.doubleclick.net" +
+            " https://ep1.adtrafficquality.google" +
+            " https://ep2.adtrafficquality.google", // AdSense Privacy & messaging / Funding Choices
 
         // connect-src: every outbound fetch / WebSocket the app makes
         "connect-src 'self'" +
@@ -219,7 +223,10 @@ function buildCSP(nonce, opts) {
             " https://*.doubleclick.net" +
             " https://adservice.google.com" +
             " https://acceptable.a-ads.com" +
-            " https://fundingchoicesmessages.google.com",
+            " https://fundingchoicesmessages.google.com" +
+            " https://www.googleadservices.com" +
+            " https://ep1.adtrafficquality.google" +
+            " https://ep2.adtrafficquality.google",
 
         "img-src 'self' data: blob: https:",         // Broad: GIF picker, user avatars, YouTube thumbs
 
@@ -260,6 +267,10 @@ function buildCSP(nonce, opts) {
             " https://tpc.googlesyndication.com" +
             " https://pagead2.googlesyndication.com" +
             " https://fundingchoicesmessages.google.com" +
+            " https://www.googleadservices.com" +
+            " https://*.safeframe.googlesyndication.com" +
+            " https://ep1.adtrafficquality.google" +
+            " https://ep2.adtrafficquality.google" +
             (allowSubstackSubscribe ? " https://603btc.substack.com" : ""), // waitlist browser subscribe iframe
 
         "font-src 'self' https://fonts.gstatic.com",
@@ -275,6 +286,29 @@ function buildCSP(nonce, opts) {
         // in a hidden iframe. Other pages stay form-action 'self'.
         "form-action 'self'" + (allowSubstackSubscribe ? " https://603btc.substack.com" : ""),
         "worker-src 'self' blob: https://auth.bitcoineducation.quest", // Service worker + audio blob workers
+    ].join('; ');
+}
+
+/**
+ * /premium gets its own tight policy (Red Team L2-3): it takes an email and
+ * sends the buyer to a payment page, and it has no inline script. Scripts: its
+ * own /premium.js plus Turnstile. No ad, social or Google hosts. Turnstile needs
+ * only script-src and frame-src (Cloudflare docs). Inline <style> stays allowed
+ * (the page's CSS is in a <style> block).
+ */
+function buildPremiumCSP() {
+    return [
+        "default-src 'none'",
+        "script-src 'self' https://challenges.cloudflare.com",
+        "connect-src 'self' https://us-central1-bitcoin-education-archive.cloudfunctions.net",
+        "frame-src https://challenges.cloudflare.com",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data:",
+        "media-src 'self'",
+        "object-src 'none'",
+        "form-action 'self'",
+        "base-uri 'none'",
+        "frame-ancestors 'self'",
     ].join('; ');
 }
 
@@ -582,6 +616,47 @@ async function fetchOrigin(request, url) {
     return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers });
 }
 
+// ─── Premium page ─────────────────────────────────────────────────────────────
+// /premium is a standalone static page served from Pages (premium.html). It is
+// NOT an SPA alias and must never be added to cleanAliases. Until Phil OKs the
+// public launch it is noindex + no-store, and premium.js keeps the live
+// checkout form closed (PAGE_OPEN_ON_LIVE). Flip both together.
+const PREMIUM_PAGE_PUBLIC = false;
+const PREMIUM_PATHS = new Set(['/premium', '/premium/', '/premium.html']);
+// Case and index.html variants (Red Team L2-2) are the same page: they get the
+// same noindex/no-store headers and the premium CSP, and are fetched from the
+// canonical /premium so a variant can never fall through to the app shell.
+const PREMIUM_VARIANTS = new Set(['/premium', '/premium.html', '/premium/index.html']);
+
+function isPremiumPath(path) {
+    if (PREMIUM_PATHS.has(path)) return true;
+    const p = String(path).toLowerCase().replace(/\/+$/, '');
+    return PREMIUM_VARIANTS.has(p);
+}
+
+async function servePremium(request, url, nonce, ref) {
+    let originUrl = url;
+    if (!PREMIUM_PATHS.has(url.pathname)) {
+        originUrl = new URL(url.toString());
+        originUrl.pathname = '/premium';
+    }
+    const resp = await fetchOrigin(request, originUrl);
+    const ct = resp.headers.get('content-type') || '';
+    const out = ct.includes('text/html') ? applySecurityHeaders(resp, nonce, ref) : resp;
+    const headers = new Headers(out.headers);
+    if (ct.includes('text/html')) {
+        // Own CSP (replaces the app-wide one) and a separate browsing context group.
+        headers.set('Content-Security-Policy', buildPremiumCSP());
+        headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+    }
+    if (!PREMIUM_PAGE_PUBLIC) {
+        headers.set('X-Robots-Tag', 'noindex, nofollow');
+        headers.set('Cache-Control', 'private, no-store');
+        headers.set('CDN-Cache-Control', 'no-store');
+    }
+    return new Response(out.body, { status: out.status, statusText: out.statusText, headers });
+}
+
 // ─── Main Handler ─────────────────────────────────────────────────────────────
 
 export default {
@@ -712,6 +787,11 @@ export default {
                     'CDN-Cache-Control': 'no-store',
                 });
             }
+        }
+
+        // Standalone /premium page (not an SPA alias).
+        if (isPremiumPath(path) && (request.method === 'GET' || request.method === 'HEAD')) {
+            return servePremium(request, url, nonce, ref);
         }
 
         // Digital Asset Links for the Android TWA. Never wrap a miss in the HTML 404 shell,

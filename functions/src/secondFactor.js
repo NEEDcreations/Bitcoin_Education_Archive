@@ -34,6 +34,7 @@ const FRESH_ACTIONS = {
     adminSetFavorClaims: true,
     adminFreezeFavorEpoch: true,
     adminResolveFavorReview: true,
+    adminRevokePremium: true,
     adminSetSitewideCaps: true,
     adminGetSitewideCaps: true,
     adminUnconfirmAge18: true,
