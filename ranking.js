@@ -4143,7 +4143,12 @@ async function loadUser(uid, prefetchedDoc) {
                 _syncNum('btc_beats_play_count',      'beatsPlayCount');
                 _syncNum('btc_tips_sent',             'tipsSent');
                 _syncNum('btc_tips_total_sats',       'tipsTotalSats');
-                _syncNum('btc_tips_received',         'tipsReceived');
+                // users.tipsReceived is the only source of truth for received
+                // tips (server-confirmed payments). Do not max-merge the old
+                // localStorage counter, and never write that count back.
+                var _tipsRecv = parseInt(currentUser.tipsReceived, 10);
+                if (!isFinite(_tipsRecv) || _tipsRecv < 0) _tipsRecv = 0;
+                try { localStorage.setItem('btc_tips_received', String(_tipsRecv)); } catch (eTipsRecv) {}
                 _syncNum('btc_sf_hashes',             'sfHashes');
                 _syncNum('btc_sf_activations',        'sfActivations');
                 _syncNum('btc_sf_lucky_count',        'sfLuckyCount');
@@ -10968,7 +10973,9 @@ function accountDeleteRowHtml(user) {
 
         // Tips given/received
         var _tipsSent = parseInt(localStorage.getItem('btc_tips_sent') || '0');
-        var _tipsReceived = parseInt(localStorage.getItem('btc_tips_received') || '0');
+        var _tipsReceived = (typeof tipsReceivedCount === 'function')
+            ? tipsReceivedCount()
+            : (parseInt((typeof currentUser !== 'undefined' && currentUser && currentUser.tipsReceived) || '0') || 0);
         var _tipsSatsSent = parseInt(localStorage.getItem('btc_tips_total_sats') || '0');
         if (_tipsSent > 0 || _tipsReceived > 0) {
             html += statRow('Tips Given', _tipsSent + (_tipsSatsSent > 0 ? ' (' + _tipsSatsSent.toLocaleString() + ' sats)' : ''), '⚡');

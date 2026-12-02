@@ -149,10 +149,13 @@ window.initNotifications = function() {
             snap.docChanges().forEach(function(change) {
                 if (change.type !== 'added') return;
                 var nd = change.doc.data();
+                // type=tip notices can be written by a client when a tip is
+                // attempted or an invoice is created, and the unread backlog
+                // is replayed as "added" every time this listener starts.
+                // Badge and title progress uses users.tipsReceived only,
+                // which tipService increments after a paid tip is credited.
                 if (nd.type === 'tip') {
-                    var _tr = parseInt(localStorage.getItem('btc_tips_received') || '0'); localStorage.setItem('btc_tips_received', String(_tr + 1));
-                    // Coin pickup sound for tip received
-                    if (typeof window.playCoinSound === 'function') window.playCoinSound();
+                    // no local counter increment
                 }
                 // Partnership level-up popup — fires live when CF writes the notification
                 if (nd.type === 'peer_level_up') {
