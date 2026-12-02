@@ -117,6 +117,9 @@ function factory(functionsV1, deps) {
         if (u.deleted === true || u.deletedAt || u.accountDeleted === true) return { ok: false, code: 'deleted' };
         if (u.banned === true || u.isBanned === true) return { ok: false, code: 'banned' };
         if (Number(u.satsHold) > Date.now()) return { ok: false, code: 'hold' };
+        // Sats need a confirmed 18+ answer (fields set by confirmAge18).
+        const age18 = require('./age18Sats').assess(u);
+        if (!age18.ok) return { ok: false, code: 'age_18_required', reason: age18.reason, error: age18.error };
         const ledger = await db.collection('faucet_ledger').doc(uid).get();
         const ledgerBanned = ledger.exists && (ledger.data() || {}).banned === true;
         const accountTombstone = require('./accountTombstone');
@@ -124,6 +127,7 @@ function factory(functionsV1, deps) {
         if (!accountTombstone.secretReady()) return { ok: false, code: 'paused' };
         const token = (context.auth && context.auth.token) || {};
         const gate = await emailChange.beginPayout(db, admin.auth(), uid, authUser, Date.now(), token, true);
+        if (gate && gate.unavailable) return { ok: false, code: 'unavailable' };
         if (!gate.ok) return { ok: false, code: 'hold' };
         const tomb = gate.tomb || { summary: {} };
         const s = tomb.summary || {};
@@ -131,13 +135,15 @@ function factory(functionsV1, deps) {
             try { await accountTombstone.applyIdentityFlags(db, uid, s); } catch (e) { /* still refused */ }
             return { ok: false, code: 'banned' };
         }
-        const created = new Date(authUser.metadata && authUser.metadata.creationTime).getTime();
+        // Claims age-gate hardening: later of Auth creation and users.realAccountAt.
+        const realAge = gate.age || { ageKnown: false, ageDays: 0 };
         const verified = !!(authUser.email && authUser.emailVerified === true);
         const g = assessCipherClaim({
             email: verified ? authUser.email : '',
             emailVerified: verified,
-            ageKnown: Number.isFinite(created),
-            ageDays: Number.isFinite(created) ? Math.floor((Date.now() - created) / 86400000) : 0,
+            ageKnown: realAge.ageKnown === true,
+            ageDays: realAge.ageKnown === true ? realAge.ageDays : 0,
+            ageSource: realAge.ageSource,
             satsDisabled: u.satsDisabled === true,
             ledgerBanned: ledgerBanned,
         });
@@ -288,6 +294,7 @@ function factory(functionsV1, deps) {
     return {
         adminResolveFavorReview: adminResolveFavorReview,
         claimFavorBlock: claimFavorBlock,
+        accountGate: accountGate,
         myFavorEpochClaims: myFavorEpochClaims,
         adminSetFavorClaims: adminSetFavorClaims,
         adminFreezeFavorEpoch: adminFreezeFavorEpoch,

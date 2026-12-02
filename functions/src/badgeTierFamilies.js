@@ -50,6 +50,11 @@ function F(id, label, emoji, cat, kind, field, unit, rate, legacy, opts) {
     return Object.assign({ id: id, label: label, emoji: emoji, cat: cat, kind: kind, field: field || null, unit: unit, rate: rate, legacy: legacy || [] }, opts || {});
 }
 
+// collection: PROPOSED home in functions/src/collection-groups.json for a new
+// feature family (Phil, Nov 25: spread new sets evenly across the existing
+// collections, topical fit on ties; Learning, Daily Habits and Mining are
+// full at 15). Display-only until Phil and Security OK the collection change:
+// collection-groups.json itself is NOT edited here, so no payout moves.
 const FAMILIES = [
     // ---- server counters, ready now ----
     F('explorer', 'Explorer', '🧭', '🧭 Discovery', 'server', 'channelsVisited', 'topics visited', 1,
@@ -70,12 +75,12 @@ const FAMILIES = [
         { days: true, t1: 3, how: 'Visit on consecutive days. Your best streak counts.' }),
     F('dm', 'Messenger', '✉️', '💬 Social', 'server', 'dmCount', 'DMs sent', 3,
         [['dm_first', 1], ['dm_buddy', 5], ['dm_10', 10], ['dm_25', 25], ['dm_100', 100]], { how: 'Send direct messages.' }),
-    F('peer_network', 'Peer Network', '🤝', '💬 Social', 'server', 'peerCount', 'peers', 0.5,
+    F('peer_network', 'Peer Network', '🌐', '💬 Social', 'server', 'peerCount', 'peers', 0.5,
         [['first_peer', 1], ['peer_1', 1], ['peer_3', 3], ['peer_10', 10], ['peer_network_10', 10], ['peer_25', 25], ['peer_network_50', 50], ['peer_network_100', 100], ['peer_network_250', 250]],
         { how: 'Add peers.' }),
     F('key_peers', 'Keymaster', '🗝️', '🤝 Peers', 'server', 'keyPeersDistinct', 'peers you shared keys with', 0.1,
         [['key_peers_5', 5], ['key_peers_21', 21]], { how: 'Share cipher keys with different peers.' }),
-    F('forum', 'Forum Poster', '📝', '📝 Forum', 'server', 'forumPosts', 'forum posts', 0.2,
+    F('forum', 'Forum Poster', '🖊️', '📝 Forum', 'server', 'forumPosts', 'forum posts', 0.2,
         [['forum_first', 1], ['first_post', 1], ['forum_5', 5], ['forum_10', 10], ['forum_25', 25], ['forum_50', 50], ['forum_100', 100]], { how: 'Start forum threads.' }),
     F('forum_reply', 'Forum Replier', '↩️', '📝 Forum', 'server', 'forumReplies', 'forum replies', 0.5,
         [['forum_reply_1', 1], ['first_reply', 1], ['forum_reply_10', 10]], { how: 'Reply to forum threads.' }),
@@ -85,15 +90,15 @@ const FAMILIES = [
         [['topic_comment_1', 1], ['topic_comment_10', 10], ['topic_comment_50', 50], ['topic_comment_250', 250]], { how: 'Comment in topic discussions.' }),
     F('producer', 'Producer', '🎹', '🎵 Music', 'server', 'beatsUploads', 'tracks uploaded', 0.05,
         [['producer_1', 1], ['producer_10', 10]], { how: 'Upload tracks to Bitcoin Beats.' }),
-    F('pvp', 'PvP Victor', '⚔️', '⚔️ PVP', 'server', 'pvpWins', 'PvP wins', 2,
+    F('pvp', 'PvP Victor', '🤺', '⚔️ PVP', 'server', 'pvpWins', 'PvP wins', 2,
         [['pvp_first', 1], ['pvp_5', 5], ['pvp_25', 25], ['pvp_50', 50], ['pvp_100', 100]], { how: 'Win PvP battles.' }),
     F('pvp_played', 'PvP Fighter', '🥊', '⚔️ PVP', 'server', 'pvpPlayed', 'PvP battles', 4,
         [['pvp_played_1', 1], ['pvp_played_10', 10], ['pvp_played_50', 50]], { how: 'Play PvP battles.' }),
-    F('pvp_win_streak', 'Win Streak', '🔥', '⚔️ PVP', 'server', 'pvpBestStreak', 'wins in a row', null,
+    F('pvp_win_streak', 'Win Streak', '🏹', '⚔️ PVP', 'server', 'pvpBestStreak', 'wins in a row', null,
         [['pvp_win_streak_3', 3], ['pvp_win_streak_5', 5]], { fixed: [2, 3, 5, 7, 10], skill: true, how: 'Win PvP battles in a row.' }),
     F('predict', 'Predictor', '🔮', '🔮 Predictions', 'server', 'predTotal', 'predictions', 1,
         [['predict_1', 1], ['predict_10', 10], ['predict_50', 50]], { how: 'Make price predictions.' }),
-    F('predict_correct', 'Oracle', '🎯', '🔮 Predictions', 'server', 'predCorrect', 'correct predictions', 0.5,
+    F('predict_correct', 'Oracle', '✅', '🔮 Predictions', 'server', 'predCorrect', 'correct predictions', 0.5,
         [['predict_correct_5', 5], ['predict_correct_25', 25], ['predict_correct_50', 50], ['predict_correct_100', 100]], { how: 'Get predictions right.' }),
     F('predict_streak', 'Hot Hand', '♨️', '🔮 Predictions', 'server', 'predBestStreak', 'correct in a row', null,
         [['predict_streak_3', 3], ['predict_streak_10', 10]], { fixed: [2, 3, 5, 7, 10], skill: true, how: 'Get predictions right in a row.' }),
@@ -131,7 +136,7 @@ const FAMILIES = [
         [['raid_boss_slayer', 1], ['raid_boss_slayer_5', 5], ['raid_boss_slayer_10', 10]], { how: 'Be in on raid boss kills.' }),
     F('cipher', 'Codebreaker', '🔐', '🔐 Ciphers', 'server', 'ciphersSolved', 'ciphers opened', 1,
         [['cipher_1', 1], ['cipher_10', 10], ['cipher_50', 50], ['cipher_200', 200]], { how: 'Open ciphers.' }),
-    F('cipher_peer_key', 'Key Sharer', '🔑', '🔐 Ciphers', 'server', 'peerKeyCiphers', 'ciphers opened with a peer key', 0.3,
+    F('cipher_peer_key', 'Key Sharer', '🔓', '🔐 Ciphers', 'server', 'peerKeyCiphers', 'ciphers opened with a peer key', 0.3,
         [['cipher_peer_key_1', 1], ['cipher_peer_key_25', 25], ['cipher_peer_key_100', 100]], { how: 'Open ciphers with keys from peers.' }),
     F('cipher_sats', 'Cipher Winner', '💰', '🔐 Ciphers', 'server', 'cipherSatsPaid', 'paid cipher wins', 0.2,
         [['cipher_sats_1', 1], ['cipher_sats_5', 5]], { how: 'Win sats from ciphers.' }),
@@ -141,13 +146,13 @@ const FAMILIES = [
         [['gift_sent_1', 1], ['gift_sent_10', 10], ['gift_sent_50', 50], ['gift_sent_200', 200]], { how: 'Send gifts to other players.' }),
     F('market_listed', 'Seller', '🏷️', '🛒 Marketplace', 'server', 'marketListings', 'listings', 0.05,
         [['market_listed_1', 1], ['market_seller', 1], ['market_listed_5', 5], ['market_listed_10', 10]], { how: 'List items on Lightning Mart.' }),
-    F('market_sold', 'Merchant', '🤝', '🛒 Marketplace', 'server', 'marketSold', 'sales', 0.02,
+    F('market_sold', 'Merchant', '🧾', '🛒 Marketplace', 'server', 'marketSold', 'sales', 0.02,
         [['market_sold_1', 1], ['market_sold_5', 5]], { how: 'Sell items on Lightning Mart.' }),
     F('raffle', 'Raffle Regular', '🎟️', '🎟️ Raffle & Nook', 'server', 'raffleTicketsBought', 'raffle tickets', 2,
         [['raffle_entered', 1], ['raffle_10', 10], ['raffle_50', 50], ['raffle_250', 250], ['raffle_1000', 1000]], { how: 'Enter raffles.' }),
     F('shop', 'Nook Shopper', '🛍️', '🎟️ Raffle & Nook', 'server', 'shopPurchases', 'Nook purchases', 0.1,
         [['first_purchase', 1], ['shop_10', 10], ['shop_50', 50]], { how: 'Buy items in the Nook.' }),
-    F('tip', 'Tipper', '⚡', '⚡ Sats & Lightning', 'server', 'tipsVerified', 'tips sent', 0.3,
+    F('tip', 'Tipper', '💸', '⚡ Sats & Lightning', 'server', 'tipsVerified', 'tips sent', 0.3,
         [['tip_first', 1], ['tip_10', 10]], { how: 'Send Lightning tips.' }),
     F('tip_sats', 'Big Tipper', '🐳', '⚡ Sats & Lightning', 'server', 'tipsSentSats', 'sats tipped', 30,
         [['tip_whale', 1000], ['tip_sats_10k', 10000]], { t1: 21, how: 'Tip sats to other players.' }),
@@ -159,7 +164,7 @@ const FAMILIES = [
     F('donor', 'Donor', '🧡', '🤝 Community', 'server', 'pointsDonated', 'XP donated', 50,
         [['donor_100', 100], ['donor_500', 500], ['donor_1000', 1000], ['donor_5000', 5000], ['donor_10000', 10000], ['donor_25000', 25000], ['donor_50000', 50000], ['donor_100000', 100000]],
         { t1: 100, how: 'Donate XP to the community pool.' }),
-    F('tctv_daily', 'Regular Viewer', '📺', '📺 Timechain TV', 'server', 'tctvWatchDays', 'days watched', 0.5,
+    F('tctv_daily', 'Regular Viewer', '📼', '📺 Timechain TV', 'server', 'tctvWatchDays', 'days watched', 0.5,
         [['tctv_daily_1', 1], ['tctv_daily_7', 7], ['tctv_daily_30', 30], ['tctv_daily_100', 100]], { days: true, how: 'Watch Timechain TV on different days.' }),
     F('topic_channels', 'Topic Hopper', '🗂️', '💬 Topics', 'server', 'topicChannelsCommented', 'different topics commented in', 0.2,
         [['topic_channels_10', 10]], { array: true, cap: 145, how: 'Comment in different topic discussions.' }),
@@ -179,15 +184,17 @@ const FAMILIES = [
         [], { array: true, fixed: [1, 2, 4, 6, 8], cap: 8, how: 'Pass the Learning Quests (the single quest badges stay too).' }),
     F('bip', 'BIP Breakthrough', '📜', '📜 BIP Breakthrough', 'server', 'bipBadges', 'BIP Breakthrough badges', 1 / 7,
         [], { array: true, fixed: [1, 2, 4, 8, 12], cap: 12, how: 'Earn weekly BIP Breakthrough badges (one BIP a week; the single BIP badges stay too).' }),
-    F('badge_collector', 'Badge Collector', '🏅', '🏆 Milestones', 'server', 'payingBadgeCount', 'badges and tiers earned', 5 / 7,
+    F('badge_collector', 'Badge Collector', '🎖️', '🏆 Milestones', 'server', 'payingBadgeCount', 'badges and tiers earned', 5 / 7,
         [['jack_of_all', 25], ['hall_of_fame', 50], ['the_archive', 100], ['genesis_block', 150], ['satoshis_ghost', 200], ['block_250', 250], ['the_hodler', 300], ['satoshis_covenant', 350], ['satoshis_cipher', 400]],
         { days: true, awards: true, how: 'Earn badges and badge tiers that pay XP.' }),
     // ---- live already ----
     F('tctv_watch', 'Timechain TV Watcher', '📺', '📺 Timechain TV', 'live', 'tctvLifetimeSeconds', 'min watched', 20,
         [['tctv_tuned_in', 10], ['tctv_couch_potato', 60], ['tctv_binge_watcher', 300], ['tctv_couch_king', 1440], ['tctv_satellite', 6000]],
         { liveTiers: [10, 300, 6000, 30000, 126000], liveXp: [10, 150, 1000, 2500, 5000], fieldUnit: 60, how: 'Watch Timechain TV while signed in. Verified by the server, up to 3 hours a day.' }),
+    F('spark_citizen', 'Spark Citizen', '🏰', '🏰 Citadel Spark', 'live', 'sparkCitizenCount', 'days', 5 / 7,
+        [], { collection: 'col_builder', days: true, liveTiers: [1, 3, 7, 14, 28], liveXp: [10, 30, 100, 250, 500], how: 'Watch the in-app Citadel Spark teaser while signed in. The server credits one watch per day.' }),
     // ---- verified by a server job ----
-    F('pow_km', 'Proof of Walk', '🚶', '🚶 Proof of Walk', 'verified', null, 'km walked (Strava)', 3,
+    F('pow_km', 'Proof of Walk', '🥾', '🚶 Proof of Walk', 'verified', null, 'km walked (Strava)', 3,
         [['pow_km_10', 10], ['pow_km_50', 50], ['pow_km_100', 100], ['pow_km_500', 500], ['pow_km_1000', 1000], ['pow_km_5000', 5000]],
         { how: 'Walk with Strava connected. Synced walks count, up to 42 km a day.' }),
     // ---- waiting: named field, no writer yet (later phase) ----
@@ -238,7 +245,7 @@ const FAMILIES = [
         [['sf_lucky_1', 1], ['sf_lucky_5', 5], ['sf_lucky_10', 10], ['sf_lucky_50', 50], ['sf_lucky_100', 100], ['sf_lucky_1000', 1000]], { fixed: [1, 10, 50, 100, 1000], skill: true, how: 'Roll lucky hashes (luck).' }),
     F('sf_unlucky', 'Unlucky Nonce', '🐈‍⬛', '⛏️ Satoshi\'s Favor', 'device', null, 'unlucky hashes', null,
         [['sf_unlucky_1', 1], ['sf_unlucky_5', 5], ['sf_unlucky_10', 10], ['sf_unlucky_50', 50], ['sf_unlucky_100', 100], ['sf_unlucky_1000', 1000]], { fixed: [1, 10, 50, 100, 1000], skill: true, how: 'Roll unlucky hashes (luck).' }),
-    F('beats_comment', 'Reviewer', '⭐', '🎵 Music', 'device', null, 'track comments', 0.3,
+    F('beats_comment', 'Reviewer', '🗨️', '🎵 Music', 'device', null, 'track comments', 0.3,
         [['beats_comment_1', 1]], { how: 'Comment on Bitcoin Beats tracks.' }),
     F('market_saved', 'Wishlist', '❤️‍🔥', '🛒 Marketplace', 'device', null, 'items saved', 0.2,
         [['market_saved_5', 5]], { how: 'Save items on Lightning Mart.' }),
@@ -248,17 +255,17 @@ const FAMILIES = [
         [], { cap: 80, how: 'Solve the chess puzzles (find checkmate).' }),
     // ---- new families from the Nov 20 gap audit (later phase: new counters) ----
     F('tctv_pot', 'TCTV Pot Regular', '🍯', '📺 Timechain TV', 'new', 'tctvPotDaysQualified', 'days qualified for the pot', 0.5,
-        [], { days: true, serverSource: 'tctvDripLogic.js payout (count once per qualified day)', how: 'Qualify for the Timechain TV sats pot on different days.' }),
+        [], { collection: 'col_foresight', days: true, serverSource: 'tctvDripLogic.js payout (count once per qualified day)', how: 'Qualify for the Timechain TV sats pot on different days.' }),
     F('flashcards', 'Flashcard Scholar', '🃏', '🧠 Knowledge', 'new', 'flashcardDecksDone', 'unique decks finished', 0.3,
-        [], { cap: 17, fixed: [1, 3, 7, 12, 17], serverSource: 'raid flashcard completion path (dedup per deck)', how: 'Finish different flashcard decks.' }),
+        [], { collection: 'col_fitness', cap: 17, fixed: [1, 3, 7, 12, 17], serverSource: 'raid flashcard completion path (dedup per deck)', how: 'Finish different flashcard decks.' }),
     F('community_challenge', 'Community Challenger', '🏟️', '💪 Daily Quest Hub', 'new', 'communityChallengeWeeks', 'challenge weeks joined', 1 / 7,
-        [['weekly_hero', 1]], { fixed: [1, 2, 4, 12, 52], serverSource: 'Quest Hub weekly challenge (server participant stamp, once per week)', how: 'Contribute to the weekly community challenge.' }),
+        [['weekly_hero', 1]], { collection: 'col_irl', fixed: [1, 2, 4, 12, 52], serverSource: 'Quest Hub weekly challenge (server participant stamp, once per week)', how: 'Contribute to the weekly community challenge.' }),
     F('sats_vs_bits', 'Sats vs Bits Voter', '⚖️', '🏆 Milestones', 'new', 'satsVsBitsDays', 'days voted', 5 / 7,
-        [], { days: true, serverSource: 'sats-vs-bits vote callable (count once per day)', how: 'Vote in Sats vs Bits (once a day counts).' }),
+        [], { collection: 'col_foresight', days: true, serverSource: 'sats-vs-bits vote callable (count once per day)', how: 'Vote in Sats vs Bits (once a day counts).' }),
     F('nook_use', 'Tool User', '🧰', '🎟️ Raffle & Nook', 'new', 'nookItemsUsed', 'Nook items used', 0.2,
-        [], { serverSource: 'nookShop.js / doubleXp.js / booster activation (count on use, not purchase)', how: 'Use Nook items (boosters, hints, Double XP).' }),
+        [], { collection: 'col_builder', serverSource: 'nookShop.js / doubleXp.js / booster activation (count on use, not purchase)', how: 'Use Nook items (boosters, hints, Double XP).' }),
     F('buddy', 'Bitcoin Buddy', '🫂', '💬 Social', 'new', 'buddySessions', 'buddy sessions', 0.1,
-        [], { serverSource: 'bitcoin-buddy match + session record on the server (no self-match, no instant unmatch)', how: 'Meet with your Bitcoin Buddy (the first match is Bronze).' }),
+        [], { collection: 'col_irl', serverSource: 'bitcoin-buddy match + session record on the server (no self-match, no instant unmatch)', how: 'Meet with your Bitcoin Buddy (the first match is Bronze).' }),
 ];
 
 // Flex per-action (30 actions x 8 old milestones = 240 badges) -> 30 families.
@@ -271,8 +278,8 @@ const FLEX_ACTIONS = [
     ['fast', '⏱️', 'Intermittent Fast'], ['walk', '🚶', 'Walk 10k Steps'], ['journal', '📝', 'Journal Today'], ['meditate', '🧘', 'Meditate'],
     ['teach', '🗣️', 'Orange-Pill Someone'], ['water', '💧', 'Drink Water'], ['gratitude', '🙏', 'Gratitude Practice'], ['verify', '🔍', 'Verify a Transaction'],
     ['focus', '🐍', 'Focus Mode'], ['risk', '💣', 'Risk Assessment'], ['pattern', '🧩', 'Pattern Recognition'], ['findq', '🏦', 'Spot the FED'],
-    ['noleverage', '🧮', 'Avoid Leverage'], ['gunrange', '🎯', 'Gun Range'], ['sellchairs', '🪑', 'Sell Your Chairs'], ['starebtc', '📈', 'Stare at the Price'],
-    ['itoldyou', '🙏', 'I Told You So'], ['pumpndump', '📉', 'Observe a Pump & Dump'],
+    ['noleverage', '🧮', 'Avoid Leverage'], ['gunrange', '🎯', 'Gun Range'], ['sellchairs', '🪑', 'Sell Your Chairs'], ['starebtc', '🕯️', 'Stare at the Price'],
+    ['itoldyou', '🗯️', 'I Told You So'], ['pumpndump', '📉', 'Observe a Pump & Dump'],
 ];
 FLEX_ACTIONS.forEach(function (a) {
     FAMILIES.push(F('flex_' + a[0], 'Flex: ' + a[2], a[1], '💪 Flex Per-Action', 'flex', null, 'times claimed', 0.3,
@@ -292,7 +299,7 @@ const EXEMPT = {
 
 // One-and-done badges recommended by the gap audit (not tiered).
 const NEW_SINGLES = [
-    { id: 'signal_subscriber', name: 'Signal Subscriber', emoji: '📰', field: 'newsletterOptIn', desc: 'Opted in to The Signal newsletter', phase: 'P1 (field already written)' },
+    { id: 'signal_subscriber', collection: 'col_profile', name: 'Signal Subscriber', emoji: '📰', field: 'newsletterOptIn', desc: 'Opted in to The Signal newsletter', phase: 'P1 (field already written)' },
 ];
 
 const NICE = [1, 2, 3, 4, 5, 7, 10, 15, 20, 25, 30, 40, 50, 60, 75, 90, 100, 120, 150, 175, 200, 250, 300, 350, 400, 500, 600, 750, 900, 1000];
@@ -356,7 +363,7 @@ function resolved() {
             id: fam.id, label: fam.label, emoji: fam.emoji, cat: fam.cat, kind: fam.kind, field: fam.field,
             unit: fam.unit, how: fam.how || '', tiers: tiers, xp: xp, ot: TIER_OT.slice(),
             legacy: legacy, skill: !!fam.skill, cap: fam.cap || null, array: !!fam.array, awards: !!fam.awards,
-            fieldUnit: fam.fieldUnit || 1,
+            fieldUnit: fam.fieldUnit || 1, collection: fam.collection || null,
             normalized: fam.liveTiers ? thresholds(fam) : null,
         };
     });

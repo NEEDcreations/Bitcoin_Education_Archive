@@ -18,6 +18,7 @@ const { checkRouteFees } = require('./favorBlockClaims');
 const { NWCClient } = require('@getalby/sdk');
 const { updatePeerLevelAfterGift } = require('./peerLevel');
 const faucetGuard = require('./faucetGuard');
+const age18Sats = require('./age18Sats');
 const payFailGuard = require('./payFailGuard');
 const { rollCipherReward, satsDisposition, ALLOWED_SATS_AMOUNTS } = require('./cipherReward');
 const {
@@ -50,6 +51,7 @@ const {
     adminClaimFlag,
 } = require('./cipherClaim');
 const { planShoutout, applyShoutoutCap, shoutoutDocId } = require('./shoutout');
+const sitewideCaps = require('./sitewideCaps');
 const { publishShoutoutOnce } = require('./shoutoutPublish');
 const { mirrorShoutoutOnce } = require('./telegramBridge');
 
@@ -762,15 +764,23 @@ const decryptCipher = functionsV1.https.onCall(async (data, context) => {
 
     let applied = null;
     let cipherPointsBefore = 0;
+    let sitewideAlert = null;
 
     await db.runTransaction(async (t) => {
         const cipherDay = getOffsetDateKey();
+        const etDay = sitewideCaps.etDayKey(Date.now());
         const dailyRef = userRef.collection('daily_points').doc(cipherDay);
+        const capsSettingsRef = sitewideCaps.settingsRef(db);
+        const capsDailyRef = sitewideCaps.dailyRef(db, etDay);
+        // Missing cap config -> 30/10 defaults. A get() error aborts
+        // the transaction, so the unlock fails closed.
         const cipherDoc = await t.get(cipherRef);
         const keyDoc = await t.get(keyRef);
         const userDoc = await t.get(userRef);
         const ledgerDoc = await t.get(ledgerRef);
         const dailyDoc = await t.get(dailyRef);
+        const capsSettingsDoc = await t.get(capsSettingsRef);
+        const capsDailyDoc = await t.get(capsDailyRef);
         let openerCreditRef = null;
         let openerCreditSnap = null;
         const openerCreditId = satsMode === 'balance' ? creditDocId(cipherId, 'opener') : '';
@@ -805,6 +815,19 @@ const decryptCipher = functionsV1.https.onCall(async (data, context) => {
         const decToday = decDate === today ? (user.ciphersDecryptedToday || 0) : 0;
         if (decToday >= CIPHER_OPENS_PER_DAY) {
             throw httpsError('resource-exhausted', 'Daily cipher limit reached (21 per day). Come back tomorrow!');
+        }
+        const capSettings = sitewideCaps.settingsFromDoc(capsSettingsDoc.exists ? capsSettingsDoc.data() : null);
+        const capDay = sitewideCaps.dayFromSnap(capsDailyDoc);
+        const unlockPlan = sitewideCaps.planUnlock(capDay.unlocks, capSettings.unlockCap);
+        if (!unlockPlan.ok) {
+            throw new functionsV1.https.HttpsError('resource-exhausted', sitewideCaps.CAP_HIT_MESSAGE, {
+                code: sitewideCaps.CAP_CARD.code,
+                title: sitewideCaps.CAP_CARD.title,
+                body: sitewideCaps.CAP_CARD.body,
+                secondary: sitewideCaps.CAP_CARD.secondary,
+                button: sitewideCaps.CAP_CARD.button,
+                capCard: true,
+            });
         }
 
         const userUpdate = {
@@ -1022,6 +1045,8 @@ const decryptCipher = functionsV1.https.onCall(async (data, context) => {
         t.update(cipherRef, { status: 'opened', openedAt: now, openedBy: uid });
         t.update(keyRef, { status: 'consumed', consumedAt: now });
         t.update(userRef, userUpdate);
+        t.set(capsDailyRef, { unlocks: unlockPlan.usedAfter, day: etDay }, { merge: true });
+        sitewideAlert = sitewideCaps.unlockAlert(unlockPlan, etDay);
 
         cipherPointsBefore = user.points || 0;
         applied = {
@@ -1041,6 +1066,13 @@ const decryptCipher = functionsV1.https.onCall(async (data, context) => {
             } : null,
         };
     });
+
+    if (sitewideAlert) {
+        try {
+            const payoutAlerts = require('./payoutAlerts');
+            await payoutAlerts.emit({ db: db, admin: admin }, sitewideAlert);
+        } catch (e) { console.warn('[decryptCipher] sitewide cap alert', e.message); }
+    }
 
     if (applied && applied.keySentBy && applied.keySentBy !== uid) {
         try {
@@ -1180,12 +1212,22 @@ async function _resolvePrizeInvoice(invoice, lightningAddress, amount) {
     return bolt;
 }
 
-const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, secrets: [deletionHmacSecret, nwcUrlSecret], serviceAccount: runtimeSa('claimCipherWin') }).https.onCall(async (data, context) => {
+// Sats need a confirmed 18+ answer. Read first, ahead of the wallet and other
+// checks, so an unconfirmed player is sent to the age prompt. The claim
+// transaction checks again and is the authoritative gate.
+async function age18Precheck(uid) {
+    const snap = await db.collection('users').doc(uid).get();
+    return age18Sats.assess(snap.exists ? snap.data() : null);
+}
+
+const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, enforceAppCheck: true, secrets: [deletionHmacSecret, nwcUrlSecret], serviceAccount: runtimeSa('claimCipherWin') }).https.onCall(async (data, context) => {
     const secondFactor = require('./secondFactor');
     await secondFactor.requireSecondFactor(secondFactor.stamp(data, context));
     const uid = requireUser(context);
     const winId = (data.winId || '').toString().trim();
     if (!winId || winId.length > 128) throw httpsError('invalid-argument', 'Invalid win');
+    const preAge18 = await age18Precheck(uid);
+    if (!preAge18.ok) throw age18Sats.errorFor(functionsV1.https.HttpsError, preAge18);
     if (!nwcUrl()) throw httpsError('failed-precondition', 'Prize wallet is not configured yet. Phil can pay this from the admin list.');
     const accountTombstone = require('./accountTombstone');
     const emailChange = require('./emailChange');
@@ -1222,7 +1264,13 @@ const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, secrets: [dele
         throw httpsError('failed-precondition', 'Try again later.');
     }
     const payoutGate = await emailChange.beginPayout(db, admin.auth(), uid, authUser, Date.now(), (context.auth && context.auth.token) || {}, true);
+    if (payoutGate && payoutGate.unavailable) throw httpsError('unavailable', payoutGate.error || 'Try again later.');
     if (!payoutGate.ok) throw httpsError('failed-precondition', payoutGate.error);
+    // Claims age-gate hardening: later of Auth creation and users.realAccountAt.
+    const realAge = payoutGate.age || { ageKnown: false, ageDays: 0 };
+    ageKnown = ageKnown && realAge.ageKnown;
+    ageDays = realAge.ageKnown ? Math.min(ageDays, realAge.ageDays) : 0;
+    const ageSource = realAge.ageSource;
     const looked = payoutGate.tomb || { configured: false, summary: accountTombstone.emptySummary() };
     if (looked.configured && looked.summary && (looked.summary.banned || looked.summary.satsDisabled || looked.summary.ledgerBanned)) {
         await accountTombstone.applyIdentityFlags(db, uid, looked.summary);
@@ -1249,6 +1297,9 @@ const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, secrets: [dele
         }
         isFactionPrize = factionPrize;
         const userRow = userDoc.exists ? (userDoc.data() || {}) : {};
+        // Sats need a confirmed 18+ answer. Refused before the win flips to 'paying'.
+        const age18 = age18Sats.assess(userRow);
+        if (!age18.ok) throw age18Sats.errorFor(functionsV1.https.HttpsError, age18);
         if (Number(userRow.satsHold) > Date.now()) {
             throw httpsError('failed-precondition', 'Sats withdrawals are paused on this account. Try again later.');
         }
@@ -1260,6 +1311,7 @@ const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, secrets: [dele
             emailVerified: verifiedAuthEmail || verifiedTokenEmail === true,
             ageKnown: ageKnown,
             ageDays: ageDays,
+            ageSource: ageSource,
             satsDisabled: userRow.satsDisabled === true || tombSatsDisabled,
             ledgerBanned: (ledgerDoc.exists && ledgerDoc.data().banned === true) || tombLedgerBanned,
         });
@@ -1760,6 +1812,8 @@ const claimCipherSats = functionsV1.runWith({
     const secondFactor = require('./secondFactor');
     await secondFactor.requireSecondFactor(secondFactor.stamp(data, context));
     const uid = requireUser(context);
+    const preAge18 = await age18Precheck(uid);
+    if (!preAge18.ok) return age18Sats.responseFor(preAge18);
     if (!nwcUrl()) throw httpsError('failed-precondition', 'Prize wallet is not configured yet.');
     const accountTombstone = require('./accountTombstone');
     const emailChange = require('./emailChange');
@@ -1776,7 +1830,7 @@ const claimCipherSats = functionsV1.runWith({
         authUser = await admin.auth().getUser(uid);
         const created = new Date(authUser.metadata.creationTime).getTime();
         if (Number.isFinite(created)) {
-            ageDays = accountTombstone.effectiveAgeDays(Math.floor((Date.now() - created) / 86400000), null);
+            ageDays = Math.floor((Date.now() - created) / 86400000);
             ageKnown = true;
         }
     } catch (e) {
@@ -1787,14 +1841,18 @@ const claimCipherSats = functionsV1.runWith({
         throw httpsError('failed-precondition', 'Try again later.');
     }
     const payoutGate = await emailChange.beginPayout(db, admin.auth(), uid, authUser, Date.now(), (context.auth && context.auth.token) || {}, true);
+    if (payoutGate && payoutGate.unavailable) throw httpsError('unavailable', payoutGate.error || 'Try again later.');
     if (!payoutGate.ok) throw httpsError('failed-precondition', payoutGate.error);
     const looked = payoutGate.tomb || { configured: false, summary: accountTombstone.emptySummary() };
     if (looked.configured && looked.summary && (looked.summary.banned || looked.summary.satsDisabled || looked.summary.ledgerBanned)) {
         await accountTombstone.applyIdentityFlags(db, uid, looked.summary);
     }
-    if (looked.summary && Number.isFinite(Number(looked.summary.ageDays))) {
-        ageDays = accountTombstone.effectiveAgeDays(ageDays, looked.summary);
-    }
+    // Claims age-gate hardening: raw Auth age, or less when users.realAccountAt
+    // is later. Deleted-account (tombstone) age is no longer credited.
+    const realAge = payoutGate.age || { ageKnown: false, ageDays: 0 };
+    ageKnown = ageKnown && realAge.ageKnown;
+    ageDays = realAge.ageKnown ? Math.min(ageDays, realAge.ageDays) : 0;
+    const ageSource = realAge.ageSource;
     tombSatsDisabled = !!(looked.summary && looked.summary.satsDisabled);
     tombLedgerBanned = !!(looked.summary && looked.summary.ledgerBanned);
 
@@ -1814,6 +1872,7 @@ const claimCipherSats = functionsV1.runWith({
 
     let reserved = null;
     let denial = '';
+    let age18Denial = null;
     await db.runTransaction(async (t) => {
         const userSnap = await t.get(userRef);
         const ledgerSnap = await t.get(ledgerRef);
@@ -1824,6 +1883,13 @@ const claimCipherSats = functionsV1.runWith({
         const configSnap = await t.get(configRef);
         if (!userSnap.exists) throw httpsError('not-found', 'User not found');
         const user = userSnap.data() || {};
+        // Sats need a confirmed 18+ answer. Checked before the attempt counter
+        // or any reservation is written, so a refused claim leaves no trace.
+        const age18 = age18Sats.assess(user);
+        if (!age18.ok) {
+            age18Denial = age18;
+            return;
+        }
         const saved = faucetGuard.normalizeLightningAddress(user.lightningAddress || user.lightning || user.lnAddress || '');
         let addrSnap = null;
         if (saved && saved.indexOf('/') === -1 && saved.length <= 300) {
@@ -1855,6 +1921,7 @@ const claimCipherSats = functionsV1.runWith({
             emailVerified: verifiedAuthEmail || verifiedTokenEmail === true,
             ageKnown: ageKnown,
             ageDays: ageDays,
+            ageSource: ageSource,
             satsDisabled: user.satsDisabled === true || tombSatsDisabled,
             ledgerBanned: (ledgerSnap.exists && ledgerSnap.data().banned === true) || tombLedgerBanned,
             profileBanned: user.banned === true || !!user.ban_reason,
@@ -1945,6 +2012,7 @@ const claimCipherSats = functionsV1.runWith({
         };
     });
 
+    if (age18Denial) return age18Sats.responseFor(age18Denial);
     if (!reserved) return { success: false, error: denial || UNAVAILABLE };
 
     let invoice = '';

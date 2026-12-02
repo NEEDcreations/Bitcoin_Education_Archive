@@ -12,6 +12,7 @@
   .hero { background: linear-gradient(135deg, rgba(247,147,26,0.12), rgba(99,102,241,0.08)); border-bottom: 1px solid var(--border); padding: 48px 24px 40px; text-align: center; }
   .hero-icon { font-size: 3rem; margin-bottom: 12px; }
   .hero h1 { font-size: 2rem; font-weight: 900; color: var(--text); margin-bottom: 6px; }
+  .hero-version { color: var(--accent); font-size: 0.85rem; font-weight: 700; margin: 8px 0 0; letter-spacing: 0.02em; }
   .hero .sub { color: var(--muted); font-size: 0.9rem; }
   .hero .site-link { display: inline-block; margin-top: 16px; padding: 8px 20px; background: var(--accent); color: #fff; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 0.85rem; }
   .container { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
@@ -22,6 +23,9 @@
   .patch-badge.prev { background: linear-gradient(135deg, #475569, #334155); }
   .patch-title { font-size: 1.2rem; font-weight: 800; color: var(--text); }
   .patch-date { color: var(--faint); font-size: 0.78rem; margin-top: 2px; }
+  .patch-version { color: var(--muted); font-size: 0.75rem; font-weight: 700; margin-top: 2px; }
+  .patch-badge.coming { background: linear-gradient(135deg, #6366f1, #4338ca); }
+  .coming-soon-title { font-size: 1.2rem; font-weight: 800; color: var(--text); margin: 0; }
   .patch-body { padding: 20px 24px; }
   .section-label { font-size: 0.65rem; font-weight: 800; color: var(--faint); text-transform: uppercase; letter-spacing: 1px; margin: 16px 0 8px; }
   .section-label:first-child { margin-top: 0; }
@@ -82,19 +86,57 @@
 <div class="hero">
   <div class="hero-icon">🦌⚡</div>
   <h1>Patch Notes</h1>
+  <p class="hero-version" id="pnAppVersion" data-sw-cache="v2748">App version <span id="pnAppVersionNum">v2748</span></p>
   <p class="sub">What changed, one week at a time</p>
 </div>
 
 <div class="container">
   <p class="intro">Newest week first. Each week is named for its biggest change. Open one for the highlights.</p>
 
-  <details class="patch" id="week-2026-11-20" open style="border-color:rgba(247,147,26,0.4);box-shadow:0 0 32px rgba(247,147,26,0.08);">
+  <details class="patch" id="week-2026-11-28" open style="border-color:rgba(247,147,26,0.4);box-shadow:0 0 32px rgba(247,147,26,0.08);">
     <summary class="patch-header" style="background:linear-gradient(135deg,rgba(247,147,26,0.08),transparent);">
       <div style="flex:1;">
-        <h2 class="patch-title" style="font-size:1.35rem;">Faster Loads + Timelines</h2>
-        <div class="patch-date">November 20, 2026</div>
+        <h2 class="patch-title" style="font-size:1.35rem;">18+ Check + Faster Loads</h2>
+        <div class="patch-date">November 28, 2026</div>
       </div>
       <div class="patch-badge">Latest</div>
+    </summary>
+    <div class="patch-body">
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">New and returning players get a Quick age check. Tap I'm 18 or older and the answer is saved, so you won't be asked again. You can keep playing and learning either way. If you skip it, it can come back on a later visit.</div></div>
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">Earning sats now requires confirming you're 18 or older. If you haven't confirmed yet, you'll see the prompt on your next claim. Your existing balance stays safe. Players under 18 can't earn sats. If you say you're under 18, the parent or guardian checkbox can't be skipped.</div></div>
+      <div class="item"><span class="tag perf">PERF</span><div class="item-text">The app should feel seconds faster on phones, especially on a first visit. New visitors no longer load the app twice, and more of the home screen holds its space so the page jumps less while it loads.</div></div>
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">The Citadels tab now says Launching January 3, 2027, with a teaser, photos, and a waitlist signup. The waitlist page is updated too. Signed-in players may also see a short Citadel Spark survey on Home. Eligible accounts get 25 OrangeTix, once, for sending it.</div></div>
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">Only Bitcoin Quest Originals count toward the daily Timechain TV watch task, lifetime watch badges, and the pot. Other videos stay playable but don't count. You can share a Timechain TV channel, and a live block height sits next to Blocksurf.</div></div>
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">If rewards are busy, a Busy right now card asks you to try again later. You can still play and learn in the meantime.</div></div>
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">You can start a DM by searching a username and go back to the list. Beats Discover adds filters, tags, and upload dates. The Quests, PvP, and Predictions leaderboards have sort options. Usernames, including GGs handles, are tappable profile tags. Late Maxi referrals show on the Invites card. Nacho Favor announcements get a Start hashing button. The emoji picker has waving-hand search and a Recent tab. Search all topics sits just above the topics list, and the desktop chat panel is taller. If you sign up with an email link and don't have a name yet, you'll be asked to pick a username. In-app search, Nacho, and the FAQ were refreshed, with a clearer FAQ layout.</div></div>
+      <div class="item"><span class="tag fix">FIX</span><div class="item-text">Tipping uses your Settings wallet and asks before it pays. The friends in distress warning now opens in front of DMs, Global Chat, and the forum. The Beats App Profile tab was fixed. Opening gifts and checking keys should feel quicker.</div></div>
+    </div>
+  </details>
+
+  <!-- Coming soon sits under the Latest entry. Fill #pnUpcomingList with a JSON
+       array of strings (or { "text": "..." } objects) to publish items. Leave
+       the array empty to keep this section hidden. When adding a new Latest
+       week, keep this block directly under that entry, or the page script will
+       move it there. Set data-version="vNNNN" on a details.patch when that
+       week's service worker pin is recorded; omit it when the pin is unknown. -->
+  <script type="application/json" id="pnUpcomingList">[]</script>
+  <section class="patch coming-soon" id="comingSoonPatch" hidden>
+    <div class="patch-header">
+      <div>
+        <h2 class="coming-soon-title">Coming soon</h2>
+      </div>
+      <div class="patch-badge coming">Coming soon</div>
+    </div>
+    <div class="patch-body" id="comingSoonBody"></div>
+  </section>
+
+  <details class="patch" id="week-2026-11-20">
+    <summary class="patch-header">
+      <div style="flex:1;">
+        <h2 class="patch-title">Faster Loads + Timelines</h2>
+        <div class="patch-date">November 20, 2026</div>
+      </div>
+      <div class="patch-badge prev">Previous</div>
     </summary>
     <div class="patch-body">
       <div class="item"><span class="tag perf">PERF</span><div class="item-text">Rolling out soon after November 25: the app should feel seconds faster on phones, especially on a first visit. New visitors will no longer load the app twice, images will be much smaller, features will load only when you open them, and pages will stop jumping while they load. Return visits after an update should stay quick, the app code will be smaller, and the app will do less background work.</div></div>
@@ -395,8 +437,107 @@
 </div>
 
 <footer>
-  Bitcoin Education Archive · <a href="https://bitcoineducation.quest">bitcoineducation.quest</a> · Built by Bitcoiners, for Bitcoiners 🟠
+  Bitcoin Education Archive · <a href="https://bitcoineducation.quest">bitcoineducation.quest</a> · <a href="/#privacy-choices">Your Privacy Choices</a> · Built by Bitcoiners, for Bitcoiners 🟠
 </footer>
+<script>
+(function(){
+  var VERSION_RE = /CACHE_NAME\s*=\s*'btc-archive-(v\d+)'/;
+
+  function applyCurrentVersion(version) {
+    var el = document.getElementById('pnAppVersion');
+    var num = document.getElementById('pnAppVersionNum');
+    var v = String(version || '').trim();
+    if (!el || !num || !/^v\d+$/.test(v)) return;
+    num.textContent = v;
+    el.setAttribute('data-sw-cache', v);
+    el.hidden = false;
+  }
+
+  function applyEntryVersions() {
+    var patches = document.querySelectorAll('details.patch');
+    for (var i = 0; i < patches.length; i++) {
+      var d = patches[i];
+      var v = String(d.getAttribute('data-version') || '').trim();
+      var slot = d.querySelector('.patch-version');
+      if (!/^v\d+$/.test(v)) {
+        if (slot) { slot.textContent = ''; slot.hidden = true; }
+        continue;
+      }
+      if (!slot) {
+        var date = d.querySelector('.patch-date');
+        if (!date || !date.parentNode) continue;
+        slot = document.createElement('div');
+        slot.className = 'patch-version';
+        date.parentNode.insertBefore(slot, date.nextSibling);
+      }
+      slot.textContent = v;
+      slot.hidden = false;
+    }
+  }
+
+  function readUpcoming() {
+    if (Array.isArray(window.PN_UPCOMING)) return window.PN_UPCOMING;
+    var hook = document.getElementById('pnUpcomingList');
+    if (!hook) return [];
+    try {
+      var data = JSON.parse(hook.textContent || '[]');
+      return Array.isArray(data) ? data : [];
+    } catch (err) { return []; }
+  }
+
+  function itemText(item) {
+    if (typeof item === 'string') return item.trim();
+    if (item && typeof item.text === 'string') return item.text.trim();
+    return '';
+  }
+
+  function renderComingSoon() {
+    var box = document.getElementById('comingSoonPatch');
+    var body = document.getElementById('comingSoonBody');
+    var latest = document.querySelector('details.patch');
+    if (!box || !body) return;
+    if (latest && box.previousElementSibling !== latest) latest.after(box);
+    var items = readUpcoming().map(itemText).filter(Boolean);
+    body.textContent = '';
+    if (!items.length) { box.hidden = true; return; }
+    for (var i = 0; i < items.length; i++) {
+      var row = document.createElement('div');
+      row.className = 'item';
+      var tag = document.createElement('span');
+      tag.className = 'tag feat';
+      tag.textContent = 'SOON';
+      var text = document.createElement('div');
+      text.className = 'item-text';
+      text.textContent = items[i];
+      row.appendChild(tag);
+      row.appendChild(text);
+      body.appendChild(row);
+    }
+    box.hidden = false;
+  }
+
+  window._pnPatchNotes = {
+    applyCurrentVersion: applyCurrentVersion,
+    applyEntryVersions: applyEntryVersions,
+    renderComingSoon: renderComingSoon,
+    readUpcoming: readUpcoming
+  };
+
+  var hero = document.getElementById('pnAppVersion');
+  if (hero) applyCurrentVersion(hero.getAttribute('data-sw-cache') || '');
+  applyEntryVersions();
+  renderComingSoon();
+
+  if (typeof fetch === 'function') {
+    fetch('/sw.js', { cache: 'no-cache' }).then(function (res) {
+      return res && res.ok ? res.text() : '';
+    }).then(function (text) {
+      var match = String(text || '').match(VERSION_RE);
+      if (match) applyCurrentVersion(match[1]);
+    }).catch(function () {});
+  }
+})();
+</script>
 <script>
 (function(){
   function openHash(){var id=decodeURIComponent(location.hash.slice(1));if(!id)return;var el=document.getElementById(id);var d=el&&el.closest('details');if(d){d.open=true;el.scrollIntoView();}}

@@ -149,17 +149,17 @@ test('tier icons exist as SVGs with unique gradient ids', () => {
 });
 
 // ---------- phase 0: nothing changes on the server ----------
-test('phase 0: only Timechain TV pays tiers; older badges still pay', () => {
+test('phase 0: only the live families (Timechain TV Watcher, Spark Citizen) pay tiers; older badges still pay', () => {
     assert.strictEqual(tiers.CONSOLIDATION_PHASE, 0);
-    assert.deepStrictEqual(Object.keys(tiers.ACTIVE), ['tctv_watch']);
+    assert.deepStrictEqual(Object.keys(tiers.ACTIVE), ['tctv_watch', 'spark_citizen']);
     ['chat_100', 'streak_30', 'pvp_25', 'explorer_25'].forEach((id) => {
         const r = rules.ruleFor(id);
         assert.ok(r && !r.retired && !r.cosmetic && r.xp > 0 && r.source, id);
     });
     assert.strictEqual(tiers.legacyOf('chat_100'), null);
 });
-test('phase 0: collections still only include Timechain TV', () => {
-    assert.deepStrictEqual(tiers.COLLECTION_FAMILIES, ['tctv_watch']);
+test('phase 0: collections still only include the live families (Timechain TV Watcher, Spark Citizen)', () => {
+    assert.deepStrictEqual(tiers.COLLECTION_FAMILIES, ['tctv_watch', 'spark_citizen']);
 });
 test('awardBadge refuses retired ids before any XP or ticket write', () => {
     const src = read('functions/src/awardBadge.js');
@@ -171,7 +171,9 @@ test('awardBadge refuses retired ids before any XP or ticket write', () => {
 // ---------- grandfather backfill ----------
 test('backfill covers staged families and is still dry-run by default', () => {
     const fams = backfill.backfillFamilies();
-    assert.ok(fams.indexOf('tctv_watch') !== -1 && fams.indexOf('chat') !== -1 && fams.indexOf('pow_km') !== -1);
+    assert.ok(fams.indexOf('chat') !== -1 && fams.indexOf('pow_km') !== -1);
+    // Live families pay through their own server path; a 0-XP record could take XP a player is owed.
+    assert.ok(fams.indexOf('tctv_watch') === -1 && fams.indexOf('spark_citizen') === -1, fams.join(','));
     assert.deepStrictEqual(backfill.parseArgs([]).apply, false);
     assert.deepStrictEqual(backfill.parseArgs(['--apply']).apply, false);
     assert.strictEqual(backfill.parseArgs(['--apply', '--confirm=GRANDFATHER']).apply, true);
@@ -224,7 +226,7 @@ test('phase 1: server families activate; older ids retire and stop paying', () =
     assert.ok(r.retired && r.retired.family === 'chat' && r.source === null, JSON.stringify(r));
     assert.strictEqual(r1.isCosmeticId('pow_km_t1'), false, 'pow_ prefix fix');
     assert.strictEqual(r1.ruleFor('tctv_binge_watcher') && r1.ruleFor('tctv_binge_watcher').retired, null, 'tctv older ids untouched');
-    assert.deepStrictEqual(t1.COLLECTION_FAMILIES, ['tctv_watch']);
+    assert.deepStrictEqual(t1.COLLECTION_FAMILIES, ['tctv_watch', 'spark_citizen']);
     const info = t1.tierInfo('chat_t2');
     assert.strictEqual(info.field, 'chatCount');
 
@@ -324,6 +326,66 @@ test('resets.html categories start collapsed on phones', () => {
 test('resets.html badge copy uses textContent only (no innerHTML)', () => {
     const m = /<script data-badges>([\s\S]*?)<\/script>/.exec(read('resets.html'));
     assert.ok(!/innerHTML|insertAdjacentHTML|document\.write/.test(m[1]));
+});
+
+
+// ---------- Dec 2 additions ----------
+test('every five-tier family has its own icon (no two share an emoji)', () => {
+    const seen = {};
+    all.forEach((f) => { assert.ok(!seen[f.emoji], f.id + ' shares ' + f.emoji + ' with ' + seen[f.emoji]); seen[f.emoji] = f.id; });
+    ['bronze', 'silver', 'gold', 'platinum', 'diamond'].forEach((k) => assert.ok(fs.existsSync(path.join(root, 'assets/badge-tiers/' + k + '.svg')), k));
+});
+test('Spark Citizen is a live five-tier family with its live ladder (1/3/7/14/28 days, 10/30/100/250/500 XP, +5/+21 OT)', () => {
+    const f = byId.spark_citizen;
+    assert.ok(f && f.kind === 'live');
+    assert.deepStrictEqual(f.tiers, [1, 3, 7, 14, 28]);
+    assert.deepStrictEqual(f.xp, [10, 30, 100, 250, 500]);
+    assert.deepStrictEqual(f.ot, [0, 0, 0, 5, 21]);
+    assert.ok(tiers.ACTIVE.spark_citizen && tiers.ACTIVE.tctv_watch, 'both live families still active at phase 0');
+    assert.deepStrictEqual(tiers.ACTIVE.spark_citizen.tiers, [[1, 10], [3, 30], [7, 100], [14, 250], [28, 500]]);
+});
+test('proposed collections for new feature families narrow the spread and respect the 15 cap', () => {
+    const doc = require('../functions/src/collection-groups.json');
+    const counts = {}; doc.groups.forEach((g) => { counts[g.id] = g.badgeIds.length; });
+    const before = Object.values(counts);
+    const props = all.filter((f) => f.collection).map((f) => f.collection).concat(fam.NEW_SINGLES.filter((s) => s.collection).map((s) => s.collection));
+    assert.ok(props.length >= 7);
+    props.forEach((c) => { assert.ok(counts[c] !== undefined, c); counts[c] += 1; });
+    const after = Object.values(counts);
+    assert.ok(after.every((n) => n <= doc.maxBadges), 'cap');
+    assert.ok(Math.max(...after) - Math.min(...after) < Math.max(...before) - Math.min(...before), 'spread narrows');
+    ['col_learning', 'col_daily_habits', 'col_mining'].forEach((c) => assert.ok(props.indexOf(c) === -1, c + ' is full'));
+});
+test('backfill prints aggregates only (no uid samples) and needs a third switch for live writes', () => {
+    const src = read('functions/scripts/backfill_tier_grandfather.js');
+    assert.ok(!/samples\.push|shortUid\(doc\.id\)/.test(src));
+    assert.ok(src.includes("BQ_GRANDFATHER_LIVE_OK !== 'yes'"));
+});
+test('Nacho answers badge questions from the shared badge-search records', () => {
+    const B = require('../badge-search.js');
+    const recs = [
+        { id: 'chat', name: 'Chatter', emoji: '💬', category: 'Global Chat', desc: 'x', how: 'Send messages in Global Chat.', tierRows: ['Bronze: 1 chat messages · +10 XP'], earned: false, pending: true },
+        { id: 'genesis', name: 'Genesis Reader', desc: 'Read the whitepaper channel', category: '' },
+    ];
+    const a = B.nachoAnswer(recs, 'How do I get the Chatter badge?');
+    assert.ok(a && a.badgeId === 'chat' && a.answer.includes('Send messages in Global Chat.') && a.answer.includes('Bronze'));
+    assert.ok(a.siteAction.includes("showBadgeTiers('chat')"));
+    assert.strictEqual(B.nachoAnswer(recs, 'what is bitcoin'), null);
+    assert.strictEqual(B.nachoAnswer(recs, 'how do badges work'), null);
+    const x = B.nachoAnswer([{ id: 'x', name: '<img src=x onerror=1>', desc: 'd' }], 'what is the img badge');
+    assert.ok(!x || !x.answer.includes('<img'), 'escaped');
+    assert.ok(read('nacho-qa.js').includes('window.BadgeSearch.nachoAnswer(window._badgeSearchRecords()'));
+});
+test('badge search records carry how-to-earn and every tier for each family', () => {
+    const src = read('badges.js');
+    assert.ok(src.includes("how: f.how || ''") && src.includes('tierRows: f.tiers.map('));
+});
+test('missing descriptions are DRAFT rows for Phil, not wired into the app', () => {
+    const d = require('../functions/src/badge-desc-drafts.json');
+    assert.ok(d.rows.length > 0 && d.rows.every((r) => r.status === 'DRAFT'));
+    ['badges.js', 'badge-search.js', 'nacho-qa.js', 'resets.html'].forEach((f) => assert.ok(!read(f).includes('badge-desc-drafts'), f));
+    const fresh = require('../scripts/draft-badge-descriptions.js').build();
+    assert.strictEqual(fresh.count, d.count, 'drafts file is stale: run node scripts/draft-badge-descriptions.js');
 });
 
 if (P1) { try { fs.rmSync(path.dirname(P1), { recursive: true, force: true }); } catch (e) { /* tmp */ } }

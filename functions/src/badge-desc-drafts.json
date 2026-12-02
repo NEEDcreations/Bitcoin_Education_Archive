@@ -1,0 +1,841 @@
+{
+  "note": "DRAFT copy for Phil. Not used by the app until approved.",
+  "count": 104,
+  "rows": [
+    {
+      "id": "archive_builder_t",
+      "name": "Archive Builder",
+      "status": "DRAFT",
+      "draft": "The Builder Set done. You shaped this place. Title unlocked by earning Archive Builder.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "arena_champion_t",
+      "name": "Arena Champion",
+      "status": "DRAFT",
+      "draft": "The Fighter Set complete. Dominant. Title unlocked by earning Arena Champion.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "asic_mode_t",
+      "name": "ASIC Mode",
+      "status": "DRAFT",
+      "draft": "1,000 SF hashes. Dedicated. Title unlocked by earning Mining Rig.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "audiophile_t",
+      "name": "The Audiophile",
+      "status": "DRAFT",
+      "draft": "500 tracks on Bitcoin Beats. Pure devotion. Title unlocked by earning Audiophile.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "beats_maestro_t",
+      "name": "Beats Maestro",
+      "status": "DRAFT",
+      "draft": "The Beats Set complete. Music and Bitcoin forever. Title unlocked by earning Beats Maestro.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "bitcoin_cal_hero_t",
+      "name": "Bitcoin Calendar Hero",
+      "status": "DRAFT",
+      "draft": "All calendar badges. You never miss a Bitcoin holiday. Title unlocked by earning Bitcoin Calendar Hero.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "block_solver",
+      "name": "Block Solver",
+      "status": "DRAFT",
+      "draft": "Cracked the code. Won the sats. Title unlocked by earning Block Solver.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "century_spinner_t",
+      "name": "Century Spinner",
+      "status": "DRAFT",
+      "draft": "100 spins. No shame, only gains. Title unlocked by earning Century Spinner.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "challenge_master_t",
+      "name": "Challenge Master",
+      "status": "DRAFT",
+      "draft": "The Daily Set complete. Every day, every challenge. Title unlocked by earning Challenge Master.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "chancellor",
+      "name": "Chancellor on Brink",
+      "status": "DRAFT",
+      "draft": "50 badges. The banks are already nervous. Title unlocked by earning Chancellor on Brink.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "chat_immortal_t",
+      "name": "Chat Immortal",
+      "status": "DRAFT",
+      "draft": "1,000 messages. You are the chat. Title unlocked by earning Chat Immortal.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "chat_legend",
+      "name": "Chat Legend",
+      "status": "DRAFT",
+      "draft": "The voice of the Archive. Title unlocked by earning Chat Legend.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "community_darling",
+      "name": "Community Darling",
+      "status": "DRAFT",
+      "draft": "50 tips received from the Archive community. Title unlocked by earning Community Darling.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "community_hero_t",
+      "name": "Community Hero",
+      "status": "DRAFT",
+      "draft": "Participated in a weekly community challenge. Showed up. Title unlocked by earning Community Hero.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "community_pillar_t",
+      "name": "Community Pillar",
+      "status": "DRAFT",
+      "draft": "The Social Set done. The Archive runs on people like you. Title unlocked by earning Community Pillar.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "democracy_maxi",
+      "name": "Democracy Maxi",
+      "status": "DRAFT",
+      "draft": "100 polls voted. The voice of reason. Title unlocked by earning Democracy Maxi.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "diamond_hands_100_t",
+      "name": "Diamond Hands",
+      "status": "DRAFT",
+      "draft": "100-day streak. Most quit long ago. Title unlocked by earning Diamond Hands.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "diamond_hands_set_t",
+      "name": "Diamond Hands",
+      "status": "DRAFT",
+      "draft": "The Streak Set finished. Unbreakable. Title unlocked by earning Diamond Hands.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "dj_legend_t",
+      "name": "DJ Legend",
+      "status": "DRAFT",
+      "draft": "50 DJ sets. The decks are your home. Title unlocked by earning DJ Legend.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "double_scholar",
+      "name": "Double Scholar",
+      "status": "DRAFT",
+      "draft": "Bitcoin Scholar AND Protocol Expert. Title unlocked by earning Double Scholar.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "dragon_slayer",
+      "name": "Dragon Slayer",
+      "status": "DRAFT",
+      "draft": "Ten bosses defeated. A true slayer. Title unlocked by earning Dragon Slayer.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "favor_champion_t",
+      "name": "Favor Champion",
+      "status": "DRAFT",
+      "draft": "10× Satoshi's Favor activated. The community owes you. Title unlocked by earning Favor Champion.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "flex_legend_t",
+      "name": "Flex Legend",
+      "status": "DRAFT",
+      "draft": "1,000 Flex actions. Physical and financial sovereignty. Title unlocked by earning Flex Legend.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "forum_legend_t",
+      "name": "Forum Legend",
+      "status": "DRAFT",
+      "draft": "100 forum posts. Your words shaped the debate. Title unlocked by earning Forum Legend.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "full_stack_human_t",
+      "name": "Full Stack Human",
+      "status": "DRAFT",
+      "draft": "Every Flex action done. The complete sovereign. Title unlocked by earning Full Stack Human.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "golden_nonce_t",
+      "name": "Golden Nonce",
+      "status": "DRAFT",
+      "draft": "Hash under 100,000. Almost divine luck. Title unlocked by earning Golden Nonce.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "grand_scholar",
+      "name": "Grand Scholar",
+      "status": "DRAFT",
+      "draft": "All certifications and trails. The complete picture. Title unlocked by earning Grand Scholar.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "hall_of_fame_t",
+      "name": "Hall of Fame",
+      "status": "DRAFT",
+      "draft": "150 badges. A true legend. Title unlocked by earning Hall of Fame.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "hash_god",
+      "name": "Hash God",
+      "status": "DRAFT",
+      "draft": "100,000 hashes. You ARE the network. Title unlocked by earning Hundred Thousand Hashes.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "hash_lord",
+      "name": "Hash Lord",
+      "status": "DRAFT",
+      "draft": "10,000 nonces ground into dust. Title unlocked by earning Hash Lord.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "hive_mind_champion",
+      "name": "Hive Mind Champion",
+      "status": "DRAFT",
+      "draft": "The swarm reached 10,000 first. Bzzzt. Title unlocked by earning Hive Mind Champion.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "hodler_supreme",
+      "name": "HODLer Supreme",
+      "status": "DRAFT",
+      "draft": "365 days. No days off. Title unlocked by earning HODLer Supreme.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "irl_set_t",
+      "name": "IRL Champion",
+      "status": "DRAFT",
+      "draft": "The IRL Set complete. Bitcoin isn't just on a screen. Title unlocked by earning Community Anchor.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "jack_of_all_t",
+      "name": "Jack of All Trades",
+      "status": "DRAFT",
+      "draft": "A badge in every category. Truly well-rounded. Title unlocked by earning Jack of All Trades.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "legend_mode_t",
+      "name": "Legend Mode",
+      "status": "DRAFT",
+      "draft": "All 8 features in one session. A true Archive legend. Title unlocked by earning Legend Mode.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "lightning_lord_t",
+      "name": "Lightning Lord",
+      "status": "DRAFT",
+      "draft": "The Lightning Set complete. Pure Bitcoin velocity. Title unlocked by earning Lightning Lord.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "master_miner_t",
+      "name": "Master Miner",
+      "status": "DRAFT",
+      "draft": "Every mining badge earned. The forge never cools. Title unlocked by earning Master Miner.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "nachos_bestie_t",
+      "name": "nachos_bestie_t",
+      "status": "DRAFT",
+      "draft": "250 Nacho interactions. He considers you a friend. Title unlocked by earning Nacho's Bestie.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "nachos_confidant",
+      "name": "nachos_confidant",
+      "status": "DRAFT",
+      "draft": "500 conversations with the deer himself. Title unlocked by earning Nacho's Confidant.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "nostradamus_t",
+      "name": "Nostradamus",
+      "status": "DRAFT",
+      "draft": "10 correct in a row. The oracle speaks. Title unlocked by earning Nostradamus.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "pow_set_t",
+      "name": "Proof of Walker",
+      "status": "DRAFT",
+      "draft": "The Proof of Walk Set complete. Every step counted. Title unlocked by earning Distance Legend.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "pow_titan_t",
+      "name": "The Titan",
+      "status": "DRAFT",
+      "draft": "1,000 km walked. A thousand kilometers of conviction. Title unlocked by earning 1,000 km Titan.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "precision_forecaster_t",
+      "name": "Precision Forecaster",
+      "status": "DRAFT",
+      "draft": "70%+ accuracy across 20+ predictions. You see the chart. Title unlocked by earning Precision Forecaster.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "proof_of_pain",
+      "name": "Proof of Pain",
+      "status": "DRAFT",
+      "draft": "1,000 terrible hashes. Respect. Title unlocked by earning Proof of Pain.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "pvp_legend",
+      "name": "PVP Legend",
+      "status": "DRAFT",
+      "draft": "100 wins. Undefeated in Bitcoin knowledge. Title unlocked by earning PVP Legend.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "reaction_god_t",
+      "name": "Reaction God",
+      "status": "DRAFT",
+      "draft": "500 reactions. You feel everything. Title unlocked by earning Reaction God.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "regional_leader",
+      "name": "Regional Leader",
+      "status": "DRAFT",
+      "draft": "10 Bitcoin events hosted. The community builder. Title unlocked by earning Regional Leader.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "sat_hoarder_t",
+      "name": "Sat Hoarder",
+      "status": "DRAFT",
+      "draft": "10,000 sats claimed. The stack begins. Title unlocked by earning Sat Hoarder.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "sat_slinger",
+      "name": "Sat Slinger",
+      "status": "DRAFT",
+      "draft": "10,000 sats tipped. Pure generosity. Title unlocked by earning Sat Slinger.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "satoshi_scholar_t",
+      "name": "Satoshi Scholar",
+      "status": "DRAFT",
+      "draft": "The Scholar Set complete. Knowledge is sovereignty. Title unlocked by earning Satoshi Scholar.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "satoshis_chosen",
+      "name": "satoshis_chosen",
+      "status": "DRAFT",
+      "draft": "Fortune favors the relentless. Title unlocked by earning Satoshi's Chosen.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "satoshis_cipher_t",
+      "name": "satoshis_cipher_t",
+      "status": "DRAFT",
+      "draft": "400 badges. You have cracked something most never will. Title unlocked by earning Satoshi's Cipher.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "satoshis_covenant_t",
+      "name": "satoshis_covenant_t",
+      "status": "DRAFT",
+      "draft": "350 badges. Bound to the protocol, forever. Title unlocked by earning Satoshi's Covenant.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "satoshis_disciple",
+      "name": "satoshis_disciple",
+      "status": "DRAFT",
+      "draft": "365 Daily Trifectas. Absolute dedication. Title unlocked by earning Satoshi's Disciple.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "satoshis_ghost_t",
+      "name": "satoshis_ghost_t",
+      "status": "DRAFT",
+      "draft": "300 badges. So rare nobody knows if it's been done. Title unlocked by earning Satoshi's Ghost.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "satoshis_revenge_t",
+      "name": "satoshis_revenge_t",
+      "status": "DRAFT",
+      "draft": "200 badges. The network never forgets. Title unlocked by earning Satoshi's Revenge.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "satoshis_vendetta_t",
+      "name": "satoshis_vendetta_t",
+      "status": "DRAFT",
+      "draft": "250 badges. Deeper than most will ever go. Title unlocked by earning Satoshi's Vendetta.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "scene_regular_t",
+      "name": "Scene Regular",
+      "status": "DRAFT",
+      "draft": "5 IRL events attended. You show up in person. Title unlocked by earning Scene Regular.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "set_beats",
+      "name": "The Beats Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Beats Set (14 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_builder",
+      "name": "The Builder Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Builder Set (5 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_daily",
+      "name": "The Daily Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Daily Set (6 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_explorer",
+      "name": "The Explorer Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Explorer Set (7 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_fun",
+      "name": "The Calendar Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Calendar Set (8 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_irl",
+      "name": "The IRL Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The IRL Set (5 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_lightning",
+      "name": "The Lightning Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Lightning Set (12 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_miner",
+      "name": "The Miner Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Miner Set (18 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_pow",
+      "name": "The Proof of Walk Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Proof of Walk Set (11 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_profile",
+      "name": "The Profile Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Profile Set (9 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_pvp",
+      "name": "The Fighter Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Fighter Set (5 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_scholar",
+      "name": "The Scholar Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Scholar Set (10 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_social",
+      "name": "The Social Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Social Set (8 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_spin",
+      "name": "The Wheel Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Wheel Set (10 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_streak",
+      "name": "The Streak Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Streak Set (8 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_tctv",
+      "name": "The Timechain TV Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Timechain TV Set (11 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_trails",
+      "name": "The Trails Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Trails Set (10 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "set_trifecta",
+      "name": "The Trifecta Set",
+      "status": "DRAFT",
+      "draft": "Collect every badge in The Trifecta Set (5 badges).",
+      "needsPhil": false,
+      "basis": "set members"
+    },
+    {
+      "id": "sovereign_individual",
+      "name": "Sovereign Individual",
+      "status": "DRAFT",
+      "draft": "200 days of orange-pilled devotion. Title unlocked by earning Sovereign Individual.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "spin_set_t",
+      "name": "Wheel of Fortune",
+      "status": "DRAFT",
+      "draft": "The Spin Set complete. Fortune favored you enough. Title unlocked by earning Wheel Master.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "staff_writer_t",
+      "name": "Staff Writer",
+      "status": "DRAFT",
+      "draft": "10 articles published. The pen is mightier. Title unlocked by earning Staff Writer.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "story_master_t",
+      "name": "Story Master",
+      "status": "DRAFT",
+      "draft": "All 7 chapters of Nacho's Story. You know the whole tale. Title unlocked by earning Story Master.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "summit_conqueror_t",
+      "name": "Summit Conqueror",
+      "status": "DRAFT",
+      "draft": "The hardest Nacho trail. The summit was yours. Title unlocked by earning Summit Conqueror.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "super_fan_t",
+      "name": "Super Fan",
+      "status": "DRAFT",
+      "draft": "100 DJ sets listened to. Front row every time. Title unlocked by earning Super Fan.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "super_spreader_t",
+      "name": "Super Spreader",
+      "status": "DRAFT",
+      "draft": "Referred 50 people. Orange pill machine. Title unlocked by earning Conference Host.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "the_archivist_t",
+      "name": "The Archivist",
+      "status": "DRAFT",
+      "draft": "100 badges. You don't use the Archive — you are it. Title unlocked by earning The Archivist.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "the_completionist",
+      "name": "The Completionist",
+      "status": "DRAFT",
+      "draft": "Mapped every corner of the Archive. Title unlocked by earning Completionist.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "the_devoted",
+      "name": "The Devoted",
+      "status": "DRAFT",
+      "draft": "30 days of relentless conversation. Title unlocked by earning Chat Addict.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "the_devotee",
+      "name": "The Devotee",
+      "status": "DRAFT",
+      "draft": "30-day trivia streak. No excuses. Title unlocked by earning Trivia Devotee.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "the_long_walker",
+      "name": "The Long Walker",
+      "status": "DRAFT",
+      "draft": "30-day Proof of Walk streak. Committed. Title unlocked by earning 30-Day Streak.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "the_satellite",
+      "name": "The Satellite",
+      "status": "DRAFT",
+      "draft": "100 hours deep in the Timechain. Title unlocked by earning Satellite.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "the_viral_plebian",
+      "name": "The Viral Plebian",
+      "status": "DRAFT",
+      "draft": "Orange-pilled 100 souls. Title unlocked by earning Keynote Legend.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "time_traveler",
+      "name": "Time Traveler",
+      "status": "DRAFT",
+      "draft": "100 correct predictions. Saw the future. Title unlocked by earning Time Traveler.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "timechain_surfer",
+      "name": "Timechain Surfer",
+      "status": "DRAFT",
+      "draft": "Surfed 100 channels. Seen it all. Title unlocked by earning Timechain Surfer.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "timechain_veteran_t",
+      "name": "Timechain Veteran",
+      "status": "DRAFT",
+      "draft": "The TCTV Set complete. You've seen everything. Title unlocked by earning Timechain Veteran.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "tip_magnet_t",
+      "name": "Tip Magnet",
+      "status": "DRAFT",
+      "draft": "10 tips received. The community loves what you bring. Title unlocked by earning Tip Magnet.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "to_the_moon",
+      "name": "To the Moon",
+      "status": "DRAFT",
+      "draft": "Walked 5,000km. Unreal. Title unlocked by earning To the Moon.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "trail_blazer_t",
+      "name": "Trail Blazer",
+      "status": "DRAFT",
+      "draft": "The Trails Set blazed. Nacho is proud. Title unlocked by earning Trail Blazer.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "trail_master",
+      "name": "Trail Master",
+      "status": "DRAFT",
+      "draft": "Completed every trail Nacho laid out. Title unlocked by earning Trail Master.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "trifecta_god_t",
+      "name": "Trifecta God",
+      "status": "DRAFT",
+      "draft": "The Trifecta Set complete. Daily discipline personified. Title unlocked by earning Trifecta God.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "trifecta_legend",
+      "name": "Trifecta Legend",
+      "status": "DRAFT",
+      "draft": "90 consecutive days of learning, trivia, and polling. Title unlocked by earning Trifecta Legend.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "twenty_one_million",
+      "name": "21 Million Dreams",
+      "status": "DRAFT",
+      "draft": "Claimed 21,000 sats. Lived the number. Title unlocked by earning 21 Million Dreams.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "unstoppable_pvp_t",
+      "name": "Unstoppable",
+      "status": "DRAFT",
+      "draft": "5 PVP wins in a row. Nobody can touch you. Title unlocked by earning Unstoppable.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "vinyl_master",
+      "name": "Vinyl Master",
+      "status": "DRAFT",
+      "draft": "100 songs broadcast to the Archive. Title unlocked by earning Vinyl Master.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "wheel_addict_t",
+      "name": "Wheel Addict",
+      "status": "DRAFT",
+      "draft": "30-day spin streak. Fortune favors the consistent. Title unlocked by earning Wheel Addict.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    },
+    {
+      "id": "world_traveler_t",
+      "name": "World Traveler",
+      "status": "DRAFT",
+      "draft": "The Explorer Set complete. Every path walked. Title unlocked by earning World Traveler.",
+      "needsPhil": false,
+      "basis": "title flavor + required badge"
+    }
+  ],
+  "skipped": [
+    "q__"
+  ]
+}
