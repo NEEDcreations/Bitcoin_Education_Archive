@@ -54,7 +54,7 @@ test('mobile main pad tracks --bq-mobile-bar-h so Experience clears the header',
 
 test('service worker cache is v2745', () => {
     const sw = read('sw.js');
-    assert.ok(sw.includes("const CACHE_NAME = 'btc-archive-v2748'"))
+    assert.ok(sw.includes("const CACHE_NAME = 'btc-archive-v2759'"))
     assert.ok(!sw.includes("const CACHE_NAME = 'btc-archive-v2719'"))
     assert.ok(!sw.includes("const CACHE_NAME = 'btc-archive-v2718'"))
     assert.ok(!sw.includes("const CACHE_NAME = 'btc-archive-v2717'"))
@@ -269,7 +269,8 @@ test('index.html and 404.html match, and the changed script busters moved', () =
     assert.strictEqual((html.match(/bundle\.min\.js\?v=20261119_v2663/g) || []).length, 0);
     assert.strictEqual((html.match(/lightning-tips\.js\?v=20261119_v2644/g) || []).length, 0);
     assert.strictEqual((html.match(/bundle\.min\.js\?v=20261119_v2635/g) || []).length, 0);
-    assert.strictEqual((html.match(/lightning-tips\.js\?v=20261128_v2744/g) || []).length, 2);
+    assert.strictEqual((html.match(/lightning-tips\.js\?v=20261202_v2759/g) || []).length, 2);
+    assert.strictEqual((html.match(/lightning-tips\.js\?v=20261128_v2744/g) || []).length, 0);
     assert.strictEqual((html.match(/lightning-tips\.js\?v=20261119_v2642/g) || []).length, 0);
     assert.strictEqual((html.match(/lightning-tips\.js\?v=20261119_v2639/g) || []).length, 0);
     assert.strictEqual((html.match(/lightning-tips\.js\?v=20261104_v2472/g) || []).length, 0);
@@ -553,7 +554,7 @@ test('index.html and 404.html match, and the changed script busters moved', () =
     assert.ok(!html.includes('global-chat.js?v=20261022_v2267'));
     assert.ok(!html.includes('global-chat.js?v=20261022_v2265'));
     assert.ok(!html.includes('global-chat.js?v=20261022_v2252'));
-    assert.ok(html.includes('beats.js?v=20261128_v2744'));
+    assert.ok(html.includes('beats.js?v=20261202_v2759'));
     assert.ok(!html.includes('beats.js?v=20261119_v2644'));
     assert.ok(!html.includes('beats.js?v=20261119_v2642'));
     assert.ok(!html.includes('beats.js?v=20261109_v2542'));
@@ -608,7 +609,7 @@ test('index.html and 404.html match, and the changed script busters moved', () =
     assert.ok(!html.includes('features.registry.js?v=20261023_v2342'));
     assert.ok(!html.includes('features.registry.js?v=20261023_v2341'));
     assert.ok(!html.includes('features.registry.js?v=20261023_v2339'));
-    assert.ok(html.indexOf('beats-censor.js?v=20261022_v2322') < html.indexOf('beats.js?v=20261128_v2744'));
+    assert.ok(html.indexOf('beats-censor.js?v=20261022_v2322') < html.indexOf('beats.js?v=20261202_v2759'));
     assert.ok(!html.includes('features.registry.js?v=20261023_v2330'));
     assert.ok(html.includes('nacho-qa.js?v=20261128_v2744'));
     assert.ok(!html.includes('nacho-qa.js?v=20261104_v2482'));
@@ -761,7 +762,7 @@ test('index.html and 404.html match, and the changed script busters moved', () =
     assert.ok(!html.includes('timechain-tv.js?v=20261026_v2420'));
     assert.ok(!html.includes('timechain-tv.js?v=20261024_v2353'));
     assert.ok(!html.includes('timechain-tv.js?v=20261022_v2266'));
-    assert.ok(swVersion && swVersion[1] === 'v2748');
+    assert.ok(swVersion && swVersion[1] === 'v2759');
     assert.notStrictEqual(swVersion[1], 'v2746');
     assert.notStrictEqual(swVersion[1], 'v2719');
     assert.notStrictEqual(swVersion[1], 'v2718');
@@ -1017,7 +1018,7 @@ test('RLDA-40 ads.js is pinned at 20261126_v2714 and not protocol-relative', () 
     const html = read('index.html');
     const html404 = read('404.html');
     assert.strictEqual(html, html404);
-    assert.ok(html.includes('src="/ads.js?v=20261128_v2748"'));
+    assert.ok(html.includes('src="/ads.js?v=20261128_v2759"'));
     assert.ok(html.includes('id="bqAadsHome"'));
     assert.ok(!html.includes('src="ads.js'));
     const ads = read('ads.js');
@@ -1029,7 +1030,8 @@ test('18+ age confirmation script is pinned and identical on 404', () => {
     const html = read('index.html');
     const html404 = read('404.html');
     assert.strictEqual(html, html404);
-    assert.ok(html.includes('src="/age-confirm.js?v=20261128_v2746"'));
+    assert.ok(html.includes('src="/age-confirm.js?v=20261202_v2759"'));
+    assert.ok(!html.includes('age-confirm.js?v=20261128_v2746'));
     assert.ok(html.includes('popup-stack.js?v=20261128_v2744'));
     assert.ok(fs.existsSync(path.join(root, 'age-confirm.js')));
 });
@@ -1049,7 +1051,7 @@ test('sat-all-1128 pins (SW v2745; shipped feature files 20261128_v2744)', () =>
     assert.ok(!html.includes('age-confirm.js?v=20261126_v2714'));
     assert.ok(html.includes('popup-stack.js?v=20261128_v2744'));
     assert.ok(html.includes('onboarding.js?v=20261128_v2744'));
-    assert.ok(read('sw.js').includes("const CACHE_NAME = 'btc-archive-v2748'"));
+    assert.ok(read('sw.js').includes("const CACHE_NAME = 'btc-archive-v2759'"));
     assert.ok(!read('sw.js').includes("const CACHE_NAME = 'btc-archive-v2746'"));
     assert.ok(!read('sw.js').includes("const CACHE_NAME = 'btc-archive-v2719'"));
     assert.ok(!read('sw.js').includes("const CACHE_NAME = 'btc-archive-v2718'"));
@@ -1066,7 +1068,7 @@ test('sat-all-1128 pins (SW v2745; shipped feature files 20261128_v2744)', () =>
     assert.ok(!html.includes('twa-mode.js?v=20261126_v2699'));
     assert.ok(html.indexOf('auth-display.js?v=20261106_v2512') < html.indexOf('twa-mode.js?v=20261128_v2744'));
     assert.ok(html.indexOf('twa-mode.js?v=20261128_v2744') < html.indexOf('firebase-app-compat.js'));
-    assert.ok(html.includes('src="/age-confirm.js?v=20261128_v2746"'));
+    assert.ok(html.includes('src="/age-confirm.js?v=20261202_v2759"'));
     assert.ok(!html.includes('age-confirm.js?v=20261126_v2719'));
     assert.ok(!html.includes('age-confirm.js?v=20261126_v2716'));
     assert.ok(!html.includes('age-confirm.js?v=20261125_v2694'));
@@ -1082,7 +1084,7 @@ test('sat-all-1128 pins (SW v2745; shipped feature files 20261128_v2744)', () =>
     assert.ok(!html.includes('ads.js?v=20261126_v2706'));
     assert.ok(!html.includes('ads.js?v=20261126_v2696'));
     assert.ok(!html.includes('twa-mode.js?v=20261126_v2700'));
-    assert.ok(html.includes('src="/ads.js?v=20261128_v2748"'));
+    assert.ok(html.includes('src="/ads.js?v=20261128_v2759"'));
     assert.ok(!html.includes('ranking.js?v=20261126_v2704'));
     assert.ok(read('waitlist.html').includes('src="/waitlist.js?v=20261128_v2744"'));
     assert.ok(!read('waitlist.html').includes('waitlist.js?v=20261126_v2696'));

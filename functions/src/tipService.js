@@ -15,6 +15,7 @@ const { assertPublicHost } = require('./publicHost');
 const { applyDailyXp } = require('./applyDailyXp');
 const { paymentHashFromDecoded, rewardBlocked } = require('./cipherClaim');
 const tipBadge = require('./tipBadge');
+const tipAge18 = require('./tipAge18');
 
 // Wallet comes from the NWC_URL secret (bound on confirmTipSent in index.js).
 const { nwcUrl } = require('./nwcSecret');
@@ -203,6 +204,12 @@ async function confirmTipSent(data, context) {
     const existingLock = await lockRef.get();
     const userSnap = await userRef.get();
     if (!userSnap.exists) throw httpsError('not-found', 'User not found');
+    tipAge18.assertSender(functionsV1.https.HttpsError, userSnap.data() || {});
+    const confirmRecipientUid = String((data && data.recipientUid) || '').trim();
+    if (confirmRecipientUid) {
+        const confirmRecipientSnap = await db().collection('users').doc(confirmRecipientUid).get();
+        tipAge18.assertRecipient(functionsV1.https.HttpsError, confirmRecipientSnap.exists ? confirmRecipientSnap.data() : null);
+    }
     const confirmedDate = existingLock.exists ? today : ((userSnap.data() || {}).tipConfirmedDate || '');
     const early = tipConfirm.decideTipConfirm({
         today: today,
@@ -544,6 +551,7 @@ async function requestTipInvoice(data, context) {
     if (!senderSnap.exists || !recipientSnap.exists) throw httpsError('not-found', 'User not found');
     const sender = senderSnap.data() || {};
     const recipient = recipientSnap.data() || {};
+    tipAge18.assertPair(functionsV1.https.HttpsError, sender, recipient);
     const senderLedger = senderLedgerSnap.exists ? (senderLedgerSnap.data() || {}) : {};
     const recipientLedger = recipientLedgerSnap.exists ? (recipientLedgerSnap.data() || {}) : {};
     if (rewardBlocked(sender, senderLedger) || rewardBlocked(recipient, recipientLedger)) {

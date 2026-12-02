@@ -29,7 +29,8 @@
         satsRequired: "Confirm you're 18+ to earn sats.",
         satsUnder18: 'Sats are for players 18 and older.',
         satsBlocked: 'Your age confirmation needs a review. Contact support to earn sats.',
-        satsThanks: "Thanks! You're confirmed. Try that again."
+        satsThanks: "Thanks! You're confirmed. Try that again.",
+        tipsRecipient: "This player can't receive sats tips."
     };
     var SATS_CODE = 'age_18_required';
 
@@ -759,8 +760,38 @@
     root.bqAgeConfirmCopy = COPY;
     root.bqAgeConfirmed18FromUser = isConfirmed;
     root.bqAgeUnder18FromUser = isUnder18;
+
+    var RECIPIENT_PREFIX = 'recipient_';
+
+    function satsAge18Message(user) {
+        var block = satsBlock(user);
+        return block ? block.message : '';
+    }
+
+    function tipsAge18Text(x) {
+        var info = ageCodeInfo(x);
+        if (!info) return '';
+        if (String(info.reason || '').indexOf(RECIPIENT_PREFIX) === 0) return COPY.tipsRecipient;
+        return blockForReason(info.reason).message;
+    }
+
+    // Sender refusals reuse the sats prompt. Recipient refusals only toast
+    // the short line, so the sender is not asked to confirm their own age.
+    function tipsAge18Handle(x, user) {
+        var info = ageCodeInfo(x);
+        if (!info) return false;
+        if (String(info.reason || '').indexOf(RECIPIENT_PREFIX) === 0) {
+            toast(COPY.tipsRecipient);
+            return true;
+        }
+        return satsAge18Handle(x, user);
+    }
+
     root.bqSatsAge18Check = satsAge18Check;
     root.bqSatsAge18Handle = satsAge18Handle;
+    root.bqSatsAge18Message = satsAge18Message;
+    root.bqTipsAge18Handle = tipsAge18Handle;
+    root.bqTipsAge18Text = tipsAge18Text;
     root.bqIsAge18Required = isAge18Required;
     root.showAgeConfirmPrompt = showModal;
     root.bqAgeConfirmRecheck = recheck;

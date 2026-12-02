@@ -486,6 +486,30 @@ function _tipResetBtn(btn, opts) {
     btn.disabled = false;
 }
 
+function _tipCurrentUser() {
+    return (typeof currentUser !== 'undefined') ? currentUser : null;
+}
+
+function _tipShowAgeMessage(res, btn, opts, msg) {
+    if (res) res.innerHTML = '<span style="color:#ef4444;">' + escapeHtml(msg || 'Sats are for players 18 and older.') + '</span>';
+    if (btn) _tipResetBtn(btn, opts);
+}
+
+function _tipHandleAgeError(err, res, btn, opts) {
+    if (typeof window.bqTipsAge18Handle !== 'function' || !window.bqTipsAge18Handle(err, _tipCurrentUser())) return false;
+    var msg = (typeof window.bqTipsAge18Text === 'function' && window.bqTipsAge18Text(err)) || (err && err.message) || 'Sats are for players 18 and older.';
+    _tipShowAgeMessage(res, btn, opts, msg);
+    return true;
+}
+
+function _tipSenderAgeBlocked(res, btn, opts) {
+    var user = _tipCurrentUser();
+    if (typeof window.bqSatsAge18Check !== 'function' || window.bqSatsAge18Check(user)) return false;
+    var msg = (typeof window.bqSatsAge18Message === 'function' && window.bqSatsAge18Message(user)) || 'Sats are for players 18 and older.';
+    _tipShowAgeMessage(res, btn, opts, msg);
+    return true;
+}
+
 function _tipVerifyFailed(res, btn, opts) {
     res.innerHTML = '<span style="color:#ef4444;">' + TIP_VERIFY_ERROR + '</span>';
     _tipResetBtn(btn, opts);
@@ -524,6 +548,7 @@ window.executeTip = async function() {
         res.innerHTML = '<span style="color:#ef4444;">Max 10M sats per tip</span>';
         return;
     }
+    if (_tipSenderAgeBlocked(res, btn, opts)) return;
 
     var connectedNow = isLnConnected();
     if (connectedNow && window._tipConfirmAmt !== amount) {
@@ -595,6 +620,7 @@ window.executeTip = async function() {
                     return;
                 }
             } catch (serverErr) {
+                if (_tipHandleAgeError(serverErr, res, btn, opts)) return;
                 console.warn('[TIP] server invoice unavailable, social tip only:', serverErr && serverErr.message);
             }
         }
@@ -702,6 +728,7 @@ window.executeTip = async function() {
         btn.disabled = false;
 
     } catch(e) {
+        if (_tipHandleAgeError(e, res, btn, opts)) return;
         res.innerHTML = '<span style="color:#ef4444;">' + escapeHtml(e.message || 'Payment failed') + '</span>';
         btn.textContent = '⚡ ' + (opts.label || 'Send Tip');
         btn.disabled = false;
@@ -738,6 +765,7 @@ function confirmServerTip(opts) {
         verifyUrl: window._tipVerifyUrl || inv.verifyUrl || '',
         invoice: inv.invoice || ''
     }).catch(function (err) {
+        if (typeof window.bqTipsAge18Handle === 'function') window.bqTipsAge18Handle(err, _tipCurrentUser());
         console.warn('[TIP] badge confirm failed:', err && err.message);
         return null;
     });

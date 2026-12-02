@@ -175,6 +175,7 @@ const bolt11 = require('bolt11');
 const dns = require('dns').promises;
 const faucetGuard = require('./src/faucetGuard');
 const age18Sats = require('./src/age18Sats');
+const tipAge18 = require('./src/tipAge18');
 const sitewideCaps = require('./src/sitewideCaps');
 const payFailGuard = require('./src/payFailGuard');
 const rewardNotify = require('./src/rewardNotify');
@@ -7574,6 +7575,8 @@ exports.v4vSplitRelay = functionsV1.https.onCall(async (data, context) => {
         throw new functionsV1.https.HttpsError('permission-denied', 'Account required.');
     }
     const uid = context.auth.uid;
+    const v4vSenderSnap = await admin.firestore().collection('users').doc(uid).get();
+    tipAge18.assertSender(functionsV1.https.HttpsError, v4vSenderSnap.exists ? v4vSenderSnap.data() : null);
 
     // Rate limit: 10 requests per 60s per user (prevents SSRF enumeration + invoice spam)
     const _v4vRlRef = admin.firestore().collection('rate_limits').doc('v4v_' + uid);

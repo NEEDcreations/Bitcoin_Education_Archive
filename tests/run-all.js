@@ -211,6 +211,7 @@ const TESTS = [
     { name: 'Tip button wiring', file: 'test-tip-wiring.js' },
     { name: 'Tip button data', file: 'test-tip-data.js' },
     { name: 'Tip names', file: 'test-tip-names.js' },
+    { name: 'Tips require 18+', file: 'test-tips-18plus.js' },
     { name: 'Scam guide z-index', file: 'test-scam-guide-zindex.js' },
     { name: 'Timechain TV share and signup', file: 'test-tctv-share-signup.js' },
     { name: 'Patch Notes versions', file: 'test-patch-notes-versions.js' },

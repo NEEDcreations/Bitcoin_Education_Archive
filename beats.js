@@ -4636,6 +4636,12 @@ window.beatsExecuteV4VTip = async function(trackId) {
     var result = document.getElementById('v4vTipResult');
     var amount = parseInt(document.getElementById('v4vTipAmount') ? document.getElementById('v4vTipAmount').value : 0) || 0;
     if (amount < 10) { result.innerHTML = '<div style="color:#ef4444;text-align:center;font-size:0.82rem;">Minimum 10 sats</div>'; return; }
+    var v4vUser = (typeof currentUser !== 'undefined') ? currentUser : null;
+    if (typeof window.bqSatsAge18Check === 'function' && !window.bqSatsAge18Check(v4vUser)) {
+        var v4vMsg = (typeof window.bqSatsAge18Message === 'function' && window.bqSatsAge18Message(v4vUser)) || 'Sats are for players 18 and older.';
+        result.innerHTML = '<div style="color:#ef4444;text-align:center;font-size:0.82rem;">' + (typeof escapeHtml === 'function' ? escapeHtml(v4vMsg) : v4vMsg) + '</div>';
+        return;
+    }
     btn.disabled = true; btn.textContent = '⏳ Getting payment info…';
 
     try {
@@ -4779,7 +4785,12 @@ window.beatsExecuteV4VTip = async function(trackId) {
 
     } catch(e) {
         console.error('[V4V Tip]', e);
-        result.innerHTML = '<div style="color:#ef4444;text-align:center;font-size:0.82rem;">Error: ' + escapeHtml(e.message || 'unknown') + '</div>';
+        if (typeof window.bqTipsAge18Handle === 'function' && window.bqTipsAge18Handle(e, (typeof currentUser !== 'undefined') ? currentUser : null)) {
+            var ageMsg = (typeof window.bqTipsAge18Text === 'function' && window.bqTipsAge18Text(e)) || (e && e.message) || 'Sats are for players 18 and older.';
+            result.innerHTML = '<div style="color:#ef4444;text-align:center;font-size:0.82rem;">' + escapeHtml(ageMsg) + '</div>';
+        } else {
+            result.innerHTML = '<div style="color:#ef4444;text-align:center;font-size:0.82rem;">Error: ' + escapeHtml(e.message || 'unknown') + '</div>';
+        }
         btn.disabled = false; btn.textContent = '⚡ Pay All Artists';
     }
 };
