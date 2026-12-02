@@ -367,21 +367,21 @@ function renderChannelPage(id, channel, origin, ref) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${title} — Bitcoin Education Archive</title>
+    <title>${title} — Bitcoin Quest</title>
     <meta name="description" content="${desc}">
     <meta name="robots" content="index, follow">
     <link rel="canonical" href="${url}">
     <meta property="og:type" content="article">
     <meta property="og:url" content="${ogUrl}">
-    <meta property="og:title" content="${title} — Bitcoin Education Archive">
+    <meta property="og:title" content="${title} — Bitcoin Quest">
     <meta property="og:description" content="${desc}">
     <meta property="og:image" content="${ogImg}">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="${title} — Bitcoin Education Archive">
+    <meta name="twitter:title" content="${title} — Bitcoin Quest">
     <meta name="twitter:description" content="${desc}">
     <meta name="twitter:image" content="${ogImg}">
     <script type="application/ld+json">
-    {"@context":"https://schema.org","@type":"Article","name":"${title}","description":"${desc}","url":"${url}","publisher":{"@type":"Organization","name":"603BTC LLC","url":"https://603btc.com"},"isPartOf":{"@type":"WebSite","name":"Bitcoin Education Archive","url":"${origin}"}}
+    {"@context":"https://schema.org","@type":"Article","name":"${title}","description":"${desc}","url":"${url}","publisher":{"@type":"Organization","name":"603BTC LLC","url":"https://603btc.com"},"isPartOf":{"@type":"WebSite","name":"Bitcoin Quest","url":"${origin}"}}
     </script>
     <meta http-equiv="refresh" content="0;url=${origin}/#${id}">
 </head>
@@ -389,7 +389,7 @@ function renderChannelPage(id, channel, origin, ref) {
     <h1>${title}</h1>
     <p>Category: ${cat}</p>
     <p>${desc}</p>
-    <p><a href="${origin}/#${id}">Open in Bitcoin Education Archive →</a></p>
+    <p><a href="${origin}/#${id}">Open in Bitcoin Quest →</a></p>
     <p><a href="${origin}">← Back to all channels</a></p>
 </body>
 </html>`;
@@ -408,11 +408,11 @@ function renderAppPage(page, origin, ref) {
         'bitcoin-dashboard': { title: 'Bitcoin Dashboard', desc: 'Live Bitcoin price, block height, mempool, hashrate, fees, and network stats.' },
         'lightning':      { title: 'Lightning Wallet', desc: 'Connect your Lightning wallet for instant Bitcoin payments and tips.' },
         'first-purchase': { title: 'How to Buy Bitcoin', desc: 'Step-by-step guide to buying your first Bitcoin safely and securely.' },
-        'dms':            { title: 'Direct Messages', desc: 'Private messaging between Bitcoiners on the Bitcoin Education Archive.' },
+        'dms':            { title: 'Direct Messages', desc: 'Private messaging between Bitcoiners on Bitcoin Quest.' },
         'timechain-tv':   { title: 'Timechain TV — 24/7 Bitcoin Streaming', desc: '21 channels of 24/7 Bitcoin content. 1,400+ videos curated for maximum orange pill exposure. ⚡📺', image: '/tctv-preview.png' },
         'tv':             { title: 'Timechain TV — 24/7 Bitcoin Streaming', desc: '21 channels of 24/7 Bitcoin content.', image: '/tctv-preview.png' },
     };
-    const info  = pages[page] || { title: page, desc: 'Bitcoin Education Archive' };
+    const info  = pages[page] || { title: page, desc: 'Bitcoin Quest' };
     const title = escapeHtml(info.title);
     const desc  = escapeHtml(info.desc);
     const url   = origin + '/app/' + page;
@@ -424,17 +424,17 @@ function renderAppPage(page, origin, ref) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${title} — Bitcoin Education Archive</title>
+    <title>${title} — Bitcoin Quest</title>
     <meta name="description" content="${desc}">
     <meta name="robots" content="index, follow">
     <link rel="canonical" href="${url}">
     <meta property="og:type" content="website">
     <meta property="og:url" content="${ogUrl}">
-    <meta property="og:title" content="${title} — Bitcoin Education Archive">
+    <meta property="og:title" content="${title} — Bitcoin Quest">
     <meta property="og:description" content="${desc}">
     <meta property="og:image" content="${ogImg}">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="${title} — Bitcoin Education Archive">
+    <meta name="twitter:title" content="${title} — Bitcoin Quest">
     <meta name="twitter:description" content="${desc}">
     <meta name="twitter:image" content="${ogImg}">
     <meta http-equiv="refresh" content="0;url=${origin}/#${page}">
@@ -443,7 +443,7 @@ function renderAppPage(page, origin, ref) {
     <h1>${title}</h1>
     <p>${desc}</p>
     <p><a href="${origin}/#${page}">Open ${title} →</a></p>
-    <p><a href="${origin}">← Back to Bitcoin Education Archive</a></p>
+    <p><a href="${origin}">← Back to Bitcoin Quest</a></p>
 </body>
 </html>`;
 }

@@ -105,12 +105,42 @@ test('homepage hero drops the topic count and the earn line, and the page states
     assert.ok(html.includes('<p class="home-subtitle">Play and learn Bitcoin, free in your browser.</p>'));
     assert.ok(!/>145<\/span><span class="home-stat-label">Topics/.test(html));
     assert.ok(!html.includes('145 topics'));
-    // The 18+ line lives in the footer on purpose: a line in the hero pushes the mode bar into the
-    // Nacho hint on a 320x568 phone (test-nacho-mobile-tap.js).
-    assert.strictEqual((html.match(/class="home-sats-note"/g) || []).length, 1);
+    assert.ok(!html.includes('Quest Topics'));
+    assert.ok(html.includes('Free to learn · Free forever'));
+    assert.ok(!/Open source ·/.test(html));
+    const hero = html.slice(html.indexOf('id="homeHero"'), html.indexOf('id="homeGuestActions"'));
+    assert.ok(hero.includes('class="home-sats-note"'));
+    assert.ok(/@media \(max-width: 360px\), \(max-height: 640px\)/.test(html));
+    assert.ok(/#homeHero \.home-sats-note \{ display: none; \}/.test(html) || html.includes('#homeHero .home-sats-note { display: none; }'));
+    const foot = html.slice(html.indexOf('<p class="home-footer"'));
+    assert.ok(foot.includes('class="home-sats-note"') || foot.includes('adults 18+ only'));
     assert.ok(/Optional small Lightning sats are for adults 18\+ only\. Caps and rules are in the <a href="\/terms\.html"/.test(html));
-    const foot = html.indexOf('<p class="home-footer"');
-    assert.ok(html.indexOf('class="home-sats-note"') > foot);
+});
+
+test('runtime JS keeps the new title and description and drops stale topic counts', () => {
+    const app = read('app.js');
+    const src = read('bundle.src.js');
+    const ux = read('mobile-ux.js');
+    const nacho = read('nacho.js');
+    const reg = read('features.registry.js');
+    const patches = read('patches.js');
+    assert.ok(app.includes("window.HOME_SEO_TITLE = 'Bitcoin Quest: A Free Game to Learn Bitcoin'"));
+    assert.ok(app.includes("window.HOME_SEO_DESC = 'Free Bitcoin lessons, quizzes, and an AI tutor in your browser."));
+    assert.ok(app.includes("_updateSEO('home')"));
+    assert.ok(!app.includes('145 topics'));
+    assert.ok(!app.includes('8800+ messages'));
+    assert.ok(app.includes("document.title = window.HOME_SEO_TITLE"));
+    assert.ok(app.includes("title + ' | '") && app.includes("'Bitcoin Quest'"));
+    assert.ok(!/145 topics/i.test(src));
+    assert.ok(!/Browse all 145/.test(ux));
+    assert.ok(ux.includes("browse.textContent = 'Browse all topics'"));
+    assert.ok(!/145\+ Bitcoin topics/.test(nacho));
+    assert.ok(!/145 channels/.test(nacho));
+    assert.ok(!/8,800/.test(nacho));
+    assert.ok(!/145\+ education topics/.test(reg));
+    assert.ok(!/1,300\+/.test(reg));
+    assert.ok(patches.includes("clean + ' — Bitcoin Quest'"));
+    assert.ok(!patches.includes('— Bitcoin Education Archive'));
 });
 
 test('homepage footer and Start Here area link the three landing pages', () => {
