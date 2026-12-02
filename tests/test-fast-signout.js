@@ -4,6 +4,8 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const crypto = require('crypto');
+const webcrypto = crypto.webcrypto || globalThis.crypto;
 
 const root = path.join(__dirname, '..');
 function read(name) {
@@ -27,9 +29,25 @@ async function testAsync(name, fn) {
     }
 }
 
+const MFA_TOKEN = 'ab'.repeat(32);
+
 function signOutSource() {
     const src = read('ranking.js');
-    return src.slice(src.indexOf('function raceSignOutStep'), src.indexOf('window.hideUsernamePrompt'));
+    return src.slice(src.indexOf('var PENDING_DEVICE_REVOKE_KEY'), src.indexOf('window.hideUsernamePrompt'));
+}
+
+function makeStore(initial) {
+    const store = Object.assign({}, initial || {});
+    return {
+        raw: store,
+        api: {
+            getItem: function (k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+            setItem: function (k, v) { store[k] = String(v); },
+            removeItem: function (k) { delete store[k]; },
+            key: function (i) { return Object.keys(store)[i] || null; },
+            get length() { return Object.keys(store).length; }
+        }
+    };
 }
 
 test('sign-out starts device cleanup, then signs the UI out, then caps the wait', function () {
@@ -54,13 +72,20 @@ test('sign-out starts device cleanup, then signs the UI out, then caps the wait'
     assert.ok(signOut.includes('raceSignOutStep(signedOut, 1500)'));
     assert.ok(!signOut.includes('caches.keys'), 'app and image caches stay so reload is not a cold download');
     assert.ok(src.includes('function raceSignOutStep(promise, ms)'));
-    assert.ok(read('index.html').includes('ranking.js?v=20261202_v2750'));
-    assert.ok(read('404.html').includes('ranking.js?v=20261202_v2750'));
+    assert.ok(signOut.includes('queuePendingDeviceRevoke'));
+    assert.ok(signOut.includes('signOutRevokeKeepalive'));
+    assert.ok(src.includes('keepalive: true'));
+    assert.ok(signOut.includes("httpsCallable('totpRevokeDevice')"));
+    assert.ok(src.includes("'btc_pending_device_revoke'"));
+    assert.ok(src.includes('flushPendingDeviceRevokes(user)'));
+    assert.ok(src.includes("name !== 'totpRevokeDevice'"));
+    assert.ok(read('index.html').includes('ranking.js?v=20261202_v2750m'));
+    assert.ok(read('404.html').includes('ranking.js?v=20261202_v2750m'));
 });
 
 (async function () {
     await testAsync('raceSignOutStep resolves a hung step at the 1.5s cap', async function () {
-        const sandbox = { setTimeout: setTimeout, Promise: Promise, isFinite: isFinite };
+        const sandbox = { setTimeout: setTimeout, Promise: Promise, isFinite: isFinite, Date: Date, JSON: JSON, crypto: webcrypto };
         vm.createContext(sandbox);
         const helperSrc = signOutSource().slice(0, signOutSource().indexOf('async function signOutUser'));
         vm.runInContext(helperSrc, sandbox);
@@ -75,21 +100,137 @@ test('sign-out starts device cleanup, then signs the UI out, then caps the wait'
         assert.ok(Date.now() - t1 < 200, 'an already-settled step should not wait for the cap');
     });
 
+    await testAsync('pending-revoke marker stays only for its uid and drops when stale', async function () {
+        const boxed = makeStore();
+        const sandbox = {
+            setTimeout: setTimeout,
+            Promise: Promise,
+            isFinite: isFinite,
+            Date: Date,
+            JSON: JSON,
+            crypto: webcrypto,
+            localStorage: boxed.api,
+            window: {},
+            firebase: {}
+        };
+        vm.createContext(sandbox);
+        const helperSrc = signOutSource().slice(0, signOutSource().indexOf('async function signOutUser'));
+        vm.runInContext(helperSrc, sandbox);
+        sandbox.queuePendingDeviceRevoke('aliceUid', MFA_TOKEN, '');
+        sandbox.queuePendingDeviceRevoke('bobUid', 'cd'.repeat(32), '');
+        const alice = sandbox.pendingDeviceRevokesForUser('aliceUid');
+        const bob = sandbox.pendingDeviceRevokesForUser('bobUid');
+        assert.strictEqual(alice.length, 1);
+        assert.strictEqual(alice[0].deviceToken, MFA_TOKEN);
+        assert.strictEqual(bob.length, 1);
+        assert.strictEqual(sandbox.pendingDeviceRevokesForUser('carolUid').length, 0);
+        const hash = crypto.createHash('sha256').update(Buffer.from(MFA_TOKEN, 'hex')).digest('hex');
+        const hashed = await sandbox.hashMfaDeviceToken(MFA_TOKEN);
+        assert.strictEqual(hashed, hash);
+        sandbox.queuePendingDeviceRevoke('aliceUid', '', hash);
+        const upgraded = sandbox.pendingDeviceRevokesForUser('aliceUid')[0];
+        assert.strictEqual(upgraded.deviceTokenHash, hash);
+        assert.strictEqual(upgraded.deviceToken, undefined);
+        // A different uid must not send Alice's token.
+        const calls = [];
+        sandbox.firebase.functions = function () {
+            return {
+                httpsCallable: function (name) {
+                    return function (payload) {
+                        calls.push({ name: name, payload: payload });
+                        return Promise.resolve({ data: { success: true } });
+                    };
+                }
+            };
+        };
+        await sandbox.flushPendingDeviceRevokes({ uid: 'bobUid', isAnonymous: false });
+        assert.strictEqual(calls.length, 1);
+        assert.strictEqual(calls[0].name, 'totpRevokeDevice');
+        assert.strictEqual(calls[0].payload.deviceToken, 'cd'.repeat(32));
+        assert.strictEqual(calls[0].payload.uid, undefined);
+        assert.strictEqual(calls[0].payload.targetUid, undefined);
+        assert.strictEqual(sandbox.pendingDeviceRevokesForUser('bobUid').length, 0);
+        assert.strictEqual(sandbox.pendingDeviceRevokesForUser('aliceUid').length, 1);
+        await sandbox.flushPendingDeviceRevokes({ uid: 'aliceUid', isAnonymous: false });
+        assert.strictEqual(calls.length, 2);
+        assert.strictEqual(calls[1].payload.deviceTokenHash, hash);
+        assert.strictEqual(calls[1].payload.uid, undefined);
+        assert.strictEqual(sandbox.pendingDeviceRevokesForUser('aliceUid').length, 0);
+        // Stale items expire and are not flushed.
+        const staleAt = Date.now() - (31 * 24 * 60 * 60 * 1000);
+        boxed.api.setItem('btc_pending_device_revoke', JSON.stringify({
+            v: 1,
+            items: [{ uid: 'aliceUid', deviceToken: MFA_TOKEN, at: staleAt }]
+        }));
+        assert.strictEqual(sandbox.pendingDeviceRevokesForUser('aliceUid').length, 0);
+        await sandbox.flushPendingDeviceRevokes({ uid: 'aliceUid', isAnonymous: false });
+        assert.strictEqual(calls.length, 2);
+    });
+
+    await testAsync('flush keeps the marker on a network error and drops it on permission-denied', async function () {
+        const boxed = makeStore();
+        const sandbox = {
+            setTimeout: setTimeout,
+            Promise: Promise,
+            isFinite: isFinite,
+            Date: Date,
+            JSON: JSON,
+            crypto: webcrypto,
+            localStorage: boxed.api,
+            window: {},
+            firebase: {}
+        };
+        vm.createContext(sandbox);
+        const helperSrc = signOutSource().slice(0, signOutSource().indexOf('async function signOutUser'));
+        vm.runInContext(helperSrc, sandbox);
+        sandbox.queuePendingDeviceRevoke('aliceUid', MFA_TOKEN, '');
+        sandbox.firebase.functions = function () {
+            return {
+                httpsCallable: function () {
+                    return function () {
+                        const err = new Error('network');
+                        err.code = 'functions/unavailable';
+                        return Promise.reject(err);
+                    };
+                }
+            };
+        };
+        await sandbox.flushPendingDeviceRevokes({ uid: 'aliceUid', isAnonymous: false });
+        assert.strictEqual(sandbox.pendingDeviceRevokesForUser('aliceUid').length, 1);
+        sandbox.window._btcFlushingDeviceRevoke = null;
+        sandbox.firebase.functions = function () {
+            return {
+                httpsCallable: function () {
+                    return function () {
+                        const err = new Error('Device is not trusted.');
+                        err.code = 'functions/permission-denied';
+                        return Promise.reject(err);
+                    };
+                }
+            };
+        };
+        await sandbox.flushPendingDeviceRevokes({ uid: 'aliceUid', isAnonymous: false });
+        assert.strictEqual(sandbox.pendingDeviceRevokesForUser('aliceUid').length, 0);
+    });
+
     await testAsync('signOutUser paints signed-out UI before waiting on slow cleanup', async function () {
         const calls = [];
+        const fetches = [];
         const settingsModal = {
             classList: { remove: function (name) { calls.push('close:' + name); } },
             style: { zIndex: '9' }
         };
         const store = {
             'btc_push_device': 'deviceTok12',
-            'btc_mfa_device_userUid123456': 'mfaTok'
+            'btc_mfa_device_userUid123456': MFA_TOKEN
         };
         const sandbox = {
             setTimeout: setTimeout,
             Promise: Promise,
             isFinite: isFinite,
             Date: Date,
+            JSON: JSON,
+            crypto: webcrypto,
             console: console,
             clearTotpHold: function () { calls.push('clearTotpHold'); },
             clearTotpVerified: function () { calls.push('clearTotpVerified'); },
@@ -111,7 +252,13 @@ test('sign-out starts device cleanup, then signs the UI out, then caps the wait'
             },
             window: {
                 btcAuthDisplay: { hideSigningShell: function () { calls.push('hideSigningShell'); } },
-                bqClearTopicDrafts: function () { calls.push('bqClearTopicDrafts'); }
+                bqClearTopicDrafts: function () { calls.push('bqClearTopicDrafts'); },
+                _btcAppCheckForClaim: function () { return Promise.resolve('app-check-token'); }
+            },
+            fetch: function (url, opts) {
+                fetches.push({ url: url, opts: opts });
+                calls.push('fetchKeepalive');
+                return new Promise(function () { /* hung */ });
             },
             db: {
                 collection: function (name) {
@@ -138,6 +285,7 @@ test('sign-out starts device cleanup, then signs the UI out, then caps the wait'
                 }
             },
             firebase: {
+                app: function () { return { options: { projectId: 'bitcoin-quest-staging' } }; },
                 messaging: function () {
                     return {
                         deleteToken: function () {
@@ -158,7 +306,10 @@ test('sign-out starts device cleanup, then signs the UI out, then caps the wait'
                 }
             },
             auth: {
-                currentUser: { uid: 'userUid123456' },
+                currentUser: {
+                    uid: 'userUid123456',
+                    getIdToken: function () { return Promise.resolve('id-token-abc'); }
+                },
                 signOut: function () {
                     calls.push('auth.signOut');
                     return Promise.resolve();
@@ -186,6 +337,25 @@ test('sign-out starts device cleanup, then signs the UI out, then caps the wait'
         assert.ok(elapsed < 4000, 'hung cleanup must not stall sign-out, took ' + elapsed + 'ms');
         assert.ok(elapsed >= 1400, 'cleanup cap should still wait up to 1.5s, took ' + elapsed + 'ms');
         assert.strictEqual(store.btc_last_signed_in, '0');
+        assert.ok(store.btc_pending_device_revoke, 'pending revoke marker must survive a lost callable');
+        const marker = JSON.parse(store.btc_pending_device_revoke);
+        assert.strictEqual(marker.v, 1);
+        assert.strictEqual(marker.items.length, 1);
+        assert.strictEqual(marker.items[0].uid, 'userUid123456');
+        const expectedHash = crypto.createHash('sha256').update(Buffer.from(MFA_TOKEN, 'hex')).digest('hex');
+        assert.ok(marker.items[0].deviceTokenHash === expectedHash || marker.items[0].deviceToken === MFA_TOKEN);
+        assert.ok(calls.indexOf('fetchKeepalive') !== -1);
+        assert.strictEqual(fetches.length, 1);
+        assert.ok(fetches[0].url.indexOf('us-central1-bitcoin-quest-staging.cloudfunctions.net/totpRevokeDevice') !== -1);
+        assert.strictEqual(fetches[0].opts.keepalive, true);
+        assert.strictEqual(fetches[0].opts.credentials, 'omit');
+        assert.strictEqual(fetches[0].opts.headers.Authorization, 'Bearer id-token-abc');
+        assert.strictEqual(fetches[0].opts.headers['X-Firebase-AppCheck'], 'app-check-token');
+        const body = JSON.parse(fetches[0].opts.body);
+        assert.ok(body.data);
+        assert.strictEqual(body.data.uid, undefined);
+        assert.strictEqual(body.data.targetUid, undefined);
+        assert.ok(body.data.deviceTokenHash === expectedHash || body.data.deviceToken === MFA_TOKEN);
     });
 
     console.log('\n' + passed + ' passed, ' + failed + ' failed');

@@ -159,5 +159,21 @@ test('the app asks the server, and every sign-in method can reach a challenge or
     assert.strictEqual(read('index.html'), read('404.html'));
 });
 
+
+test('totpRevokeDevice accepts a token hash, binds revoke to auth uid, and ignores a client uid', function () {
+    const src = read('functions/src/secondFactor.js');
+    const start = src.indexOf('const totpRevokeDevice = onCallApp');
+    const end = src.indexOf('const totpSignOutOtherDevices');
+    const revoke = src.slice(start, end);
+    assert.ok(start > 0 && end > start);
+    assert.ok(revoke.includes('const uid = requireUser(context)'));
+    assert.ok(revoke.includes('deviceTokenHash'));
+    assert.ok(revoke.includes('deviceByTokenHash'));
+    assert.ok(revoke.includes('alreadyRevoked'));
+    assert.ok(revoke.includes('found.row.uid !== uid') || revoke.includes('found.row.uid === uid'));
+    assert.ok(revoke.includes('A client-supplied uid or targetUid is ignored'));
+    assert.ok(!/\bdata\.(uid|targetUid)\b/.test(revoke), 'handler must not read a client-supplied uid');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed > 0 ? 1 : 0);

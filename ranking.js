@@ -504,6 +504,7 @@ function installMfaCallablePatch() {
                 var sid = window._mfaSessionId ? window._mfaSessionId() : '';
                 if (sid && payload.mfaSessionId == null) payload.mfaSessionId = sid;
             }
+            var runCallable = function () {
             if (!APP_CHECK_CALLABLES[name]) return callable(payload);
             if (window._btcRecaptchaFailed) {
                 var fast = new Error('Security check did not load. Refresh the page and try again.');
@@ -523,6 +524,14 @@ function installMfaCallablePatch() {
                 }
                 return callable(payload);
             });
+            };
+            if (name !== 'totpRevokeDevice' && typeof flushPendingDeviceRevokes === 'function') {
+                var flushUser = (typeof auth !== 'undefined' && auth && auth.currentUser) ? auth.currentUser : null;
+                if (flushUser && !flushUser.isAnonymous && pendingDeviceRevokesForUser(flushUser.uid).length) {
+                    return Promise.resolve(flushPendingDeviceRevokes(flushUser)).catch(function () {}).then(runCallable);
+                }
+            }
+            return runCallable();
         };
     }
     wrapped._mfaPatched = true;
@@ -1139,6 +1148,9 @@ function initRanking() {
                 }
                 localStorage.setItem('btc_last_auth_uid', user.uid);
                 try { localStorage.setItem('btc_last_signed_in', '1'); } catch (eSign) {}
+                if (typeof flushPendingDeviceRevokes === 'function') {
+                    try { flushPendingDeviceRevokes(user); } catch (eFlushRevoke) {}
+                }
                 if (window.btcAuthDisplay && window.btcAuthDisplay.hideSigningShell) {
                     try { window.btcAuthDisplay.hideSigningShell(); } catch (eShell) {}
                 }
@@ -12229,7 +12241,7 @@ window.publishAuthDisplay = publishAuthDisplay;
 window.clearAuthDisplay = clearAuthDisplay;
 
 function clearUserLocalStorage(opts) {
-    var preserve = ['btc_theme_oled', 'btc_font_size', 'btc_volume', 'btc_lang', 'btc_haptic', 'btc_soundscape', 'btc_ticker_enabled', 'btc_ios_a2hs_dismissed', 'btc_pwa_dismissed', 'btc_swipe_hint_shown', 'btc_last_auth_uid', 'btc_signin_email', 'btc_skip_email_link', 'btc_pending_email', 'btc_pending_username', 'btc_pending_ln_address', 'btc_pending_faction', 'btc_pending_country', 'btc_mode_card_dismissed',
+    var preserve = ['btc_theme_oled', 'btc_font_size', 'btc_volume', 'btc_lang', 'btc_haptic', 'btc_soundscape', 'btc_ticker_enabled', 'btc_ios_a2hs_dismissed', 'btc_pwa_dismissed', 'btc_swipe_hint_shown', 'btc_last_auth_uid', 'btc_signin_email', 'btc_skip_email_link', 'btc_pending_email', 'btc_pending_username', 'btc_pending_ln_address', 'btc_pending_faction', 'btc_pending_country', 'btc_pending_device_revoke', 'btc_mode_card_dismissed',
         // Badge cache — preserve on sign-out so the next sign-in doesn't trigger
         // a cold-start race where checkBadges() fires before Firestore restores
         // visibleBadges, causing duplicate toast/celebration modals.
@@ -12589,6 +12601,187 @@ function goToSignInMethods() {
 }
 window.goToSignInMethods = goToSignInMethods;
 
+var PENDING_DEVICE_REVOKE_KEY = 'btc_pending_device_revoke';
+var PENDING_DEVICE_REVOKE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+function readPendingDeviceRevokeState() {
+    try {
+        var raw = localStorage.getItem(PENDING_DEVICE_REVOKE_KEY);
+        if (!raw) return { v: 1, items: [] };
+        var parsed = JSON.parse(raw);
+        if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.items)) return { v: 1, items: [] };
+        var nowMs = Date.now();
+        parsed.items = parsed.items.filter(function (it) {
+            if (!it || !it.uid) return false;
+            if (!it.deviceTokenHash && !it.deviceToken) return false;
+            var at = Number(it.at);
+            if (!isFinite(at) || nowMs - at > PENDING_DEVICE_REVOKE_MAX_AGE_MS) return false;
+            return true;
+        });
+        return parsed;
+    } catch (e) {
+        return { v: 1, items: [] };
+    }
+}
+
+function savePendingDeviceRevokeState(state) {
+    try {
+        if (!state || !state.items || !state.items.length) {
+            localStorage.removeItem(PENDING_DEVICE_REVOKE_KEY);
+            return;
+        }
+        localStorage.setItem(PENDING_DEVICE_REVOKE_KEY, JSON.stringify({ v: 1, items: state.items }));
+    } catch (e) {}
+}
+
+function queuePendingDeviceRevoke(uid, deviceToken, deviceTokenHash) {
+    if (!uid) return;
+    var state = readPendingDeviceRevokeState();
+    var prev = null;
+    state.items = state.items.filter(function (it) {
+        if (it && it.uid === uid) { prev = it; return false; }
+        return true;
+    });
+    var item = { uid: uid, at: (prev && prev.at) || Date.now() };
+    if (deviceTokenHash && /^[0-9a-f]{64}$/i.test(deviceTokenHash)) {
+        item.deviceTokenHash = String(deviceTokenHash).toLowerCase();
+    } else if (deviceToken && /^[0-9a-f]{64}$/i.test(deviceToken)) {
+        item.deviceToken = String(deviceToken).toLowerCase();
+    } else if (prev && prev.deviceTokenHash) {
+        item.deviceTokenHash = prev.deviceTokenHash;
+    } else if (prev && prev.deviceToken) {
+        item.deviceToken = prev.deviceToken;
+    } else {
+        return;
+    }
+    state.items.push(item);
+    savePendingDeviceRevokeState(state);
+}
+
+function removePendingDeviceRevoke(uid, item) {
+    if (!uid) return;
+    var state = readPendingDeviceRevokeState();
+    state.items = state.items.filter(function (it) {
+        if (!it || it.uid !== uid) return true;
+        if (item && item.deviceTokenHash && it.deviceTokenHash === item.deviceTokenHash) return false;
+        if (item && item.deviceToken && it.deviceToken === item.deviceToken) return false;
+        if (!item) return false;
+        return !(it.deviceTokenHash || it.deviceToken);
+    });
+    savePendingDeviceRevokeState(state);
+}
+
+function pendingDeviceRevokesForUser(uid) {
+    if (!uid) return [];
+    return readPendingDeviceRevokeState().items.filter(function (it) { return it.uid === uid; });
+}
+
+function hashMfaDeviceToken(token) {
+    if (!token || !/^[0-9a-f]{64}$/i.test(token)) return Promise.resolve('');
+    var hex = String(token).toLowerCase();
+    if (typeof crypto === 'undefined' || !crypto.subtle || !crypto.subtle.digest) {
+        return Promise.resolve('');
+    }
+    var bytes = new Uint8Array(32);
+    for (var i = 0; i < 32; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return crypto.subtle.digest('SHA-256', bytes).then(function (buf) {
+        var v = new Uint8Array(buf);
+        var out = '';
+        for (var j = 0; j < v.length; j++) out += ('0' + v[j].toString(16)).slice(-2);
+        return out;
+    }).catch(function () { return ''; });
+}
+
+function collectSignOutAuthTokens() {
+    var idToken = '';
+    var appCheckToken = '';
+    var jobs = [];
+    try {
+        var user = (typeof auth !== 'undefined' && auth && auth.currentUser) ? auth.currentUser : null;
+        if (user && typeof user.getIdToken === 'function') {
+            jobs.push(Promise.resolve(user.getIdToken()).then(function (t) { idToken = t || ''; }).catch(function () {}));
+        }
+    } catch (e) {}
+    try {
+        if (typeof window !== 'undefined' && typeof window._btcAppCheckForClaim === 'function') {
+            jobs.push(window._btcAppCheckForClaim(2000).then(function (t) {
+                if (t && t !== 'skip') appCheckToken = t;
+            }).catch(function () {}));
+        }
+    } catch (e) {}
+    if (!jobs.length) return Promise.resolve({ idToken: '', appCheckToken: '' });
+    return Promise.all(jobs).then(function () {
+        return { idToken: idToken, appCheckToken: appCheckToken };
+    });
+}
+
+function signOutRevokeKeepalive(deviceToken, deviceTokenHash, tokens) {
+    try {
+        if (typeof fetch !== 'function') return Promise.resolve();
+        var projectId = '';
+        try { projectId = (firebase.app() && firebase.app().options && firebase.app().options.projectId) || ''; } catch (e) {}
+        if (!projectId || !tokens || !tokens.idToken) return Promise.resolve();
+        var data = {};
+        if (deviceTokenHash && /^[0-9a-f]{64}$/i.test(deviceTokenHash)) data.deviceTokenHash = String(deviceTokenHash).toLowerCase();
+        else if (deviceToken && /^[0-9a-f]{64}$/i.test(deviceToken)) data.deviceToken = String(deviceToken).toLowerCase();
+        if (!data.deviceToken && !data.deviceTokenHash) return Promise.resolve();
+        var headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tokens.idToken };
+        if (tokens.appCheckToken) headers['X-Firebase-AppCheck'] = tokens.appCheckToken;
+        return fetch('https://us-central1-' + projectId + '.cloudfunctions.net/totpRevokeDevice', {
+            method: 'POST',
+            headers: headers,
+            body: JSON.stringify({ data: data }),
+            keepalive: true,
+            credentials: 'omit'
+        }).catch(function () {});
+    } catch (e) {
+        return Promise.resolve();
+    }
+}
+
+function pendingDeviceRevokePayload(item) {
+    var payload = {};
+    if (!item) return payload;
+    if (item.deviceTokenHash && /^[0-9a-f]{64}$/i.test(item.deviceTokenHash)) {
+        payload.deviceTokenHash = String(item.deviceTokenHash).toLowerCase();
+    } else if (item.deviceToken && /^[0-9a-f]{64}$/i.test(item.deviceToken)) {
+        payload.deviceToken = String(item.deviceToken).toLowerCase();
+    }
+    return payload;
+}
+
+function flushPendingDeviceRevokes(user) {
+    if (!user || user.isAnonymous || !user.uid) return Promise.resolve();
+    if (window._btcFlushingDeviceRevoke) return window._btcFlushingDeviceRevoke;
+    var items = pendingDeviceRevokesForUser(user.uid);
+    if (!items.length) return Promise.resolve();
+    if (typeof firebase === 'undefined' || !firebase.functions) return Promise.resolve();
+    window._btcFlushingDeviceRevoke = items.reduce(function (chain, item) {
+        return chain.then(function () {
+            var payload = pendingDeviceRevokePayload(item);
+            if (!payload.deviceToken && !payload.deviceTokenHash) {
+                removePendingDeviceRevoke(user.uid, item);
+                return;
+            }
+            return firebase.functions().httpsCallable('totpRevokeDevice')(payload).then(function () {
+                removePendingDeviceRevoke(user.uid, item);
+            }).catch(function (err) {
+                var code = String((err && err.code) || '');
+                var msg = String((err && err.message) || '');
+                if (code.indexOf('permission-denied') !== -1 || code.indexOf('invalid-argument') !== -1 ||
+                    msg.indexOf('Device is not trusted') !== -1) {
+                    removePendingDeviceRevoke(user.uid, item);
+                }
+            });
+        });
+    }, Promise.resolve()).then(function () {
+        window._btcFlushingDeviceRevoke = null;
+    }, function () {
+        window._btcFlushingDeviceRevoke = null;
+    });
+    return window._btcFlushingDeviceRevoke;
+}
+
 function raceSignOutStep(promise, ms) {
     ms = (typeof ms === 'number' && isFinite(ms) && ms >= 0) ? ms : 1500;
     return Promise.race([
@@ -12617,6 +12810,7 @@ async function signOutUser(force) {
     try { pushDevice = localStorage.getItem('btc_push_device') || ''; } catch (e) {}
     var mfaDeviceToken = '';
     try { if (pushUid) mfaDeviceToken = localStorage.getItem('btc_mfa_device_' + pushUid) || ''; } catch (e) {}
+    var revokeAuthTokensP = collectSignOutAuthTokens();
     var cleanupJobs = [];
     try {
         if (pushUid && /^[A-Za-z0-9_-]{8,64}$/.test(pushDevice) && typeof db !== 'undefined') {
@@ -12640,6 +12834,21 @@ async function signOutUser(force) {
     clearAuthDisplay();
     clearUserLocalStorage();
     try { localStorage.setItem('btc_last_signed_in', '0'); } catch (eSignOut) {}
+    // Write the pending-revoke marker after local account data is cleared so
+    // a 1.5s cap or a lost callable cannot leave this device remembered. The
+    // marker is preserved across account switches and only flushed for the
+    // matching signed-in uid. The server still derives the owner from auth.
+    if (mfaDeviceToken && pushUid) {
+        queuePendingDeviceRevoke(pushUid, mfaDeviceToken, '');
+        cleanupJobs.push(hashMfaDeviceToken(mfaDeviceToken).then(function (hash) {
+            if (hash) queuePendingDeviceRevoke(pushUid, '', hash);
+        }).then(function () {
+            return revokeAuthTokensP;
+        }).then(function (tokens) {
+            var mine = pendingDeviceRevokesForUser(pushUid)[0] || {};
+            return signOutRevokeKeepalive(mfaDeviceToken, mine.deviceTokenHash || '', tokens);
+        }));
+    }
     if (window.btcAuthDisplay && window.btcAuthDisplay.hideSigningShell) {
         try { window.btcAuthDisplay.hideSigningShell(); } catch (eShellOut) {}
     }

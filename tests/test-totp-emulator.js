@@ -940,6 +940,45 @@ async function main() {
         assert.ok(resumed.sessionId);
     });
 
+    await test('totpRevokeDevice hash path is uid-bound and a spoofed uid cannot revoke another account', async function () {
+        now = 1700020000000;
+        const uid = 'e2ehashrevoke';
+        const email = 'e2ehashrevoke@example.com';
+        await createUser(uid, email);
+        const enrolled = await enrollTotp(uid, 'password', email);
+        now += 60000;
+        const remembered = await fns.totpCheck.run({
+            code: codeAt(enrolled.secret, now),
+            rememberDevice: true,
+        }, enrolled.context);
+        assert.ok(/^[0-9a-f]{64}$/.test(remembered.deviceToken));
+        const tokenHash = crypto.createHash('sha256').update(Buffer.from(remembered.deviceToken, 'hex')).digest('hex');
+        const otherUid = 'e2ehashrevokeother';
+        await createUser(otherUid, 'e2ehashrevokeother@example.com');
+        const other = await enrollTotp(otherUid, 'password', 'e2ehashrevokeother@example.com');
+        await expectThrow(function () {
+            return fns.totpRevokeDevice.run({
+                deviceTokenHash: tokenHash,
+                uid: uid,
+                targetUid: uid,
+            }, other.context);
+        }, 'permission-denied', 'Device is not trusted');
+        const still = await db.collection('trusted_devices').where('tokenHash', '==', tokenHash).get();
+        assert.strictEqual(still.size, 1);
+        assert.strictEqual(still.docs[0].data().revoked, false);
+        const first = await fns.totpRevokeDevice.run({ deviceTokenHash: tokenHash }, enrolled.context);
+        assert.strictEqual(first.success, true);
+        assert.notStrictEqual(first.alreadyRevoked, true);
+        const revoked = await still.docs[0].ref.get();
+        assert.strictEqual(revoked.data().revoked, true);
+        const again = await fns.totpRevokeDevice.run({ deviceTokenHash: tokenHash }, enrolled.context);
+        assert.strictEqual(again.success, true);
+        assert.strictEqual(again.alreadyRevoked, true);
+        await expectThrow(function () {
+            return fns.totpResumeDevice.run({ deviceToken: remembered.deviceToken }, enrolled.context);
+        }, 'failed-precondition', 'Device is not trusted');
+    });
+
     await test('client auth cannot write secrets, sessions, recovery codes, or the 2FA flags', async function () {
         const email = 'e2erules@example.com';
         const password = 'test-pass-123';
