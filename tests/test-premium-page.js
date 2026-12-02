@@ -36,6 +36,10 @@ test('no existing-player discount and no BTC price line until enabled', function
     assert.ok(/id="btcNote" hidden/.test(html));
     assert.ok(!/\$45|\$135|\$4\.50|\$42\.50|\$127\.50/.test(text));
 });
+test('"Choose a plan" legend is screen-reader-only, not visible', function () {
+    assert.ok(/<legend class="sr">Choose a plan<\/legend>/.test(html));
+    assert.ok(/legend\.sr\{[^}]*position:absolute[^}]*clip:rect\(0 0 0 0\)/.test(html));
+});
 test('No Ads is the first perk and is highlighted (Phil, Nov 27)', function () {
     const ul = html.slice(html.indexOf('<ul class="perks">'), html.indexOf('</ul>', html.indexOf('<ul class="perks">')));
     const first = (ul.match(/<li[^>]*>[\s\S]*?<\/li>/) || [''])[0];

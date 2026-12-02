@@ -188,7 +188,11 @@ function buildCSP(nonce, opts) {
             " https://pagead2.googlesyndication.com" +  // AdSense (RLDA-40)
             " https://www.googletagservices.com" +
             " https://adservice.google.com" +
-            " https://fundingchoicesmessages.google.com", // AdSense Privacy & messaging / Funding Choices
+            " https://fundingchoicesmessages.google.com" +
+            " https://www.googleadservices.com" +
+            " https://securepubads.g.doubleclick.net" +
+            " https://ep1.adtrafficquality.google" +
+            " https://ep2.adtrafficquality.google", // AdSense Privacy & messaging / Funding Choices
 
         // connect-src: every outbound fetch / WebSocket the app makes
         "connect-src 'self'" +
@@ -219,7 +223,10 @@ function buildCSP(nonce, opts) {
             " https://*.doubleclick.net" +
             " https://adservice.google.com" +
             " https://acceptable.a-ads.com" +
-            " https://fundingchoicesmessages.google.com",
+            " https://fundingchoicesmessages.google.com" +
+            " https://www.googleadservices.com" +
+            " https://ep1.adtrafficquality.google" +
+            " https://ep2.adtrafficquality.google",
 
         "img-src 'self' data: blob: https:",         // Broad: GIF picker, user avatars, YouTube thumbs
 
@@ -260,6 +267,10 @@ function buildCSP(nonce, opts) {
             " https://tpc.googlesyndication.com" +
             " https://pagead2.googlesyndication.com" +
             " https://fundingchoicesmessages.google.com" +
+            " https://www.googleadservices.com" +
+            " https://*.safeframe.googlesyndication.com" +
+            " https://ep1.adtrafficquality.google" +
+            " https://ep2.adtrafficquality.google" +
             (allowSubstackSubscribe ? " https://603btc.substack.com" : ""), // waitlist browser subscribe iframe
 
         "font-src 'self' https://fonts.gstatic.com",
