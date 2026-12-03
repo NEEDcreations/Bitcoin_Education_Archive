@@ -677,6 +677,35 @@ function createNacho() {
         #nacho-bubble.show select,
         #nacho-bubble.show label { pointer-events: auto; }
 
+        /* Quick trivia: the bubble must receive taps and can grow so every answer is reachable. */
+        #nacho-bubble[data-trivia="1"] {
+            pointer-events: auto;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        #nacho-bubble[data-trivia="1"] #nacho-text,
+        #nacho-bubble[data-trivia="1"] button { pointer-events: auto; }
+        #nacho-bubble[data-trivia="1"].trivia-expanded {
+            max-height: min(85vh, 640px);
+        }
+        #nachoTriviaOptions button {
+            display: block;
+            width: 100%;
+            min-height: 44px;
+            padding: 10px 12px;
+            margin-bottom: 6px;
+            box-sizing: border-box;
+            text-align: left;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 0.85rem;
+            pointer-events: auto;
+            touch-action: manipulation;
+        }
+        #nachoTriviaOptions:not(.is-expanded) button[data-trivia-opt].is-overflow { display: none; }
+        #nachoTriviaExpand { display: none; }
+        #nachoTriviaExpand.is-needed { display: block; }
+
         .nacho-header {
             display: flex;
             align-items: center;
@@ -975,6 +1004,9 @@ function createNacho() {
             }
             #nacho-bubble::before,
             #nacho-bubble::after { display: none !important; }
+            #nacho-bubble[data-trivia="1"].trivia-expanded {
+                max-height: calc(100dvh - var(--above-fab, calc(var(--fab-bottom, calc(72px + env(safe-area-inset-bottom, 0px) + 12px)) + var(--fab-size, 48px) + var(--fab-gap, 12px))) - env(safe-area-inset-top, 0px) - 24px);
+            }
             #nacho-avatar .nacho-name { font-size: 0.7rem; top: calc(100% + 4px); bottom: auto; left: 0; transform: none; width: max-content; max-width: min(230px, 76vw); white-space: normal; padding: 5px 10px; }
         }
         @media (max-width: 480px) {
