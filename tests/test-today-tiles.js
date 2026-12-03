@@ -36,7 +36,8 @@ function el(id, tag) {
         attrs: {},
         classList: null,
         setAttribute: function (k, v) { this.attrs[k] = String(v); },
-        getAttribute: function (k) { return this.attrs[k] || null; },
+        getAttribute: function (k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; },
+        removeAttribute: function (k) { delete this.attrs[k]; },
         closest: function () { return this; }
     };
     node.classList = {
