@@ -35,7 +35,7 @@ test('censorText masks strong words and leaves links working', () => {
     const src = read('utils.js');
     const start = src.indexOf('var DATA_CACHE_BUSTER');
     assert.ok(start > 0, 'helper missing');
-    const sandbox = {};
+    const sandbox = { window: {}, document: { querySelectorAll: () => [] } };
     vm.runInNewContext(src.slice(start), sandbox);
     assert.strictEqual(sandbox.DATA_CACHE_BUSTER, '20261027b');
     assert.strictEqual(sandbox.withDataCacheBuster('data/R_games.json'), 'data/R_games.json?v=20261027b');
