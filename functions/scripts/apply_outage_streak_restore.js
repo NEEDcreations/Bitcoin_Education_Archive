@@ -2,7 +2,7 @@
 'use strict';
 
 // One-time daily-streak restore apply (RLDA-92).
-// Dry-run is the default. --apply, --cleanup, and --shred each require
+// Dry-run is the default. --apply, --cleanup, --rollback, and --shred each require
 // --confirm-phil-ok to write or delete. Prints totals only. Never prints
 // uids, names, emails, or secrets. Does not read or print FIREBASE_SA_JSON.
 // Auth is Application Default Credentials via functions/src/firebaseAdmin.js
@@ -23,10 +23,20 @@
 // whose expireAt has passed. A Firestore TTL policy on expireAt is a
 // separate config change and is not set by this script.
 //
+// --rollback reads the rollback file and, by default, only lists counts
+// of user docs it would restore and qualifier docs it would delete.
+// With --confirm-phil-ok it restores each entry's prior streak and
+// outageStreakRestoredAt, then deletes the covered qualifier docs so a
+// rolled-back player is not restored again on their next visit. The
+// rollback file also stores qualifierIds written at apply time, including
+// late returners who only got a qualifier doc. Prints totals only.
+//
 //   node functions/scripts/apply_outage_streak_restore.js --input /tmp/job/records.json
 //   node functions/scripts/apply_outage_streak_restore.js --input /tmp/job/records.json --apply --confirm-phil-ok
 //   node functions/scripts/apply_outage_streak_restore.js --cleanup
 //   node functions/scripts/apply_outage_streak_restore.js --cleanup --confirm-phil-ok
+//   node functions/scripts/apply_outage_streak_restore.js --rollback --job-dir /tmp/job
+//   node functions/scripts/apply_outage_streak_restore.js --rollback --job-dir /tmp/job --confirm-phil-ok
 //   node functions/scripts/apply_outage_streak_restore.js --shred --job-dir /tmp/job --input /tmp/job/records.json
 //   node functions/scripts/apply_outage_streak_restore.js --shred --job-dir /tmp/job --input /tmp/job/records.json --confirm-phil-ok
 //
@@ -44,9 +54,11 @@ function usage() {
     console.log('Usage:');
     console.log('  node functions/scripts/apply_outage_streak_restore.js --input <records.json> [--current-day YYYY-MM-DD] [--job-dir /tmp/...]');
     console.log('  node functions/scripts/apply_outage_streak_restore.js --cleanup [--job-dir /tmp/...]');
+    console.log('  node functions/scripts/apply_outage_streak_restore.js --rollback --job-dir /tmp/...');
     console.log('  node functions/scripts/apply_outage_streak_restore.js --shred --job-dir /tmp/... [--input /tmp/.../records.json]');
-    console.log('Dry-run is the default. --apply, --cleanup, and --shred each require --confirm-phil-ok to change anything.');
+    console.log('Dry-run is the default. --apply, --cleanup, --rollback, and --shred each require --confirm-phil-ok to change anything.');
     console.log('The rollback file is not shredded after apply. --shred is a separate step.');
+    console.log('--rollback restores prior user streaks and deletes the covered qualifier docs.');
     console.log('Prints totals only. Never prints account ids or secrets.');
 }
 
@@ -71,10 +83,38 @@ function ensureJobDir(dir) {
     return jobDir;
 }
 
-function writeRollback(jobDir, rollback) {
-    if (!rollback || !rollback.length) return '';
+function writeRollback(jobDir, rollback, qualifierIds) {
+    const entries = Array.isArray(rollback) ? rollback.slice() : [];
+    const ids = Array.isArray(qualifierIds) ? qualifierIds.slice() : [];
     const file = path.join(jobDir, 'rollback.json');
-    fs.writeFileSync(file, JSON.stringify({ writtenAt: Date.now(), entries: rollback }, null, 2), {
+    if (fs.existsSync(file)) {
+        try {
+            const prev = JSON.parse(fs.readFileSync(file, 'utf8'));
+            const seenUid = Object.create(null);
+            entries.forEach(function (entry) {
+                if (entry && entry.uid) seenUid[entry.uid] = true;
+            });
+            ((prev && prev.entries) || []).forEach(function (entry) {
+                if (entry && entry.uid && !seenUid[entry.uid]) entries.push(entry);
+            });
+            const seenQ = Object.create(null);
+            ids.forEach(function (id) { if (id) seenQ[id] = true; });
+            ((prev && prev.qualifierIds) || []).forEach(function (id) {
+                if (id && !seenQ[id]) {
+                    ids.push(id);
+                    seenQ[id] = true;
+                }
+            });
+        } catch (err) {
+            // Keep the new payload if the existing file cannot be read.
+        }
+    }
+    if (!entries.length && !ids.length) return '';
+    fs.writeFileSync(file, JSON.stringify({
+        writtenAt: Date.now(),
+        entries: entries,
+        qualifierIds: ids
+    }, null, 2), {
         encoding: 'utf8',
         mode: 0o600
     });
@@ -82,9 +122,62 @@ function writeRollback(jobDir, rollback) {
     return file;
 }
 
+function loadRollback(jobDir) {
+    const file = path.join(jobDir || DEFAULT_JOB_DIR, 'rollback.json');
+    if (!fs.existsSync(file)) throw new Error('missing rollback file');
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.entries)) {
+        throw new Error('rollback file must be an object with an entries array');
+    }
+    if (data.qualifierIds != null && !Array.isArray(data.qualifierIds)) {
+        throw new Error('rollback file qualifierIds must be an array when present');
+    }
+    return data;
+}
+
+function isSymlink(file) {
+    try {
+        return fs.lstatSync(file).isSymbolicLink();
+    } catch (err) {
+        return false;
+    }
+}
+
+function isUnderTmpRoot(realPath, root) {
+    const resolved = path.resolve(realPath);
+    return resolved === root || resolved.indexOf(root + '/') === 0;
+}
+
+// Resolve the target and its parent with realpath. Refuse the path if it
+// is a symlink, or if its parent is a symlink other than /tmp itself, or
+// if either real path sits outside the real /tmp tree.
 function underTmp(file) {
+    if (!file) return false;
+    let root;
+    try {
+        root = fs.realpathSync('/tmp');
+    } catch (err) {
+        return false;
+    }
     const resolved = path.resolve(file);
-    return resolved === '/tmp' || resolved.indexOf('/tmp/') === 0;
+    if (isSymlink(resolved)) return false;
+    const parent = path.dirname(resolved);
+    if (parent !== '/tmp' && isSymlink(parent)) return false;
+    let realParent;
+    let realTarget;
+    try {
+        realParent = fs.realpathSync(parent);
+        if (fs.existsSync(resolved) && !isSymlink(resolved)) {
+            realTarget = fs.realpathSync(resolved);
+        } else if (fs.existsSync(resolved) && isSymlink(resolved)) {
+            return false;
+        } else {
+            realTarget = path.join(realParent, path.basename(resolved));
+        }
+    } catch (err) {
+        return false;
+    }
+    return isUnderTmpRoot(realTarget, root) && isUnderTmpRoot(realParent, root);
 }
 
 function shredTargets(jobDir, inputPath) {
@@ -126,6 +219,9 @@ function memoryDb(currentUsers, qualifierSeed) {
             if (patch && Object.prototype.hasOwnProperty.call(patch, 'bestStreakAt') && patch.bestStreakAt === null) {
                 delete next.bestStreakAt;
             }
+            if (patch && Object.prototype.hasOwnProperty.call(patch, 'outageStreakRestoredAt') && patch.outageStreakRestoredAt === null) {
+                delete next.outageStreakRestoredAt;
+            }
             users[id] = next;
         },
         getQualifier: async function (id) {
@@ -156,6 +252,9 @@ function firestoreDb(admin, db) {
             const write = Object.assign({}, patch);
             if (write.bestStreakAt === null) {
                 write.bestStreakAt = admin.firestore.FieldValue.delete();
+            }
+            if (write.outageStreakRestoredAt === null) {
+                write.outageStreakRestoredAt = admin.firestore.FieldValue.delete();
             }
             await db.collection('users').doc(id).update(write);
         },
@@ -188,7 +287,7 @@ function liveDb() {
 }
 
 function exclusiveModes(args) {
-    const modes = [args.apply, args.cleanup, args.shred].filter(Boolean).length;
+    const modes = [args.apply, args.cleanup, args.shred, args.rollback].filter(Boolean).length;
     return modes > 1;
 }
 
@@ -199,7 +298,7 @@ async function main(argv, hooks) {
         return { ok: true, help: true };
     }
     if (exclusiveModes(args)) {
-        console.error('Use only one of --apply, --cleanup, or --shred.');
+        console.error('Use only one of --apply, --cleanup, --rollback, or --shred.');
         return { ok: false, code: 2 };
     }
     if (args.apply && !args.confirmPhilOk) {
@@ -250,6 +349,46 @@ async function main(argv, hooks) {
         return { ok: true, mode: mode, totals: totals, result: result };
     }
 
+    if (args.rollback) {
+        const jobDir = args.jobDir || DEFAULT_JOB_DIR;
+        let payload;
+        try {
+            payload = loadRollback(jobDir);
+        } catch (err) {
+            console.error(err && err.message ? err.message : 'missing rollback file');
+            return { ok: false, code: 2 };
+        }
+        const mode = restore.rollbackAllowed(args) ? 'rollback' : 'dry-run';
+        if (mode !== 'rollback') {
+            const listed = await restore.applyRollback(payload, null, { apply: false });
+            const totals = {
+                mode: mode,
+                wouldRestoreUsers: listed.wouldRestoreUsers,
+                wouldDeleteQualifiers: listed.wouldDeleteQualifiers,
+                restoredUsers: 0,
+                deletedQualifiers: 0
+            };
+            console.log(JSON.stringify(totals));
+            console.log('dry-run only. Re-run with --rollback --confirm-phil-ok to restore prior streaks and delete covered qualifier docs.');
+            return { ok: true, mode: mode, totals: totals, result: listed };
+        }
+        let db;
+        if (hooks && hooks.db) db = hooks.db;
+        else db = liveDb();
+        const result = await restore.applyRollback(payload, db, { apply: true });
+        const totals = {
+            mode: mode,
+            wouldRestoreUsers: result.wouldRestoreUsers,
+            wouldDeleteQualifiers: result.wouldDeleteQualifiers,
+            restoredUsers: result.restoredUsers,
+            deletedQualifiers: result.deletedQualifiers,
+            skippedMissingUsers: result.skippedMissingUsers,
+            skippedMissingQualifiers: result.skippedMissingQualifiers
+        };
+        console.log(JSON.stringify(totals));
+        return { ok: true, mode: mode, totals: totals, result: result };
+    }
+
     const input = loadInput(args.input);
     const currentDay = args.currentDay || input.currentDay;
     if (!currentDay) throw new Error('missing current day');
@@ -273,7 +412,7 @@ async function main(argv, hooks) {
         return { ok: true, mode: mode, totals: totals, result: result };
     }
     const jobDir = ensureJobDir(args.jobDir);
-    const rollbackPath = writeRollback(jobDir, result.rollback);
+    const rollbackPath = writeRollback(jobDir, result.rollback, result.qualifierIds);
     console.log(JSON.stringify({
         rollbackWritten: rollbackPath ? true : false,
         rollbackEntries: result.rollback.length,
@@ -300,5 +439,7 @@ module.exports = {
     underTmp: underTmp,
     shredTargets: shredTargets,
     shredFile: shredFile,
+    loadRollback: loadRollback,
+    writeRollback: writeRollback,
     DEFAULT_JOB_DIR: DEFAULT_JOB_DIR
 };
