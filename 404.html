@@ -1276,6 +1276,9 @@
     .mobile-bar h2 { letter-spacing:0; font-size:clamp(11px, 3.1vw, 0.85rem); line-height:1.05; }
     .mobile-bar h2 span { display:block; }
     @media (max-width: 380px) { .mobile-bar h2 { font-size:clamp(10px, 3.2vw, 0.72rem); letter-spacing:0; } }
+    /* Guided tour players: the tour replaced the Your Quest Begins card. FAQ and Need help? stay. */
+    html.bq-tour-player #questGuideFull > div:first-child, html.bq-tour-player #questGuideMini { display:none !important; }
+    html.bq-tour-player #questGuideFull { justify-content:center; }
     #homeWalletStrip { display:none; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.15fr); gap:8px; margin:0 0 12px; text-align:left; }
     .home-invites-tile { position:relative; min-width:0; padding:8px 6px 6px; }
     .home-invites-open { display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:100%; min-width:0; margin:0; padding:0; background:none; border:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
@@ -2070,6 +2073,10 @@
                             <span style="font-size:1.3rem;">❓</span>
                             <span style="font-size:0.6rem;font-weight:800;color:var(--accent);letter-spacing:0.5px;">FAQ</span>
                         </button>
+                        <button type="button" id="bqNeedHelpBtn" onclick="if(window.bqOpenNeedHelp)window.bqOpenNeedHelp()" style="flex-shrink:0;width:72px;min-height:56px;background:linear-gradient(135deg,rgba(247,147,26,0.1),rgba(234,179,8,0.06));border:1px solid rgba(247,147,26,0.3);border-radius:16px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;transition:all 0.2s;touch-action:manipulation;" title="Need help? Search, ask Nacho, or ask the chat">
+                            <span style="font-size:1.3rem;" aria-hidden="true">🙋</span>
+                            <span style="font-size:0.6rem;font-weight:800;color:var(--accent);letter-spacing:0.5px;">Need help?</span>
+                        </button>
                     </div>
                     <div id="questGuideMini" onclick="if(typeof showGuide==='function')showGuide()" style="display:none;align-items:center;gap:10px;padding:10px 14px;background:rgba(99,102,241,0.06);border:1px solid rgba(99,102,241,0.15);border-radius:12px;cursor:pointer;transition:0.2s;" onmouseover="this.style.borderColor='rgba(99,102,241,0.4)'" onmouseout="this.style.borderColor='rgba(99,102,241,0.15)'">
                         <span style="font-size:1.1rem;">📜</span>
@@ -2550,7 +2557,7 @@
 
     <script src="/kill-switch.js?v=20261128_v2744" defer></script>
     <script src="/survey.js?v=20261128_v2744" defer></script>
-    <script src="/ranking.js?v=20261128_v2746" defer></script>    <!-- Critical: needed for initial page render -->
+    <script src="/ranking.js?v=20261203_v2790" defer></script>    <!-- Critical: needed for initial page render -->
     <script src="/bundle.min.js?v=20261128_v2744" defer fetchpriority="high"></script>
 
     <script src="/bundle-ready.js?v=20261027_v2394" defer></script>
@@ -2572,7 +2579,7 @@
     <script src="/miniapp-share.js?v=20261128_v2744" defer></script>
     <script src="/pvp-lobby-alert.js?v=20261118_v2605" defer></script>
     <script src="/patches.js?v=20261128_v2744" defer></script>
-    <script src="/onboarding.js?v=20261128_v2744" defer></script>
+    <script src="/onboarding.js?v=20261203_v2790" defer></script>
     <script src="/learning-quests.js?v=20261026_v2377" defer></script>
     <script src="/ads.js?v=20261128_v2748" defer></script>
     <!-- timechain-tv.js is lazy-loaded on demand (282KB saved on non-TCTV page loads) -->

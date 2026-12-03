@@ -1244,6 +1244,65 @@
         if (tosOk && q.stateOf('terms') === 'pending') q.skip('terms');
     }
 
+    // ---- Guided tour (New-user #14 to #17) ----
+    // guided-tour.js is loaded only when it is needed: a new player, the
+    // Settings replay button, or the Need help? entry. The state it keeps
+    // (btc_tour_state) is local to this device and tied to one account.
+    var TOUR_SRC = '/guided-tour.js?v=20261203_v2790';
+    var TOUR_STATE = 'btc_tour_state';
+    var tourWaiters = [];
+    var tourLoading = false;
+
+    function tourUid() {
+        try { return (typeof auth !== 'undefined' && auth && auth.currentUser && auth.currentUser.uid) || ''; } catch (e) { return ''; }
+    }
+    // Cheap check so players who are not in the tour never download the file.
+    function tourStateRaw() {
+        try {
+            var raw = localStorage.getItem(TOUR_STATE);
+            var s = raw ? JSON.parse(raw) : null;
+            var u = tourUid();
+            return s && u && s.u === u ? s : null;
+        } catch (e) { return null; }
+    }
+    window.bqTourEnsure = function (cb) {
+        if (window.bqGuidedTour) { if (cb) cb(window.bqGuidedTour); return; }
+        if (cb) tourWaiters.push(cb);
+        if (tourLoading) return;
+        tourLoading = true;
+        var s = document.createElement('script');
+        s.src = TOUR_SRC;
+        s.async = true;
+        s.onload = function () {
+            tourLoading = false;
+            var list = tourWaiters.splice(0);
+            list.forEach(function (fn) { try { fn(window.bqGuidedTour); } catch (e) {} });
+        };
+        s.onerror = function () {
+            // Never leave a new player behind hidden extras if the file cannot load.
+            tourLoading = false;
+            tourWaiters.splice(0);
+            try { localStorage.removeItem(TOUR_STATE); } catch (e) {}
+            try { document.documentElement.classList.remove('bq-tour-pending', 'bq-tour-player'); } catch (e2) {}
+        };
+        (document.head || document.documentElement).appendChild(s);
+    };
+    function tourSyncPlayerClass() {
+        try {
+            if (tourStateRaw()) document.documentElement.classList.add('bq-tour-player');
+            else document.documentElement.classList.remove('bq-tour-player');
+        } catch (e) {}
+    }
+    // Settings buttons and the Home Need help? button.
+    window.bqReplayGuidedTour = function () {
+        if (typeof window.hideUsernamePrompt === 'function') { try { window.hideUsernamePrompt(); } catch (e) {} }
+        window.bqTourEnsure(function (t) { t.start({ replay: true }); });
+    };
+    window.bqOpenNeedHelp = function () {
+        if (typeof window.hideUsernamePrompt === 'function') { try { window.hideUsernamePrompt(); } catch (e) {} }
+        window.bqTourEnsure(function (t) { t.openNeedHelp(); });
+    };
+
     window.btcBeginSignedInOnboarding = function () {
         if (window._bqOnboardingStarted) return;
         if (!onboardingEligible()) return;
@@ -1256,6 +1315,7 @@
             else markIntroSeen();
             return;
         }
+        tourSyncPlayerClass();
         if (alreadyOnboarded()) {
             skipIdleQueueSteps(q);
             q.skip('pace');
@@ -1267,8 +1327,15 @@
                 window._showNachoQuestPill();
                 window.startNachoQuestDetection();
             }
+            // A new player whose tour was interrupted last time picks it up again.
+            var tourSaved = tourStateRaw();
+            if (tourSaved && tourSaved.s === 'pending') {
+                window.bqTourEnsure(function (t) { t.resume(); });
+            }
         } else {
             skipIdleQueueSteps(q);
+            // Brand-new player: the tour will follow the questions.
+            window.bqTourEnsure(function (t) { t.markPending(); });
             window.btcClaimSessionPopup('onboarding');
             q.ready('pace', function () { window.btcShowPaceStep(function () { q.done('pace'); }); });
             q.ready('quiz', function () { window.btcShowQuizStep(function () { q.done('quiz'); }); });
@@ -1276,6 +1343,13 @@
                 markIntroSeen();
                 window.applySimplifiedHome();
                 window.startNachoQuest({ pillOnly: true });
+                // The guided tour replaces the full-screen starter quest card.
+                // The quest pill stays on the screen.
+                if (window.bqGuidedTour && window.bqGuidedTour.isPending()) {
+                    q.done('quest');
+                    window.bqGuidedTour.start({ auto: true });
+                    return;
+                }
                 window._showNachoQuestOverlay();
                 var questOverlay = document.getElementById('nachoQuestOverlay');
                 if (questOverlay && window.btcSheet && window.btcSheet.setCloser) {
