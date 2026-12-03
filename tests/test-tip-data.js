@@ -255,7 +255,9 @@ function lbSandbox() {
         getLevel: function() { return { emoji: '*' }; },
         _lbBadgeEmoji: function(e) { return e || '*'; },
         LbPrefix: { pvpRecordText: function(w, l) { return w + 'W-' + l + 'L'; } },
-        _lbSplitRows: function(rows, render) { let html = ''; (rows || []).forEach(function(r, i) { html += render(r, i); }); return { html: html, rest: '', total: (rows || []).length }; },
+        _lbSplitRows: function(rows, render) { let html = ''; (rows || []).forEach(function(r, i) { html += render(r, i); }); return { html: html, rest: '', restRows: [], total: (rows || []).length }; },
+        _lbRestMarker: function() { return ''; },
+        _lbKickRestPaint: function() {},
         escapeHtml: escapeHtml,
         console: quiet,
     };
