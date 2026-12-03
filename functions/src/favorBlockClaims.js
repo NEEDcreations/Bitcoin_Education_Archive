@@ -130,7 +130,7 @@ const MESSAGES = Object.freeze({
     uid_daily_cap: 'You reached today\'s claim limit. Claim the rest tomorrow.',
     site_daily_cap: 'Today\'s Favor payouts are used up. Try again tomorrow.',
     monthly_cap: 'This month\'s Favor payout budget is used up. Your block is saved.',
-    monthly_budget: 'This month\'s sats payouts are all used up, so claims are paused until the 1st. Your block is saved.',
+    monthly_budget: 'This month\'s sats payouts are all used up, or there isn\'t enough left for this claim. Your block is saved.',
     wallet_low: 'The prize wallet is being refilled. Your block is saved; try again later.',
     wallet_unavailable: 'The prize wallet did not answer. Your block is saved; try again later.',
     bad_invoice: 'Could not get a valid invoice from your Lightning address. Your block is saved.',

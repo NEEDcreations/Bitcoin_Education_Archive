@@ -4,6 +4,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const budget = require('../functions/src/monthlySatsBudget');
 const alerts = require('../functions/src/payoutAlerts');
 const { releaseFailedClaim } = require('../functions/src/faucetRelease');
@@ -47,7 +48,8 @@ test('plan: exactly 100,000 fits, one sat more is refused with a friendly messag
     const over = budget.plan(99801, 200, 0);
     assert.strictEqual(over.ok, false);
     assert.strictEqual(over.error, budget.CAP_MESSAGE);
-    assert.ok(/used up/.test(budget.CAP_MESSAGE) && /XP is safe/.test(budget.CAP_MESSAGE));
+    assert.strictEqual(over.remaining, 199, 'leftover room is reported, not silently paid');
+    assert.ok(/used up/.test(budget.CAP_MESSAGE) && /enough left/.test(budget.CAP_MESSAGE) && /XP is safe/.test(budget.CAP_MESSAGE));
     assert.ok(!/error|exception|transaction/i.test(budget.CAP_MESSAGE));
     assert.strictEqual(budget.plan(0, 0, 0).ok, false, 'a zero claim is not a reserve');
 });
@@ -110,13 +112,20 @@ test('monthToDate: counts faucet and regular Favor payouts, leaves out catch-up,
             { id: 'p1', data: { amount: 4200, budget: 'month', paidAtMs: inDec } },
             { id: 'p2', data: { amount: 4200, budget: 'catchUp', paidAtMs: inDec } },
             { id: 'p3', data: { amount: 4200, budget: 'month', paidAtMs: inNov } },
+            { id: 'p4', data: { amount: 4200, epoch: 3, paidAtMs: inDec } }, // catch-up, no budget field
+        ],
+        sf_block_claims: [
+            { id: 'paying-month', data: { amount: 4200, status: 'paying', budget: 'month', payingAtMs: inDec } },
+            { id: 'paying-catchup', data: { amount: 4200, status: 'paying', epoch: 2, payingAtMs: inDec } },
+            { id: 'unknown-month', data: { amount: 2100, status: 'unknown', budget: 'month', payingAtMs: inDec } },
+            { id: 'paid-claim', data: { amount: 4200, status: 'paid', budget: 'month', paidAtMs: inDec } }, // counted via payouts, not here
         ],
         cipher_sats_payouts: [{ id: 'c1', data: { status: 'paid', amount: 1000, paidAtMs: inDec } }, { id: 'c2', data: { status: 'restored', amount: 1000, paidAtMs: inDec } }],
         cipher_wins: [{ id: 'w1', data: { status: 'paid', amount: 500, paidAtMs: inDec } }],
     };
     const mtd = await budget.monthToDate({}, NOW, async function (db, name) { return rows[name] || []; });
     assert.strictEqual(mtd.monthKey, MONTH);
-    assert.strictEqual(mtd.seedSats, 200 + 150 + 100 + 4200);
+    assert.strictEqual(mtd.seedSats, 200 + 150 + 100 + 4200 + 4200 + 2100, 'faucet + regular payout + in-flight Favor; catch-up and pre-budget epoch 3 excluded');
     assert.strictEqual(mtd.otherSats, 1000 + 500);
 });
 
@@ -195,12 +204,25 @@ test('backfill summary: counts, XP unlocked and sats (XP / 10), with no ids', fu
     assert.strictEqual(s.totalXpUnlocked, 195);
     assert.strictEqual(s.satsEquivalent, 19);
     assert.strictEqual(s.satsEquivalentPerUser, 10 + 9);
+    assert.strictEqual(s.maxUnlockedXp, 100);
+    assert.strictEqual(s.maxUnlockedSats, 10);
+    assert.strictEqual(s.usersOver200Sats, 0);
+    const big = backfill.summarize([
+        backfill.planUser({ unclaimableXp: 2500 }),
+        backfill.planUser({ unclaimableXp: 2010 }),
+        backfill.planUser({ unclaimableXp: 2000 }),
+    ]);
+    assert.strictEqual(big.maxUnlockedXp, 2500);
+    assert.strictEqual(big.maxUnlockedSats, 250);
+    assert.strictEqual(big.usersOver200Sats, 2, '2000 XP is exactly 200 sats, not over');
     assert.ok(!/uid|id/i.test(Object.keys(s).join(',').replace(/usersWith|users/gi, '')));
 });
 
 // A tiny users collection with the paging calls the script uses.
-function fakeUsers(users, log) {
+function fakeUsers(users, log, hooks) {
     const ids = Object.keys(users).sort();
+    const h = hooks || {};
+    let batchN = 0;
     return {
         collection: function () {
             return {
@@ -214,7 +236,11 @@ function fakeUsers(users, log) {
                             const page = ids.filter(function (id) { return after == null || id > after; }).slice(0, lim);
                             const docs = page.map(function (id) {
                                 return { id: id, updateTime: 't1', data: function () { return users[id]; },
-                                    ref: { update: async function (p, pre) { log.push(['update', id, p, pre]); users[id] = Object.assign({}, users[id], p); } } };
+                                    ref: { update: async function (p, pre) {
+                                        if (h.failUpdate && h.failUpdate[id]) throw h.failUpdate[id];
+                                        log.push(['update', id, p, pre]);
+                                        users[id] = Object.assign({}, users[id], p);
+                                    } } };
                             });
                             return { docs: docs, empty: !docs.length, size: docs.length };
                         },
@@ -228,7 +254,14 @@ function fakeUsers(users, log) {
             const ops = [];
             return {
                 update: function (ref, p, pre) { ops.push([ref, p, pre]); },
-                commit: async function () { ops.forEach(function (o) { log.push(['batch', o[1], o[2]]); }); },
+                commit: async function () {
+                    batchN++;
+                    if (h.failBatch) {
+                        const err = h.failBatch(batchN, ops);
+                        if (err) throw (err === true ? new Error('batch failed') : err);
+                    }
+                    ops.forEach(function (o) { log.push(['batch', o[1], o[2]]); });
+                },
             };
         },
     };
@@ -264,6 +297,155 @@ test('backfill script refuses --apply without --confirm-phil-ok and never touche
     assert.ok(!/points\s*:/.test(src.replace(/\/\*[\s\S]*?\*\//, '')), 'no points write');
     assert.strictEqual(backfill.parseArgs([]).apply, false);
     assert.strictEqual(backfill.parseArgs(['--apply']).confirm, false);
+});
+
+
+function listCol(handlers) {
+    return {
+        collection: function (name) {
+            if (name === budget.COLLECTION) {
+                return { doc: function () { return { get: async function () { return { exists: false, data: function () { return undefined; } }; } }; } };
+            }
+            const h = handlers[name] || {};
+            return {
+                where: function (field) {
+                    return {
+                        get: async function () {
+                            if (typeof h[field] === 'function') return h[field]();
+                            if (h[field] && h[field].then) return h[field];
+                            const err = h[field];
+                            if (err) throw err;
+                            const e = new Error('missing index for ' + field);
+                            e.code = 9;
+                            throw e;
+                        },
+                    };
+                },
+                get: async function () {
+                    if (typeof h.all === 'function') return h.all();
+                    return { docs: [] };
+                },
+            };
+        },
+    };
+}
+
+test('M1: a real query error fails closed even when another field already resolved', async function () {
+    const down = new Error('unavailable');
+    down.code = 14;
+    const db = listCol({
+        faucet_invoices: {
+            paidAtMs: async function () { return { docs: [{ id: 'a', data: function () { return { status: 'used', amount: 200, paidAtMs: NOW }; } }] }; },
+            ts: Promise.reject(down),
+        },
+    });
+    await assert.rejects(function () { return budget.listCollectionWindowed(db, 'faucet_invoices', NOW - 86400000); }, function (e) { return e && e.code === 14; });
+    await assert.rejects(function () { return budget.prepare(db, NOW); }, function (e) { return e && e.code === 14; });
+});
+
+test('M1: a missing-index error on every field falls back to a full get, and isMissingIndex is tight', async function () {
+    const miss = new Error('FAILED_PRECONDITION: no index');
+    miss.code = 9;
+    let full = 0;
+    const db = listCol({
+        faucet_invoices: {
+            paidAtMs: miss, tsMs: miss, payingAtMs: miss, ts: miss, paidAt: miss, payingAt: miss,
+            all: async function () { full++; return { docs: [{ id: 'z', data: function () { return { status: 'used', amount: 50, tsMs: NOW }; } }] }; },
+        },
+    });
+    const rows = await budget.listCollectionWindowed(db, 'faucet_invoices', NOW - 86400000);
+    assert.strictEqual(full, 1);
+    assert.strictEqual(rows.length, 1);
+    assert.strictEqual(rows[0].id, 'z');
+    assert.strictEqual(budget.isMissingIndex({ code: 9 }), true);
+    assert.strictEqual(budget.isMissingIndex({ code: 14 }), false);
+    assert.strictEqual(budget.isMissingIndex({ message: 'timeout' }), false);
+});
+
+test('M4: once the month doc exists, prepare does not re-read the ledger', async function () {
+    const fake = makeDb();
+    let lists = 0;
+    function listFn() { lists++; return []; }
+    const first = await budget.prepare(fake.db, NOW, listFn);
+    assert.strictEqual(first.seedSats, 0);
+    assert.ok(lists >= 1, 'a missing month doc seeds from the ledger');
+    const seeded = lists;
+    await reserve(fake, 200, first.otherSats, first.seedSats);
+    assert.ok(fake.db.store['payout_budget_monthly/' + MONTH]);
+    lists = 0;
+    const again = await budget.prepare(fake.db, NOW, listFn);
+    assert.strictEqual(lists, 0, 'no ledger read after seed');
+    assert.strictEqual(again.seedSats, null);
+    assert.strictEqual(again.otherSats, 0);
+    // Cipher paid at seed is stored on the doc and reused, still without a ledger read.
+    const fake2 = makeDb();
+    const pre = { monthKey: MONTH, seedSats: 1000, otherSats: 500 };
+    await fake2.db.runTransaction(async function (t) {
+        const snap = await t.get(budget.budgetRef(fake2.db, MONTH));
+        const d = budget.reserveIn(t, fake2.db, pre, snap, 200);
+        assert.ok(d.ok);
+        d.write();
+    });
+    assert.strictEqual(fake2.db.store['payout_budget_monthly/' + MONTH].otherSats, 500);
+    assert.strictEqual(fake2.db.store['payout_budget_monthly/' + MONTH].seededSats, 1000);
+    lists = 0;
+    const reused = await budget.prepare(fake2.db, NOW, listFn);
+    assert.strictEqual(lists, 0);
+    assert.strictEqual(reused.otherSats, 500);
+});
+
+test('backfill apply writes the rollback file incrementally and omits skipped docs (M3, L5)', async function () {
+    const users = {
+        u1: { unclaimableXp: 100 },
+        u2: { unclaimableXp: 200 },
+        u3: { unclaimableXp: 300 },
+        u4: { unclaimableXp: 400 },
+    };
+    const log = [];
+    const skipErr = new Error('the document was modified, lastUpdateTime mismatch');
+    skipErr.code = 9;
+    const netErr = new Error('UNAVAILABLE');
+    netErr.code = 14;
+    const hooks = {
+        failBatch: function (n) { return n === 2 ? new Error('batch exploded') : false; },
+        failUpdate: { u4: skipErr, u3: null },
+    };
+    // u3 should succeed on retry; override after defining — failUpdate.u3 unset means success
+    delete hooks.failUpdate.u3;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir ? os.tmpdir() : require('os').tmpdir(), 'bq-rollback-'));
+    const file = path.join(dir, 'rollback.jsonl');
+    const out = await backfill.run(fakeUsers(users, log, hooks), {
+        apply: true, FieldPath: FP, pageSize: 2, rollbackPath: file,
+    });
+    assert.strictEqual(out.applied, 3, 'u1 u2 from page 1, u3 retried');
+    assert.strictEqual(out.skippedChanged, 1, 'u4 precondition');
+    assert.strictEqual(out.errors, 0);
+    assert.ok(fs.existsSync(file), 'file exists after a later page fails');
+    const lines = fs.readFileSync(file, 'utf8').trim().split('\n').map(function (l) { return JSON.parse(l); });
+    const ids = lines.map(function (r) { return r.uid; });
+    assert.deepStrictEqual(ids, ['u1', 'u2', 'u3']);
+    assert.ok(ids.indexOf('u4') === -1, 'skipped docs are not in the file');
+    assert.deepStrictEqual(out.rollback.map(function (r) { return r.uid; }), ['u1', 'u2', 'u3']);
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('backfill counts non-precondition write failures as errors, not as changed-since-scan', async function () {
+    const users = { u1: { unclaimableXp: 100 }, u2: { unclaimableXp: 200 } };
+    const log = [];
+    const netErr = new Error('UNAVAILABLE');
+    netErr.code = 14;
+    const hooks = {
+        failBatch: function () { return new Error('batch exploded'); },
+        failUpdate: { u1: netErr },
+    };
+    const out = await backfill.run(fakeUsers(users, log, hooks), { apply: true, FieldPath: FP, pageSize: 10 });
+    assert.strictEqual(out.errors, 1);
+    assert.strictEqual(out.skippedChanged, 0);
+    assert.strictEqual(out.applied, 1);
+    assert.strictEqual(out.rollback.length, 1);
+    assert.strictEqual(out.rollback[0].uid, 'u2');
+    assert.strictEqual(backfill.isPreconditionError({ code: 9 }), true);
+    assert.strictEqual(backfill.isPreconditionError(netErr), false);
 });
 
 (async function main() {
