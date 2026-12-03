@@ -197,18 +197,19 @@
     var BQ_FAQ = [
         { id: 'getting-started', title: 'Getting Started', items: [
             { id: 'what-is-bq', q: 'What is Bitcoin Quest?', a: 'Bitcoin Quest (also called the Bitcoin Education Archive) is a free app with 145+ education topics about Bitcoin. You can read, play, watch Timechain TV, listen to Bitcoin Beats, and earn real sats (bitcoin) by learning. Nacho the deer is your built-in guide, with 1,300+ knowledge base answers. Built for everyone, from total beginners to hardcore Bitcoiners.' },
-            { id: 'need-signup', q: 'Do I need to sign up?', a: 'No. You can start reading and earning XP right away without an account. A free account lets you save your progress, appear on the leaderboard, receive Lightning tips, and claim earned sats to your wallet.' },
-            { id: 'where-start', q: 'Where do I start?', a: 'Tap any channel in the sidebar to start reading. Beginners: try One Stop Shop or Why Bitcoin? first. You can also replay the welcome tour, open Your Quest Begins for a walkthrough, or let Nacho (the deer in the corner) guide you.' },
-            { id: 'is-free', q: 'Is this app free?', a: 'Yes. Bitcoin Quest is free to use, and the education topics are not behind a paywall. You can start without an account. The sats you earn are real bitcoin. If you confirm you are 18 or older, you may see ads in the app. Premium, Kids, and Classroom accounts stay ad-free, and the Privacy Policy covers ads. Your privacy choices still apply. The app runs on community support.' },
+            { id: 'need-signup', q: 'Do I need to sign up?', a: 'No. You can start reading right away without an account. Playing as a guest does not award XP, badges, Orange Tickets, streaks, or claimable sats, and guests do not appear on the leaderboard. A free account lets you save your progress, earn XP, appear on the leaderboard, receive Lightning tips, and claim earned sats to your wallet when you are eligible. New players, including guests, answer a few questions first and get a recommended way to play.' },
+            { id: 'where-start', q: 'Where do I start?', a: 'Tap any channel in the sidebar to start reading. Beginners: try One Stop Shop or Why Bitcoin? first. New players, including guests, answer a few questions first and get a recommended way to play. You can also replay the welcome tour, open Your Quest Begins for a walkthrough, or let Nacho (the deer in the corner) guide you.' },
+            { id: 'is-free', q: 'Is this app free?', a: 'Yes. Bitcoin Quest is free to use, and the education topics are not behind a paywall. You can start without an account. The sats you earn are real bitcoin, and earning sats requires confirming you\'re 18 or older. If you confirm you are 18 or older, you may see ads in the app. Premium, Kids, and Classroom accounts stay ad-free, and the Privacy Policy covers ads. Your privacy choices still apply. The app runs on community support.' },
             { id: 'what-is-nacho', q: 'What is Nacho?', a: 'Nacho is your AI Bitcoin guide, a friendly deer in the corner of the app. Tap Nacho to ask a Bitcoin question in plain English. Nacho has 1,300+ curated knowledge base answers, plus Quiz Me, ELI5, Nacho Mode, and guided trails. Nacho explains Bitcoin; it is not financial, legal, or tax advice.' },
             { id: 'support-project', q: 'How can I support the project?', a: 'We are an independent project built by Bitcoiners, for Bitcoiners, and funded by the community. You can send a Lightning tip with the donate button at the top of the home screen (spontaneousleopard54@zeuspay.com), send on-chain bitcoin from the donate page, use the fiat options listed there, or support the Geyser campaign at geyser.fund/project/bitcoineducationarchive. Every satoshi counts. Thank you for being part of the archive.' }
         ]},
         { id: 'citadel-spark', title: 'Citadel Spark', items: [
             { id: 'what-is-citadel-spark', q: 'What is Citadel Spark?', a: 'We\'re building Citadels. Citadel Spark arrives January 3, 2027. Premium members collect the parts for their Citadel with Orange Tickets earned through real play. Building opens later. The Citadel modal and the More quests row say LAUNCHING JANUARY 3, 2027.' },
-            { id: 'citadel-waitlist', q: 'How do I get a heads-up when the Citadel gates open?', a: 'Open the Waitlist or the Citadels tab and sign up if you want a heads-up when the gates open. The teaser plays when you press play, with sound on. A short Citadel Spark survey is also in the app.' }
+            { id: 'citadel-waitlist', q: 'How do I get a heads-up when the Citadel gates open?', a: 'Open the Waitlist or the Citadels tab and sign up if you want a heads-up when the gates open. The teaser plays when you press play, with sound on. A short Citadel Spark survey is also in the app. Eligible signed-in accounts get 25 Orange Tickets, once, for sending it.' }
         ]},
         { id: 'account', title: 'Account & Security', items: [
-            { id: 'sign-in', q: 'How do I sign in or create an account?', a: 'Open Sign in from the home page or Settings. You can use email, a social sign-in, Lightning, or Nostr. If you started as a guest, you can add an email later from Settings → Account so your progress is saved.' },
+            { id: 'sign-in', q: 'How do I sign in or create an account?', a: 'Open Sign in from the home page or Settings. You can use email, a social sign-in, Lightning, or Nostr. If you started as a guest, you can add an email later from Settings → Account so your progress is saved. If you sign up with an email link and don\'t have a name yet, you\'ll be asked to pick a username.' },
+            { id: 'age-check', q: 'What is the Quick age check?', a: 'New and returning players get a Quick age check. Tap I\'m 18 or older and the answer is saved, so you won\'t be asked again. You can keep playing and learning either way. If you skip it with Not now, it can come back on a later visit. Earning sats requires confirming you\'re 18 or older. If you say you\'re under 18, the parent or guardian checkbox can\'t be skipped, and that still does not let you earn sats.' },
             { id: 'two-fa', q: 'How do I turn on two-factor authentication?', a: 'Open Settings → Security and turn on 2FA with an authenticator app or the phone option. After you add an authenticator, you can remember this device for 30 days. The Security page also covers your password and blocking. Account deletion and linked sign-ins are on the Account tab.' },
             { id: 'change-email', q: 'How do I change my email or add one to a guest account?', a: 'Open Settings → Account. From there you can add an email to a guest or Lightning sign-in, or change an email sign-in.' },
             { id: 'export-delete', q: 'How do I export my data or delete my account?', a: 'Open Settings → Account. Export my data downloads a copy of what the app stores for you. Delete account permanently removes the account. Only you can start that, and it cannot be undone.' },
@@ -222,12 +223,13 @@
             { id: 'badges', q: 'What are badges?', a: 'Badges mark things you have done, from chat and quests to hidden goals. Open the leaderboard to see badge progress, and the Nacho section of Settings for what you have equipped.' }
         ]},
         { id: 'sats', title: 'Sats & Rewards', items: [
-            { id: 'claim-sats', q: 'How do I claim sats?', a: 'Open Settings → Sats to claim when you are eligible. Your account needs to be at least 7 days old, counted from your account creation or from the first time you add a real email or sign-in, whichever is later. Other checks apply so rewards stay fair for real learners. There is a lifetime cap of 15,000 sats per player. Claims can pause if that month\'s rewards have already been paid out. Try again later if that happens. The claim screen shows the details and any fee before you confirm. This is an app reward, not financial advice.' },
+            { id: 'claim-sats', q: 'How do I claim sats?', a: 'Open Settings → Sats to claim when you are eligible. You need a confirmed I\'m 18 or older answer first. If you have not confirmed yet, you will see the Quick age check on your next claim, with the line Confirm you\'re 18+ to earn sats. Players under 18 can\'t earn sats, even with the parent or guardian checkbox. Kids and Classroom accounts can\'t earn sats either. Your existing balance stays safe. Your account also needs to be at least 7 days old, counted from your account creation or from the first time you add a real email or sign-in, whichever is later. Other checks apply so rewards stay fair for real learners. There is a lifetime cap of 15,000 sats per player. Claims can pause if that month\'s rewards have already been paid out. Try again later if that happens. The claim screen shows the details and any fee before you confirm. This is an app reward, not financial advice.' },
             { id: 'withdraw-ln', q: 'How do I withdraw, and what is a Lightning address?', a: 'A Lightning address looks like an email (for example you@walletofsatoshi.com) and is how sats are sent to you. Add one in Settings → Account. Claims and tips pay that address. Popular wallets include Wallet of Satoshi, Phoenix, Alby, and Zeus. A flat 10 sat network fee comes out of each claim, so a 100 sat claim sends 90, and the claim screen shows the fee before you confirm. You can also connect a wallet on the Lightning page with WebLN or NWC.' },
-            { id: 'xp-to-sats', q: 'How does XP convert to sats?', a: 'XP converts to sats at 1,000 XP = 100 sats, which you can claim to your Lightning wallet when you are eligible. Open Settings → Sats for the How to Earn XP list and your balance.' }
+            { id: 'xp-to-sats', q: 'How does XP convert to sats?', a: 'XP converts to sats at 1,000 XP = 100 sats, which you can claim to your Lightning wallet when you are eligible. Open Settings → Sats for the How to Earn XP list and your balance.' },
+            { id: 'busy-rewards', q: 'What does Busy right now mean?', a: 'If rewards are busy, a Busy right now card appears and says Rewards are busy right now. Please try again later. You can still play and learn in the meantime. Tap Keep exploring to dismiss it, then try again later.' }
         ]},
         { id: 'shop', title: 'Orange Tickets & Shop', items: [
-            { id: 'orange-tix', q: 'What are Orange Tickets?', a: 'Orange Tickets are the shop currency in Bitcoin Quest. You earn them from the daily spin, activity, referrals, and watching 10 minutes of Timechain TV. Spend them in Nacho\'s Nook (inside Quest Hub) on items such as Double XP, hint tokens, streak freezes, hash boosters, and raffle entries. Your balance is in Settings → Account. Orange Tickets are not money and have no cash value.' },
+            { id: 'orange-tix', q: 'What are Orange Tickets?', a: 'Orange Tickets are the shop currency in Bitcoin Quest. You earn them from the daily spin, activity, referrals, and the daily 10-minute Timechain TV watch task. Spend them in Nacho\'s Nook (inside Quest Hub) on items such as Double XP, hint tokens, streak freezes, hash boosters, and raffle entries. Your balance is in Settings → Account. Orange Tickets are not money and have no cash value.' },
             { id: 'nook', q: 'What is Nacho\'s Nook?', a: 'Nacho\'s Nook is the shop inside Quest Hub. Open Quest Hub, then the Nook, to spend Orange Tickets. Inventory is the side that holds what you already own.' },
             { id: 'daily-spin', q: 'What is the Daily Spin?', a: 'The daily spin wheel gives one free spin a day for tickets, XP, or a gift. Open it from the home row and take today\'s spin. A gift you land can be opened next. Odds and schedules are listed on the Resets, Timelines & Odds page.' },
             { id: 'raffle', q: 'How does the raffle work?', a: 'The raffle takes Orange Ticket entries bought in the Nook. A winner is drawn on the 1st of the month. More entries improve the odds; this is a game inside the app, not an investment. Official Rules, including odds and how prizes are paid, are at /raffle-rules.html.' }
@@ -238,7 +240,7 @@
         ]},
         { id: 'games', title: 'Games', items: [
             { id: 'lb-sorts', q: 'Can I sort the leaderboards?', a: 'Yes. On the Quests, PvP, and Predictions leaderboards, you can sort by total or by percentage.' },
-            { id: 'pvp', q: 'What is PvP Battle?', a: 'PvP lets you challenge another player to a live Bitcoin trivia duel. Both of you answer the same questions at the same time — fastest and most accurate wins. A win pays 50 XP. A draw pays 5 XP. A loss pays 25 XP if you scored. Win badges pay extra. Open the PvP lobby from search, Nacho, or the Join lobby alert.' },
+            { id: 'pvp', q: 'What is PvP Battle?', a: 'PvP lets you challenge another player to a live Bitcoin trivia duel. Both of you answer the same questions at the same time, and the fastest and most accurate player wins. A score bar and round dots show after each question, and the end screen lists both scores with Rematch and Leave. Rematch takes you both back to the lobby. A win pays 50 XP. A draw pays 5 XP. A loss pays 25 XP if you scored. Win badges pay extra. You can earn the Hot Streak and Unstoppable badges from your real win streak. Practice limits reset at midnight Eastern. You can only have one battle going at a time with the same person. If you leave a tied match, your win streak resets. Playing as a guest does not award streaks, badges, or XP. Open the PvP lobby from search, Nacho, or the Join lobby alert.' },
             { id: 'arcade', q: 'What is Proof of Play / Timechain Arcade?', a: 'Proof of Play is Timechain Arcade: 21 Bitcoin games, plus a PvP corner. Open it from the menu or the Proof of Play page. A New badge marks the newest games, including titles such as HODL Cycle, Lightning Pinball, RoboBTC 2140, Fiat Fighters, and Consensus Clash.' },
             { id: 'walk', q: 'What is Proof of Walk?', a: 'Proof of Walk connects Strava so a walk can earn XP. Open Proof of Walk and connect Strava. If the feature is paused, the page says so.' },
             { id: 'raid', q: 'What is Raid Boss?', a: 'The raid boss is a community fight in Quest Hub. You deal damage by earning badges and doing activities. Open Quest Hub → Raid to see the boss, your damage, and the prize.' },
@@ -246,7 +248,8 @@
             { id: 'predict', q: 'What is the price prediction game?', a: 'Price prediction is a 24-hour up-or-down game on the Bitcoin price. Open it from the menu or search. It is a game, not financial advice and not a forecast.' }
         ]},
         { id: 'media', title: 'Timechain TV & Beats', items: [
-            { id: 'tctv', q: 'What is Timechain TV?', a: 'Timechain TV plays curated Bitcoin videos around the clock across 21 channels. Open Timechain TV and pick a channel. Use Share this channel to copy a link that opens on the channel you were watching. A free sign-up line sits below the player and never covers the video. The 10-minute Timechain TV watch task counts hosted Bitcoin Quest Originals only. YouTube videos on Timechain TV do not count toward that task. Tap Watch TV next to the daily spin to start that daily watch.' },
+            { id: 'tctv', q: 'What is Timechain TV?', a: 'Timechain TV plays curated Bitcoin videos around the clock across 21 channels. Open Timechain TV and pick a channel. Use Share this channel to copy a link that opens on the channel you were watching. A free sign-up line sits below the player and never covers the video. Tap Watch TV next to the daily spin to start the daily 10-minute watch task. Completing it earns 100 XP and 1 Orange Ticket once per Eastern day. Lifetime Timechain TV watch badges and the pot of sats count hosted Bitcoin Quest Originals only; other videos stay playable but don\'t count toward those. New accounts start earning watch time toward the pot after three days. A live block height sits next to Blocksurf.' },
+            { id: 'tctv-pot', q: 'What is the pot of sats on Timechain TV?', a: 'The pot of sats is a Timechain TV reward that fills while people watch hosted Bitcoin Quest Originals. Other videos stay playable but don\'t count toward the pot. The Info tip shows the active sats rate, which can rise as more people watch. Your Share shows your projected sats from the pot, and how many more minutes you need to qualify if you haven\'t yet. New accounts start earning watch time after three days. The pot sits in the upper right on a computer, and you can drag it, resize it by dragging an edge or corner, or minimize it to a small pill. Open Timechain TV to see it when Originals are playing. This is an app reward, not financial advice.' },
             { id: 'beats', q: 'What is Bitcoin Beats?', a: 'Bitcoin Beats is the music corner: listen to Bitcoin-themed tracks, upload your own, use DJ mode, and try Nacho Radio. Open Bitcoin Beats from the menu. On Discover you can filter by BQ Artists, V4V Open Source, and AI, and you can hide AI songs. Tracks show Verified, BQ Artist, V4V, and AI tags, plus an upload date when you sort by Newest. The App Profile tab in the artist view loads for artists who also have an app account. Use the upload tab for tracks and the livestream tab for DJ mode.' },
             { id: 'hot-topics', q: 'What are Hot Topics?', a: 'Hot Topics is the weekly list in the sidebar on the home page. It includes a Citadel Wire panel for more high-signal Bitcoin news, which you can collapse when you want the space. The Signal newsletter is a longer weekly read.' }
         ]},
@@ -259,7 +262,7 @@
             { id: 'meetup', q: 'What is IRL Sync?', a: 'IRL Sync lists Bitcoin meetups, and Meetup Builder helps you organize one. Open IRL Sync from the menu to find a meetup near you.' }
         ]},
         { id: 'referrals', title: 'Referrals & Tips', items: [
-            { id: 'referral', q: 'How do referrals work?', a: 'Share your referral link from the home page or Invite friends. When a friend who signs up with your link reaches 2,140 points (Scholar exam points do not count), you both get 50 Orange Tickets automatically.' },
+            { id: 'referral', q: 'How do referrals work?', a: 'Share your referral link from the home page or Invite friends. When a friend who signs up with your link reaches 2,140 points (Scholar exam points do not count), you both get 50 Orange Tickets automatically. Late Maxi referrals, meaning a friend who reached Maxi after joining before using your code, show on the Invites card.' },
             { id: 'tips', q: 'How do I tip someone?', a: 'You can tip another user with Lightning sats if they have a Lightning address saved. Open a profile and use Tip. If your wallet is already connected, pick an amount, tap Tip, and confirm once to pay from that wallet. If no wallet is connected, or a payment does not go through, you can still copy the Lightning address or invoice. Tips from Mart, the DJ bar, and beat cards use the right name and payee. That is a tip to a person, not a donation to the site. To receive tips, save your own Lightning address in Settings → Account.' },
             { id: 'donate', q: 'How do I donate to the archive?', a: 'Tap the donate button at the top of the home screen, or open Donate from search. You can send Lightning, on-chain bitcoin, or use the fiat options listed on that page. This supports the project, and is separate from tipping another player.' }
         ]},
@@ -271,7 +274,7 @@
         { id: 'safety', title: 'Safety & Scams', items: [
             { id: 'no-advice', q: 'Is Nacho or this app financial advice?', a: 'No. Bitcoin Quest is an education and games app. Nacho explains how Bitcoin works in plain language. Nothing here is financial, legal, or tax advice, and nothing is a promise of profit. Do your own research before you move real bitcoin.' },
             { id: 'why-ads', q: 'Why do I see ads in the app?', a: 'If you confirm you are 18 or older, you may see ads in the app. Premium, Kids, and Classroom accounts stay ad-free, and the Privacy Policy covers ads. Your privacy choices still apply.' },
-            { id: 'scams', q: 'How do I stay safe from scams?', a: 'Never share your seed phrase, recovery words, or wallet password with anyone, including people who message you in DMs or chat and claim to be support. Official help will not ask for those, and will not ask you to install remote-control software. Double-check profile tips and Lightning invoices before you pay. If a message rushes you, pause. When in doubt, close the chat and use a channel you looked up yourself.' }
+            { id: 'scams', q: 'How do I stay safe from scams?', a: 'Never share your seed phrase, recovery words, or wallet password with anyone, including people who message you in DMs or chat and claim to be support. Official help will not ask for those, and will not ask you to install remote-control software. Double-check profile tips and Lightning invoices before you pay. If a message rushes you, pause. When in doubt, close the chat and use a channel you looked up yourself. A Friends in Distress warning can open from DMs, and it stays in front of DMs, Global Chat, and the forum. Never send bitcoin to someone who messages you claiming to be in trouble, and official help will not ask you to do that.' }
         ]}
     ];
 
@@ -535,15 +538,15 @@
             follow: 'Want to open Global Chat and look?',
             hash: 'app/shoutout', aliases: ['shoutout'], kind: 'chat' }),
         R({ id: 'tickets', title: 'Orange tickets', group: 'Rewards', term: 'orange tickets', priority: 55,
-            kw: 'orange tickets ticket balance earn tickets',
-            desc: 'Orange Tickets are the shop currency. You earn them from the daily spin, activity, and referrals.',
+            kw: 'orange tickets ticket balance earn tickets timechain tv watch',
+            desc: 'Orange Tickets are the shop currency. You earn them from the daily spin, activity, referrals, and the daily 10-minute Timechain TV watch task.',
             how: 'Your balance is in Settings → Account. Spend tickets in the Nook.',
             follow: 'Want the referral rule for earning 50 tickets?',
             hash: 'app/tickets', aliases: ['tickets', 'orange-tickets'], kind: 'settings', arg: 'account' }),
         R({ id: 'xp', title: 'XP and points', group: 'Rewards', term: 'overflow', priority: 50,
-            kw: 'xp points experience overflow daily cap earn points',
-            desc: 'XP (points) is how you rank up. Full XP through 500 a day, half through 900, then a quarter until the 1,000 daily cap. Each tier rounds down.',
-            how: 'Earn points by reading, quests, chat, and badges. The Today card shows today’s XP, with 500, 900, and 1,000 above the bar and Full rate, Half rate, and Quarter rate underneath.',
+            kw: 'xp points experience overflow daily cap earn points guest',
+            desc: 'XP (points) is how you rank up. Full XP through 500 a day, half through 900, then a quarter until the 1,000 daily cap, and each tier rounds down.',
+            how: 'Earn points by reading, quests, chat, and badges. Playing as a guest does not award XP, badges, Orange Tickets, streaks, or claimable sats.',
             follow: 'Want a Double XP charge from the Nook?',
             hash: 'app/xp', aliases: ['xp', 'points'], kind: 'settings', arg: 'sats' }),
         R({ id: 'badges', title: 'Badges', group: 'Rewards', term: 'badges', priority: 55,
@@ -553,19 +556,33 @@
             follow: 'Want the leaderboard standings too?',
             hash: 'app/badges', aliases: ['badges'], kind: 'lb', openFns: ['toggleLeaderboard'] }),
         R({ id: 'referral', title: 'Invite friends', group: 'Rewards', term: 'referral', priority: 78,
-            kw: 'referral refer a friend invite friends invite referral link maxi share link',
+            kw: 'referral refer a friend invite friends invite referral link maxi share link late maxi invites card',
             desc: "Share your referral link from the home page. When a friend you refer reaches 2,140 points (Scholar exam points don't count), you both get 50 orange tickets.",
-            how: "Open Invite friends. Copy or share your referral link. Your friend signs up with it, reaches 2,140 points (Scholar exam points don't count), and you both get 50 orange tickets automatically.",
+            how: "Open Invite friends, then copy or share your referral link so your friend can sign up with it and reach 2,140 points. Late Maxi referrals show on the Invites card when a friend reached Maxi after joining before using your code.",
             follow: 'Want to check your Orange Ticket balance?',
             hash: 'app/referral', aliases: ['referral', 'refer', 'invite', 'invite-friends'], kind: 'invite',
             openFns: ['openInviteFriends'] }),
         R({ id: 'sats', title: 'Claim sats', group: 'Rewards', term: 'faucet', priority: 70,
-            kw: 'faucet claim sats withdraw payout sats',
-            desc: 'The faucet lets you claim sats. The exact checks stay vague so it stays fair for real learners.',
-            how: 'Open Settings → Sats and claim when you are eligible. Those details stay vague on purpose.',
+            kw: 'faucet claim sats withdraw payout sats 18+ age check quick age check under 18',
+            desc: 'The claim page pays earned sats when you are eligible. You need a confirmed I\'m 18 or older answer, and other checks stay unpublished so rewards stay fair for real learners.',
+            how: 'Open Settings → Sats and claim when you are eligible. If you have not confirmed your age, you will see the Quick age check first.',
             follow: 'Want to open Settings → Sats?',
             hash: 'sats', aliases: ['sats', 'wallet', 'faucet'], kind: 'settings', arg: 'sats', settingsPages: ['sats'],
             openFns: ['openClaimLearn', 'showSettings', 'showSettingsPage', 'openClaimChat', 'openClaimTv'] }),
+        R({ id: 'age-check', title: 'Quick age check', group: 'Account', term: 'age check', priority: 74,
+            kw: 'quick age check 18+ age check under 18 confirm you are 18 earn sats',
+            desc: 'New and returning players get a Quick age check. Tap I\'m 18 or older and the answer is saved, so you will not be asked again.',
+            how: 'Earning sats requires confirming you are 18 or older. If you skip it with Not now, it can come back on a later visit.',
+            follow: 'Want to claim sats after you confirm?',
+            hash: 'app/age-check', aliases: ['age-check', 'quick-age-check', '18+'], kind: 'settings', arg: 'sats', settingsPages: ['sats'],
+            openFns: ['showSettings', 'showSettingsPage'] }),
+        R({ id: 'busy-rewards', title: 'Busy right now', group: 'Rewards', term: 'busy right now', priority: 68,
+            kw: 'busy right now rewards are busy try again later keep exploring',
+            desc: 'If rewards are busy, a Busy right now card appears and says rewards are busy, please try again later.',
+            how: 'You can still play and learn in the meantime. Tap Keep exploring to dismiss it, then try again later.',
+            follow: 'Want the claim sats page?',
+            hash: 'app/busy-rewards', aliases: ['busy-rewards', 'busy-right-now'], kind: 'settings', arg: 'sats', settingsPages: ['sats'],
+            openFns: ['showSettings', 'showSettingsPage'] }),
         R({ id: 'ln-address', title: 'Lightning address', group: 'Rewards', term: 'lightning address', priority: 75,
             kw: 'lightning address tips receive',
             desc: 'Your Lightning address is where tips are sent.',
@@ -581,9 +598,9 @@
             hash: 'app/predictions', aliases: ['price-prediction', 'predict'], kind: 'predict',
             openFns: ['showPricePrediction'] }),
         R({ id: 'pvp', title: 'PvP trivia battles', group: 'Games', term: 'pvp', priority: 70,
-            kw: 'pvp battle trivia duel versus lobby',
-            desc: 'The PvP lobby is a live trivia battle against another player. Join the lobby and wait, or jump in when someone is already waiting.',
-            how: 'Open the PvP lobby (#pvp) from search or Nacho, or tap Join lobby on the alert.',
+            kw: 'pvp battle trivia duel versus lobby rematch hot streak unstoppable practice',
+            desc: 'PvP is a live Bitcoin trivia duel. The fastest and most accurate player wins, and the end screen offers Rematch and Leave.',
+            how: 'A win pays 50 XP, a draw pays 5 XP, and a loss pays 25 XP if you scored. Practice limits reset at midnight Eastern, and guests do not get XP, badges, or streaks.',
             follow: 'Want the Proof of Play arcade as well?',
             hash: 'pvp', aliases: ['pvp', 'pvp-lobby'], kind: 'pvp', openFns: ['enterPVPMode'] }),
         R({ id: 'proof-of-play', title: 'Proof of Play arcade', group: 'Games', term: 'arcade', priority: 70,
@@ -680,18 +697,24 @@
             follow: 'Want to save just an address in Settings instead?',
             hash: 'lightning', aliases: ['lightning', 'lightning-wallet'], kind: 'go', arg: 'lightning' }),
         R({ id: 'tctv-watch', title: 'Watch 10 minutes of Timechain TV', group: 'Rewards', term: 'watch 10', priority: 72,
-            kw: 'watch 10 minutes daily challenge timechain tv reward xp orange tickets originals',
-            desc: 'Watch 10 minutes of hosted Bitcoin Quest Originals on Timechain TV in a day to earn 100 XP and 1 orange ticket. YouTube videos do not count toward that task.',
-            how: 'Tap Watch TV next to the daily spin. It opens Timechain TV and starts playback. The button shows minutes watched, then Done.',
-            follow: 'Want the Timechain TV channels themselves?',
+            kw: 'watch 10 minutes daily challenge timechain tv reward xp orange tickets watch tv',
+            desc: 'The daily 10-minute Timechain TV watch task awards 100 XP and 1 Orange Ticket once per Eastern day.',
+            how: 'Tap Watch TV next to the daily spin. It opens Timechain TV and starts playback, then the button shows minutes watched and Done.',
+            follow: 'Want the pot of sats on Timechain TV?',
             hash: 'app/tctv-watch', aliases: ['tctv-watch'], kind: 'tctvwatch',
             openFns: ['startTctvDailyWatch', 'go'] }),
         R({ id: 'tv', title: 'Timechain TV', group: 'Media', term: 'tv', priority: 60,
-            kw: 'tv timechain television watch video 21 channels share originals signup',
+            kw: 'tv timechain television watch video 21 channels share signup block height blocksurf',
             desc: 'Timechain TV plays curated Bitcoin videos around the clock across 21 channels.',
-            how: 'Open Timechain TV and pick a channel. Use Share this channel to copy a link that opens on the channel you were watching. A free sign-up line sits below the player and never covers the video. The 10-minute watch task counts hosted Bitcoin Quest Originals only. YouTube videos on Timechain TV do not count toward that task.',
-            follow: 'Want Bitcoin Beats if you would rather listen to music?',
+            how: 'Open Timechain TV and pick a channel, use Share this channel to copy a link to what you were watching, and a free sign-up line sits below the player without covering the video. A live block height sits next to Blocksurf.',
+            follow: 'Want the pot of sats on Timechain TV?',
             hash: 'timechain-tv', aliases: ['timechain-tv', 'tv'], kind: 'tv', openFns: ['showTCTV', 'go'] }),
+        R({ id: 'tctv-pot', title: 'Pot of sats', group: 'Rewards', term: 'pot of sats', priority: 71,
+            kw: 'pot of sats sats pot your share timechain tv originals watch time three days',
+            desc: 'The pot of sats fills while people watch hosted Bitcoin Quest Originals on Timechain TV. Other videos stay playable but do not count toward the pot.',
+            how: 'The Info tip shows the active sats rate, and Your Share shows your projected sats and how many more minutes you need to qualify. New accounts start earning watch time after three days.',
+            follow: 'Want the daily 10-minute Timechain TV watch task?',
+            hash: 'timechain-tv', aliases: ['tctv-pot', 'sats-pot', 'pot-of-sats'], kind: 'tv', openFns: ['showTCTV', 'go'] }),
         R({ id: 'beats', title: 'Bitcoin Beats', group: 'Media', term: 'music', priority: 55,
             kw: 'music beats dj songs radio listen upload filter v4v ai tags newest',
             desc: 'Bitcoin Beats is the music corner: listen, upload, DJ mode, and Nacho Radio.',
@@ -762,9 +785,9 @@
             follow: 'Want the Security page if you meant deleting the account?',
             hash: 'app/export', aliases: ['export'], kind: 'settings', arg: 'data', settingsPages: ['data'] }),
         R({ id: 'signin', title: 'Sign in', group: 'Account', term: 'sign in', priority: 55,
-            kw: 'sign in login log in register account nostr email',
-            desc: 'Sign in with email, a social account, or Nostr so progress syncs.',
-            how: 'Open the sign-in window and pick email, Google, or Nostr.',
+            kw: 'sign in login log in register account nostr email lightning username',
+            desc: 'Sign in with email, a social sign-in, Lightning, or Nostr so progress syncs.',
+            how: 'Open Sign in from the home page or Settings. If you sign up with an email link and do not have a name yet, you will be asked to pick a username.',
             follow: 'Want Settings after you are in?',
             hash: 'app/signin', aliases: ['signin', 'login'], kind: 'signin', openFns: ['showUsernamePrompt'] }),
         R({ id: 'donate', title: 'Donate to the archive', group: 'Account', term: 'donate', priority: 50,
@@ -774,9 +797,9 @@
             follow: 'Want the charity tab if you meant donating XP?',
             hash: 'app/donate', aliases: ['donate'], kind: 'donate', openFns: ['showDonateModal'] }),
         R({ id: 'onboarding-intro', title: 'Welcome tour', group: 'Help', term: 'welcome tour', priority: 40,
-            kw: 'welcome tour onboarding intro replay tour',
+            kw: 'welcome tour onboarding intro replay tour questions recommended way to play',
             desc: 'The welcome tour is a short summary of what you can do here.',
-            how: 'It shows once. Replay it from Settings or Help.',
+            how: 'It shows once, and you can replay it from Settings or Help. New players, including guests, answer a few questions first and get a recommended way to play.',
             follow: 'Want the FAQ instead?',
             hash: 'app/welcome-tour', aliases: ['welcome-tour', 'onboarding-intro'], kind: 'onboarding',
             openFns: ['showOnboardingIntro'] }),
@@ -1058,6 +1081,8 @@
         if (/export (my )?data|download my data/.test(s)) return 'export';
         if (/honey badger|cyber hornet|pick a faction|choose a faction|\bfaction\b/.test(s)) return 'faction';
         if (/lightning address|add my lightning|payout address/.test(s)) return 'ln-address';
+        if (/busy right now|rewards are busy|try again later|keep exploring/.test(s)) return 'busy-rewards';
+        if (/quick age check|age check|i'?m 18|under 18|18 or older|18\+|old enough to earn sats/.test(s)) return 'age-check';
         if (/claim sats|faucet|how do i claim|withdraw sats|cash out/.test(s)) return 'sats';
         if (/referral|refer a friend|referr|invite (a )?friend/.test(s)) return 'referral';
 
@@ -1107,6 +1132,7 @@
         if (/bitcoin buddy|\bbuddy\b/.test(s)) return 'buddy';
         if (/plebtalk|\bforum\b/.test(s)) return 'forum';
         if (/marketplace|lightningmart|\bmarket\b/.test(s) && !/cap|stock/.test(s)) return 'marketplace';
+        if (/pot of sats|sats pot|your share/.test(s)) return 'tctv-pot';
         if (/watch 10|10 minutes of timechain|10 min of timechain|daily tv challenge|tctv daily watch/.test(s)) return 'tctv-watch';
         if (/timechain tv|\btv\b/.test(s)) return 'tv';
         if (/bitcoin music|bitcoin beats|\bbeats\b|dj mode|where can i listen/.test(s)) return 'beats';
