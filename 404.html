@@ -128,7 +128,7 @@
     <script src="/app-check-boot.js?v=20261029_v2426" defer></script>
     <script src="/auth-anon-guard.js?v=20261203_v2751" defer></script>
     <script src="/auth-boot.js?v=20261027_v2394" defer></script>
-    <meta name="description" content="A curated Bitcoin education archive with 145 topics, Timechain TV (24/7 Bitcoin video streaming), mini-apps, AI tutor, and Lightning rewards — free for the world.">
+    <meta name="description" content="Free Bitcoin lessons, quizzes, and an AI tutor in your browser. Education stays free. Optional small Lightning sats are for adults 18+ only, with published caps.">
     <meta name="keywords" content="Bitcoin, Bitcoin education, learn Bitcoin, Bitcoin archive, Bitcoin guide, cryptocurrency education, Bitcoin for beginners, Bitcoin quiz, Lightning Network, Bitcoin knowledge, Nacho, sats, proof of work, Bitcoin channels, free Bitcoin education">
     <meta name="author" content="603BTC LLC">
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
@@ -147,23 +147,23 @@
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://bitcoineducation.quest">
     <meta property="og:site_name" content="Bitcoin Quest">
-    <meta property="og:title" content="Bitcoin Quest">
-    <meta property="og:description" content="Learn Bitcoin and get paid for it. Earn sats every day — watch videos, take quizzes, battle friends, mine for a 21,000 sat jackpot. Withdraw instantly over Lightning. Free forever.">
+    <meta property="og:title" content="Bitcoin Quest: A Free Game to Learn Bitcoin">
+    <meta property="og:description" content="Bitcoin Quest is a free game-school in your browser, run by 603BTC LLC. Education stays free. Small Lightning sats are optional, for adults 18+ only, and capped.">
     <meta property="og:image" content="https://cdn.jsdelivr.net/gh/NEEDcreations/Bitcoin_Education_Archive@gh-pages/og-image.png?v=20261024b">
     <meta property="og:image:secure_url" content="https://cdn.jsdelivr.net/gh/NEEDcreations/Bitcoin_Education_Archive@gh-pages/og-image.png?v=20261024b">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:image:type" content="image/png">
-    <meta property="og:image:alt" content="Bitcoin Quest — Learn Bitcoin and earn real sats">
+    <meta property="og:image:alt" content="Bitcoin Quest: a free game to learn Bitcoin">
     <meta property="og:locale" content="en_US">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:site" content="@NEEDcreations">
-    <meta name="twitter:title" content="Bitcoin Quest">
-    <meta name="twitter:description" content="Learn Bitcoin, earn real sats. Explore 145 topics, 24/7 streaming TV, quests, games, and a community — with real Bitcoin rewards built in.">
+    <meta name="twitter:title" content="Bitcoin Quest: A Free Game to Learn Bitcoin">
+    <meta name="twitter:description" content="Bitcoin Quest is a free game-school in your browser, run by 603BTC LLC. Education stays free. Small Lightning sats are optional, for adults 18+ only, and capped.">
     <meta name="twitter:image" content="https://cdn.jsdelivr.net/gh/NEEDcreations/Bitcoin_Education_Archive@gh-pages/og-image.png?v=20261024b">
-    <meta name="twitter:image:alt" content="Bitcoin Quest — Learn Bitcoin and earn real sats">
+    <meta name="twitter:image:alt" content="Bitcoin Quest: a free game to learn Bitcoin">
 
-    <title>Bitcoin Quest</title>
+    <title>Bitcoin Quest: A Free Game to Learn Bitcoin</title>
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         button, a, [onclick] { touch-action: manipulation; }
@@ -1333,6 +1333,11 @@
     .home-kicker { font-size:0.72rem; font-weight:800; letter-spacing:0.16em; color:var(--accent); margin:-6px 0 14px; }
     #homeHero .home-kicker { margin-top:0; margin-bottom:8px; }
     #homeHero .home-subtitle { font-size:1rem; margin-bottom:12px; }
+    #homeHero .home-sats-note { font-size:0.78rem; color:var(--text-muted); margin:-2px auto 10px; max-width:34rem; line-height:1.4; }
+    /* Short or narrow phones: one extra hero line pushes the mode bar under the Nacho hint (320x568). */
+    @media (max-width: 360px), (max-height: 640px) {
+        #homeHero .home-sats-note { display: none; }
+    }
     #hotTopicsSectionWrapper { min-height: 104px; }
     #patchNotesHome { width:100%; max-width:100%; box-sizing:border-box; text-align:center; }
     #patchNotesHome p { max-width:100%; overflow-wrap:anywhere; }
@@ -1451,60 +1456,47 @@
     <!-- Google Sign-In (gsi/client) lazy-loaded on demand. Not integrity-pinned: Google replaces this file and does not send CORS headers, so a pinned hash blocks the button. -->
     <script>window._loadGSI=function(){if(window._gsiLoaded)return;window._gsiLoaded=true;var s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;document.head.appendChild(s);};</script>
     <!-- Facebook SDK loaded on-demand only when user clicks "Sign in with Facebook" -->
-    <script type="application/ld+json">
+        <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@graph": [
         {
           "@type": "WebSite",
-          "name": "Bitcoin Education Archive",
-          "url": "https://bitcoineducation.quest",
-          "description": "A curated Bitcoin education archive with 145 topics, Timechain TV (24/7 streaming), mini-apps, an AI tutor, and Lightning rewards — free for the world.",
-          "publisher": {
-            "@type": "Organization",
-            "name": "603BTC LLC",
-            "url": "https://603btc.com"
-          },
-          "potentialAction": {
-            "@type": "SearchAction",
-            "target": "https://bitcoineducation.quest/#{search_term_string}",
-            "query-input": "required name=search_term_string"
-          }
+          "name": "Bitcoin Quest",
+          "alternateName": ["Bitcoin Education Archive", "bitcoineducation.quest"],
+          "url": "https://bitcoineducation.quest/",
+          "description": "A free game that teaches Bitcoin in your browser, with quizzes, an AI tutor, and optional small Lightning sats for adults 18+.",
+          "publisher": { "@id": "https://bitcoineducation.quest/#organization" }
         },
         {
-          "@type": "EducationalOrganization",
-          "name": "Bitcoin Education Archive",
-          "url": "https://bitcoineducation.quest",
-          "description": "Free, open-source Bitcoin education platform with 145+ education topics, Timechain TV, mini-apps, an AI tutor, quizzes, and community features.",
-          "logo": "https://bitcoineducation.quest/images/btc-grad-logo-sm.jpg",
+          "@type": "Organization",
+          "@id": "https://bitcoineducation.quest/#organization",
+          "name": "603BTC LLC",
+          "url": "https://603btc.com/",
+          "logo": "https://assets.bitcoineducation.quest/images/btc-grad-logo-sm.jpg",
           "sameAs": [
             "https://github.com/NEEDcreations/Bitcoin_Education_Archive",
-            "https://x.com/NEEDcreations"
-          ],
-          "offers": {
-            "@type": "Offer",
-            "price": "0",
-            "priceCurrency": "USD",
-            "description": "Free Bitcoin education. No account is needed to start reading. Ads may appear after you confirm you are 18 or older."
-          }
+            "https://x.com/NEEDcreations",
+            "https://x.com/BTCedu_app"
+          ]
         },
         {
           "@type": "FAQPage",
           "mainEntity": [
             {
               "@type": "Question",
-              "name": "What is the Bitcoin Education Archive?",
+              "name": "What is Bitcoin Quest?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "The Bitcoin Education Archive, also called Bitcoin Quest, is a free, open-source platform with 145+ education topics covering every aspect of Bitcoin — from beginner basics to advanced technical topics. It includes an AI tutor (Nacho) with 1,300+ knowledge base answers, Timechain TV (24/7 streaming of curated Bitcoin videos across 21 channels), mini-apps (forum, marketplace, music, IRL events, PVP trivia, DMs), quizzes, and real Bitcoin Lightning rewards."
+                "text": "Bitcoin Quest (also called the Bitcoin Education Archive) is a free game in your browser that teaches Bitcoin with topics, quizzes, and an AI tutor named Nacho. It is operated by 603BTC LLC. It is not Escape from Tarkov and not Questrade."
               }
             },
             {
               "@type": "Question",
-              "name": "Is the Bitcoin Education Archive free?",
+              "name": "Is Bitcoin Quest free?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "Yes, it is free to use. No account is needed to start reading, and the education topics are not behind a paywall. Ads may appear after you confirm you are 18 or older. Earning sats requires confirming you are 18 or older, and other eligibility checks apply."
+                "text": "Yes. Educational topics stay free. You can look around without an account. A free account saves progress."
               }
             },
             {
@@ -1512,7 +1504,7 @@
               "name": "Can I earn Bitcoin by learning?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "Yes. Earn XP by reading topics, completing quests, daily activities, and chatting. 1,000 XP converts to 100 sats (real Bitcoin) via the Lightning Network. Earning sats requires confirming you are 18 or older, and your account needs to be at least 7 days old before you can claim sats. Playing as a guest does not award XP or sats. The claim screen shows any fee before you confirm."
+                "text": "Adults 18 or older may convert XP to small Lightning sats. The rate is 10 XP = 1 sat. Claims are 100 to 200 sats, with a 200 sat daily max, a 15,000 sat lifetime cap, a 24-hour cooldown, and a flat 10 sat fee. You need a real account, a verified email, a 7-day-old account, at least 10 topics read, and a saved Lightning Address. Rewards are a thank-you for learning, not wages or a paycheck. The faucet can pause or run dry, and Bitcoin Quest has an app-wide payout limit of 100,000 sats per month. People under 18 may use the site only with a parent or guardian and cannot use sats or prize features."
               }
             },
             {
@@ -1520,7 +1512,7 @@
               "name": "What is Nacho?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "Nacho is an AI-powered Bitcoin tutor built into the app. Ask any Bitcoin question and get instant answers backed by 1,300+ knowledge base entries. Nacho also offers guided learning trails, quizzes, and conversation history. Nacho is not financial, legal, or tax advice."
+                "text": "Nacho is the built-in AI Bitcoin tutor. Nacho is not financial, legal, or tax advice."
               }
             }
           ]
@@ -1897,8 +1889,9 @@
                 })();
                 </script>
                 </div>
-                <p class="home-subtitle">Play, Learn, and Earn real bitcoin!</p>
-                <span id="homeTopicCount" hidden>145 topics</span>
+                <p class="home-subtitle">Play and learn Bitcoin, free in your browser.</p>
+                <p class="home-sats-note">Optional small Lightning sats are for adults 18+ only. Caps and rules are in the <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--accent);">Terms</a>.</p>
+                <span id="homeTopicCount" hidden>Bitcoin topics</span>
                 </div>
                 <div id="bqAadsHome" class="bq-ad-slot bq-ad-slot-home" hidden aria-label="Advertisement"></div>
                 <div id="patchNotesBanner" class="pn-banner" role="region" aria-label="What's new" hidden>
@@ -2052,6 +2045,7 @@
                     </div>
                 </div>
                 <script>if(localStorage.getItem('btc_intro_video_collapsed')==='1'){var _ivf=document.getElementById('introVideoFull');var _ivm=document.getElementById('introVideoMini');if(_ivf)_ivf.style.display='none';if(_ivm)_ivm.style.display='flex';}</script>
+                <p class="bq-start-links" style="text-align:center;font-size:0.78rem;color:var(--text-muted);margin:-12px 0 16px;">New here? <a href="/learn-bitcoin-game" style="color:var(--accent);">Learn Bitcoin with a free game</a> · <a href="/bitcoin-for-beginners-app" style="color:var(--accent);">Bitcoin for beginners</a></p>
                 <!-- App Stats moved to bottom -->
                 
                 <div id="dailySpinBanner" style="display:none;margin-bottom:16px;"></div>
@@ -2253,13 +2247,11 @@
                         <p><strong>Other Contributors:</strong> Hundreds of Bitcoiners from Bitcoin Twitter, Bitcoin X, and the Bitcoin Education Discord community</p>
                     </div>
                     <div id="appStatsPanel" class="home-stats" style="display:none;margin-top:10px;">
-                        <div class="home-stat"><span class="home-stat-num">145</span><span class="home-stat-label">Topics</span></div>
                         <div class="home-stat"><span class="home-stat-num">10,200+</span><span class="home-stat-label">Messages</span></div>
                         <div class="home-stat"><span class="home-stat-num">3,872</span><span class="home-stat-label">Images</span></div>
                         <div class="home-stat"><span class="home-stat-num">585</span><span class="home-stat-label">Nacho KB Entries</span></div>
                         <div class="home-stat"><span class="home-stat-num">107</span><span class="home-stat-label">Daily Quotes</span></div>
                         <div class="home-stat"><span class="home-stat-num" id="visitCount">—</span><span class="home-stat-label">Total Visits</span></div>
-                        <div class="home-stat"><span class="home-stat-num">199</span><span class="home-stat-label">Quest Topics</span></div>
                         <div class="home-stat"><span class="home-stat-num">1,032</span><span class="home-stat-label">Quest Questions</span></div>
                         <div class="home-stat"><span class="home-stat-num">7,689</span><span class="home-stat-label">TCTV Videos</span></div>
                         <div class="home-stat"><span class="home-stat-num">22</span><span class="home-stat-label">TV Stations</span></div>
@@ -2297,7 +2289,7 @@
                             <div><div style="font-size:0.85rem;font-weight:700;">The Signal Newsletter</div><div style="font-size:0.75rem;color:var(--text-muted);">Weekly curated Bitcoin insights</div></div>
                         </a>
                     </div>
-                <p class="home-footer" style="order:9999;">Open source · Free forever · Built on GitHub Pages<br><a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--text-faint);font-size:0.75rem;">Privacy Policy</a> · <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--text-faint);font-size:0.75rem;">Terms of Service</a> · <a href="#privacy-choices" style="color:var(--text-faint);font-size:0.75rem;">Your Privacy Choices</a><br><span style="font-size:0.7rem;color:var(--text-faint);margin-top:6px;display:inline-block;">© 2026 603BTC LLC · Bitcoin Education Archive™</span><br><a href="https://603btc.com" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem;color:var(--text-faint);text-decoration:none;margin-top:6px;display:inline-block;">⚡ Powered by 603BTC</a></p>
+                <p class="home-footer" style="order:9999;">Free to learn · Free forever · Built on GitHub Pages<br><a href="/learn-bitcoin-game" style="color:var(--text-faint);font-size:0.75rem;">Learn Bitcoin with a free game</a> · <a href="/earn-sats-playing-games" style="color:var(--text-faint);font-size:0.75rem;">How sats work (18+)</a> · <a href="/bitcoin-for-beginners-app" style="color:var(--text-faint);font-size:0.75rem;">Bitcoin for beginners</a><br><span class="home-sats-note" style="font-size:0.75rem;color:var(--text-faint);display:inline-block;margin-top:4px;">Optional small Lightning sats are for adults 18+ only. Caps and rules are in the <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--text-faint);">Terms</a>.</span><br><a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--text-faint);font-size:0.75rem;">Privacy Policy</a> · <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--text-faint);font-size:0.75rem;">Terms of Service</a> · <a href="#privacy-choices" style="color:var(--text-faint);font-size:0.75rem;">Your Privacy Choices</a><br><span style="font-size:0.7rem;color:var(--text-faint);margin-top:6px;display:inline-block;">© 2026 603BTC LLC · Bitcoin Education Archive™</span><br><a href="https://603btc.com" target="_blank" rel="noopener noreferrer" style="font-size:0.75rem;color:var(--text-faint);text-decoration:none;margin-top:6px;display:inline-block;">⚡ Powered by 603BTC</a></p>
                 </div>
                 <script>
                 (function () {

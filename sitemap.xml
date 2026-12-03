@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://bitcoineducation.quest/</loc><lastmod>2026-04-08</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>
+  <url><loc>https://bitcoineducation.quest/</loc><lastmod>2026-12-02</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>
+  <url><loc>https://bitcoineducation.quest/learn-bitcoin-game</loc><lastmod>2026-12-02</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://bitcoineducation.quest/earn-sats-playing-games</loc><lastmod>2026-12-02</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://bitcoineducation.quest/bitcoin-for-beginners-app</loc><lastmod>2026-12-02</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>
   <url><loc>https://bitcoineducation.quest/app/timechain-tv</loc><lastmod>2026-04-13</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>
   <url><loc>https://bitcoineducation.quest/app/nacho</loc><lastmod>2026-04-13</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>
   <url><loc>https://bitcoineducation.quest/app/forum</loc><lastmod>2026-04-08</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>
@@ -157,4 +160,7 @@
   <url><loc>https://bitcoineducation.quest/channels/web5</loc><lastmod>2026-04-08</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://bitcoineducation.quest/terms.html</loc><lastmod>2026-11-20</lastmod><changefreq>monthly</changefreq><priority>0.3</priority></url>
   <url><loc>https://bitcoineducation.quest/raffle-rules.html</loc><lastmod>2026-12-02</lastmod><changefreq>monthly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://bitcoineducation.quest/privacy.html</loc><lastmod>2026-11-26</lastmod><changefreq>monthly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://bitcoineducation.quest/patch-notes.html</loc><lastmod>2026-12-02</lastmod><changefreq>weekly</changefreq><priority>0.5</priority></url>
+  <url><loc>https://bitcoineducation.quest/resets.html</loc><lastmod>2026-11-26</lastmod><changefreq>monthly</changefreq><priority>0.5</priority></url>
 </urlset>

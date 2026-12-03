@@ -9503,7 +9503,7 @@ function showSettingsPage(tab) {
         document.title = 'Bitcoin Education Archive';
     } else if (document.title === 'Bitcoin Education Archive') {
         // Restore to channel title when leaving security tab
-        document.title = (typeof _currentChannelTitle !== 'undefined' && _currentChannelTitle) ? _currentChannelTitle : 'Bitcoin Education Archive';
+        document.title = (typeof _currentChannelTitle !== 'undefined' && _currentChannelTitle) ? _currentChannelTitle : (window.HOME_SEO_TITLE || 'Bitcoin Quest: A Free Game to Learn Bitcoin');
     }
     const modal = document.getElementById('usernameModal');
     const box = modal.querySelector('.username-box');

@@ -129,7 +129,7 @@ test('mobile sheets sit above Settings and skip the old scattered quest buttons'
     assert.ok(ux.includes('window.BQ_EXPLORE_APPS'));
     assert.ok(ux.includes('2100020'));
     assert.ok(ux.includes('2100030'));
-    assert.ok(ux.includes('Browse all 145 topics'));
+    assert.ok(ux.includes('Browse all topics'));
     assert.ok(!ux.includes('Browse All Topics'));
     assert.ok(!ux.includes('146'));
     assert.ok(!ux.includes('_learnBtns'));

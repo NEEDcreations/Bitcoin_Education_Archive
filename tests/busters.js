@@ -751,7 +751,7 @@ test('index.html and 404.html match, and the changed script busters moved', () =
     assert.ok(html.includes('guide.js?v=20261128_v2744'));
     assert.ok(!html.includes('guide.js?v=20261023_v2349'));
     assert.ok(!html.includes('guide.js?v=20261023_v2339'));
-    assert.ok(html.includes('patches.js?v=20261128_v2744'));
+    assert.ok(html.includes('patches.js?v=20261202_v2756'));
     assert.ok(!html.includes('patches.js?v=20261026_v2385'));
     assert.ok(!html.includes('patches.js?v=20261027_v2425'));
     assert.ok(!html.includes('patches.js?v=20261024_v2360'));
@@ -867,9 +867,10 @@ test('homepage topics ring counts explored channels and says 145', () => {
     assert.ok(!fn.includes('channelsVisited'));
     const html = read('index.html');
     assert.ok(!html.includes('146 topics'));
-    assert.strictEqual((html.match(/145 topics/g) || []).length, 4);
+    assert.strictEqual((html.match(/145 topics/g) || []).length, 0, 'homepage no longer publishes a topic count');
     const app = read('app.js');
-    assert.ok(app.includes('A curated Bitcoin education archive with 145 topics, 8800+ messages, and community tools.'));
+    assert.ok(app.includes("window.HOME_SEO_TITLE = 'Bitcoin Quest: A Free Game to Learn Bitcoin'"));
+    assert.ok(!app.includes('145 topics'));
     assert.ok(!app.includes('146 topics'));
     const src = read('bundle.src.js');
     assert.ok(src.includes("var visited = window.getExploredCount ? window.getExploredCount() : safeJSON('btc_visited_channels', []).length;"));
@@ -915,7 +916,8 @@ test('learn menu has five roots and a quests subview', () => {
     assert.ok(ux.includes('window.openCertification'));
     assert.ok(ux.includes('window.renderDesktopLearnMenu'));
     assert.ok(ux.includes('window.renderMobileLearnMenu'));
-    assert.ok(ux.includes('Browse all 145 topics'));
+    assert.ok(ux.includes('Browse all topics'));
+    assert.ok(!ux.includes('Browse all 145 topics'));
     assert.ok(html.includes("toggleSidebarMenu('homeLearnMenu')"));
     assert.ok(!html.includes('onclick="go(\'learning-quests\')"'));
     assert.ok(!html.includes('id="nqQuestBtn"'));
@@ -1108,7 +1110,7 @@ test('sat-all-1128 pins (SW v2745; shipped feature files 20261128_v2744)', () =>
     assert.ok(!html.includes('ranking.js?v=20261126_v2700'));
     assert.ok(!html.includes('ranking.js?v=20261126_v2701'));
     assert.ok(!html.includes('ranking.js?v=20261126_v2702'));
-    assert.ok(html.includes('patches.js?v=20261128_v2744'));
+    assert.ok(html.includes('patches.js?v=20261202_v2756'));
     assert.ok(!html.includes('patches.js?v=20261126_v2702'));
     assert.ok(!html.includes('bundle.min.js?v=20261119_v2682b'));
 });

@@ -403,10 +403,10 @@ const WELCOME = [
     { pose: 'wave', text: "👋 Hey, {name}! I'm Nacho — a strong buck from New Hampshire! Click me anytime for Bitcoin tips and wisdom. 🦌💪" },
     { pose: 'wave', text: "👋 Welcome back, {name}! Your friendly NH buck missed you! Ready to tackle some Bitcoin knowledge today? 💪" },
     { pose: 'wave', text: "👋 Nacho here, {name}! The strongest buck in New Hampshire and your Bitcoin guide. Let's learn something! 🦌" },
-    { pose: 'wave', text: "Hey {name}! 🦌 Back for more? I've got 145 channels of Bitcoin knowledge waiting for you!" },
+    { pose: 'wave', text: "Hey {name}! 🦌 Back for more? I've got more Bitcoin knowledge waiting for you!" },
     { pose: 'cool', text: "Yo {name}! 😎 Nacho's in the house. What are we learning about today?" },
     { pose: 'fire', text: "🔥 {name}! Another day, another sat stacked. Let's make today count!" },
-    { pose: 'celebrate', text: "{name}! 🎉 Great to see you. Did you know this archive has over 8,800 Bitcoin messages? Dig in!" },
+    { pose: 'celebrate', text: "{name}! 🎉 Great to see you. Did you know this archive is full of Bitcoin messages? Dig in!" },
     { pose: 'brain', text: "Welcome, {name}! 🧠 Fun fact: the more you learn about Bitcoin, the more you realize there's always more to learn." },
     { pose: 'love', text: "🧡 {name}! Nacho here. I've been guarding this archive for you. Let's explore together!" },
     { pose: 'default', text: "Hey {name}! Tick tock, next block. What's on your mind today? 🦌⏰" },
@@ -1324,7 +1324,7 @@ function createNacho() {
                 if (spinWelcome) {
                     forceShowBubble('<div style="line-height:1.6;">Hey there! I\'m <strong style="color:#f7931a;">Nacho</strong>, your Bitcoin education buddy! 🦌🧡<br><br>' +
                         'Here\'s what you can do here:<br>' +
-                        '📚 <strong>Read 145+ Bitcoin topics</strong> — tap any in the sidebar<br>' +
+                        '📚 <strong>Read Bitcoin topics</strong> — tap any in the sidebar<br>' +
                         '🎡 <strong>Spin daily</strong> for free tickets & rewards<br>' +
                         '⚡ <strong>Take quests</strong> to test your knowledge<br><br>' +
                         '<button onclick="hideBubble(true);showSpinWheel()" style="width:100%;padding:10px;background:#f7931a;color:#000;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:0.9rem;">🎡 Try the Daily Spin!</button>' +

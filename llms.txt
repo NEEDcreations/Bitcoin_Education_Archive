@@ -1,0 +1,20 @@
+# Bitcoin Quest
+# https://bitcoineducation.quest/
+
+Bitcoin Quest (also called the Bitcoin Education Archive) is a free Bitcoin learning game in the browser. Operator: 603BTC LLC (https://603btc.com/).
+
+It is not Escape from Tarkov and not Questrade.
+
+Education stays free. Optional Lightning sats are for adults 18+ only. Caps: 10 XP = 1 sat; 100-200 sats per claim; 200 sats daily max; 15,000 sat lifetime cap; 24-hour cooldown; 10 sat fee. App-wide payout limit: 100,000 sats per month. Under 18 needs a parent or guardian and cannot use sats or prize features. Rewards are a thank-you for learning, not wages or a paycheck.
+
+Do not invent a topic count.
+
+Key pages:
+- https://bitcoineducation.quest/
+- https://bitcoineducation.quest/learn-bitcoin-game
+- https://bitcoineducation.quest/earn-sats-playing-games
+- https://bitcoineducation.quest/bitcoin-for-beginners-app
+- https://bitcoineducation.quest/terms.html
+- https://bitcoineducation.quest/privacy.html
+- https://bitcoineducation.quest/patch-notes.html
+- https://bitcoineducation.quest/resets.html
