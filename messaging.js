@@ -760,6 +760,7 @@ window.showUserProfile = function(uid) {
                 avatarHtml +
                 '<div style="color:var(--heading);font-weight:800;font-size:1.2rem;">' + escapeHtml(uName || 'Bitcoiner') +
                     '<span title="' + status.label + '" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + status.color + ';margin-left:6px;vertical-align:middle;' + (status.status === 'online' ? 'box-shadow:0 0 8px ' + status.color + ';' : '') + '"></span>' +
+                    (typeof window._idBadgeChipsHtml === 'function' ? window._idBadgeChipsHtml(window._idBadgesFromProfile((typeof window._idBadgeSeedSelf === 'function' && auth && auth.currentUser && auth.currentUser.uid === uid) ? Object.assign({}, u, window._idBadgeSeedSelf(uid)) : u)) : '') +
                 '</div>' +
                 // Active title pill
                 (function(){
@@ -1069,8 +1070,8 @@ function showDMWindow(convoId, otherUid, otherName, myUid, myName) {
         '<div style="background:var(--bg-side);border:1px solid var(--border);border-radius:20px 20px 0 0;max-width:500px;width:100%;height:80vh;max-height:600px;display:flex;flex-direction:column;overflow:hidden;">' +
         // Header
         '<div style="padding:16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">' +
-            '<div data-dm-action="profile" style="display:flex;align-items:center;gap:10px;cursor:pointer;">' +
-                '<div style="font-size:1.1rem;font-weight:800;color:var(--heading);">💬 ' + escapeHtml(otherName) + '</div>' +
+            '<div data-dm-action="profile" style="display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0;flex:1;">' +
+                '<div style="font-size:1.1rem;font-weight:800;color:var(--heading);display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-width:0;max-width:100%;">💬 ' + escapeHtml(otherName) + (typeof window._idBadgeSlotHtml === 'function' ? window._idBadgeSlotHtml(otherUid) : '') + '</div>' +
                 '<div id="dmStatusDot"></div>' +
             '</div>' +
             '<div style="display:flex;gap:6px;align-items:center;">' +
@@ -1098,6 +1099,7 @@ function showDMWindow(convoId, otherUid, otherName, myUid, myName) {
     var _dmWin = div.firstChild;
     document.body.appendChild(_dmWin);
     dmBindWindow(_dmWin, convoId, otherUid, otherName);
+    if (typeof window._idBadgeFill === 'function') window._idBadgeFill(_dmWin);
 
     // Focus input + wire up paste-to-send-image on the DM text input
     setTimeout(function() {
