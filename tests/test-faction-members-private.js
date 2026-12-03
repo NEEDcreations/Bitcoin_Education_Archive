@@ -95,7 +95,8 @@ test('the scoreboard and the join hint do not read member counts', () => {
     assert.ok(quests.includes('Underdog boost'));
     assert.ok(quests.includes('gap / 2000'));
     assert.ok(!quests.includes('Underdog boost 1.2'));
-    assert.ok(quests.includes('trails by 1,000 or more'));
+    assert.ok(quests.includes('while a faction trails'));
+    assert.ok(!quests.includes('trails by 1,000 or more'));
     assert.ok(!ranking.includes('members_'));
     assert.ok(!ranking.includes('_factionSmaller'));
     assert.ok(ranking.includes("httpsCallable('getSmallerFaction')"));

@@ -7,9 +7,10 @@
 // 1. Underdog join bonus: a player who joins the faction with fewer members
 //    earns +25% on their own faction points for 7 days. Set once, by
 //    chooseFaction, because the faction choice itself is permanent.
-// 2. Underdog multiplier: while a faction trails by 1,000 or more race points,
-//    its new points count (1 + gap/2,000), capped at 3x. The boost scales
-//    down as the gap closes and turns off by itself once the race is close.
+// 2. Underdog multiplier: while a faction trails, its new points count
+//    (1 + gap/2,000), capped at MAX_UNDERDOG_MULT (3 today; change that
+//    one constant to pick 2 or 2.5). It eases off as the gap closes and
+//    is about 1x when the race is close. There is no on/off gap threshold.
 // 3. Loser head start: the faction that lost the previous race earns 1.1x on
 //    its FIRST 1,000 base points of the next race, then normal. Tracked on the
 //    totals doc per race (headStartUsed_<raceId>), set by the race-end job.
@@ -18,14 +19,17 @@
 //    still multiplies.
 //    The head start stays dormant until raceId changes. planRaceReset() and
 //    functions/scripts/reset_faction_race.js do that step. They are not
-//    automatic, and the script refuses --apply on the live project.
+//    automatic, and the script refuses --apply on the live project. It also
+//    refuses when either faction is within 10% of the race target, unless
+//    --force is passed.
 // 4. Member counts live on satoshiFavor/factionMembers. Clients cannot read
 //    that doc. The join bonus uses those counts. Race scores stay public.
 
 const FACTIONS = ['cyber_hornets', 'honey_badgers'];
-const UNDERDOG_GAP = 1000;
 const UNDERDOG_SCALE = 2000;
-const UNDERDOG_MULT_MAX = 3;
+// Phil is choosing the cap. Change only this constant (2, 2.5, or 3).
+const MAX_UNDERDOG_MULT = 3;
+const RESET_NEAR_FRAC = 0.1;
 const JOIN_BONUS_MULT = 1.25;
 const JOIN_BONUS_DAYS = 7;
 const JOIN_BONUS_MS = JOIN_BONUS_DAYS * 24 * 60 * 60 * 1000;
@@ -51,8 +55,17 @@ function nextRaceId(totals) {
 // Does not write. Requires the current race to have been decided
 // (headStart.afterRaceId === current raceId). Leaves unaffiliated and
 // headStart as they are. Never touches member counts.
-function planRaceReset(totals) {
+// Near the finish (either side within RESET_NEAR_FRAC of RACE_TARGET,
+// i.e. 9,000+ of 10,000): refused unless opts.force is true.
+function nearRaceTarget(totals) {
     const t = totals || {};
+    const line = RACE_TARGET * (1 - RESET_NEAR_FRAC);
+    return num(t.cyber_hornets) >= line || num(t.honey_badgers) >= line;
+}
+
+function planRaceReset(totals, opts) {
+    const t = totals || {};
+    const force = !!(opts && opts.force);
     const currentRaceId = raceIdOf(t);
     const hs = t.headStart;
     const decided = !!(hs && isFaction(hs.faction) && String(hs.afterRaceId || '') === currentRaceId);
@@ -64,26 +77,34 @@ function planRaceReset(totals) {
         honey_badgers: 0,
     };
     write[usedField] = 0;
-    if (!decided) {
-        return {
-            ok: false,
-            reason: 'Race has not been decided, or the next race has already started.',
-            currentRaceId: currentRaceId,
-            nextRaceId: nxt,
-            previousTotals: { cyber_hornets: num(t.cyber_hornets), honey_badgers: num(t.honey_badgers), unaffiliated: num(t.unaffiliated) },
-            headStartFaction: hs && isFaction(hs.faction) ? hs.faction : null,
-            write: write,
-        };
-    }
-    return {
-        ok: true,
-        reason: null,
+    const previousTotals = { cyber_hornets: num(t.cyber_hornets), honey_badgers: num(t.honey_badgers), unaffiliated: num(t.unaffiliated) };
+    const nearTarget = nearRaceTarget(t);
+    const base = {
         currentRaceId: currentRaceId,
         nextRaceId: nxt,
-        previousTotals: { cyber_hornets: num(t.cyber_hornets), honey_badgers: num(t.honey_badgers), unaffiliated: num(t.unaffiliated) },
-        headStartFaction: hs.faction,
+        previousTotals: previousTotals,
+        headStartFaction: hs && isFaction(hs.faction) ? hs.faction : null,
         write: write,
+        nearTarget: nearTarget,
+        force: force,
     };
+    if (!decided) {
+        return Object.assign({
+            ok: false,
+            reason: 'Race has not been decided, or the next race has already started.',
+        }, base);
+    }
+    if (nearTarget && !force) {
+        return Object.assign({
+            ok: false,
+            reason: 'A faction is within 10% of the race target. Pass --force to reset anyway.',
+        }, base);
+    }
+    return Object.assign({
+        ok: true,
+        reason: null,
+        headStartFaction: hs.faction,
+    }, base);
 }
 function headStartUsedField(totals) { return 'headStartUsed_' + raceIdOf(totals).replace(/[^A-Za-z0-9_-]/g, '_'); }
 // Base points still eligible for the head start (0 when none).
@@ -165,19 +186,26 @@ function smallerFactionReply(privateDoc, privateExists, totals) {
     return { smaller: smaller };
 }
 
-// True while this faction trails the other by UNDERDOG_GAP or more.
+// True while this faction trails the other by any amount.
 function underdogActive(totals, faction) {
     if (!isFaction(faction)) return false;
     const t = totals || {};
-    return num(t[other(faction)]) - num(t[faction]) >= UNDERDOG_GAP;
+    return num(t[other(faction)]) - num(t[faction]) > 0;
 }
 
-// Scaling underdog multiplier. 1 when the boost is off.
-function underdogMultiplier(totals, faction) {
+function capOf(cap) {
+    const n = Number(cap);
+    return Number.isFinite(n) && n >= 1 ? n : MAX_UNDERDOG_MULT;
+}
+
+// Scaling underdog multiplier. 1 when this faction is not trailing.
+// Optional cap argument is for tests (2, 2.5, or 3). Live scoring uses
+// MAX_UNDERDOG_MULT only.
+function underdogMultiplier(totals, faction, cap) {
     if (!underdogActive(totals, faction)) return 1;
     const t = totals || {};
     const gap = num(t[other(faction)]) - num(t[faction]);
-    return Math.min(UNDERDOG_MULT_MAX, 1 + gap / UNDERDOG_SCALE);
+    return Math.min(capOf(cap), 1 + gap / UNDERDOG_SCALE);
 }
 
 function underdogGap(totals, faction) {
@@ -222,6 +250,6 @@ function perMember(totals, faction) {
 }
 
 module.exports = {
-    FACTIONS, UNDERDOG_GAP, UNDERDOG_SCALE, UNDERDOG_MULT_MAX, JOIN_BONUS_MULT, JOIN_BONUS_DAYS, JOIN_BONUS_MS, RACE_TARGET, HEAD_START_MULT, HEAD_START_POINTS,
-    isFaction, raceIdOf, nextRaceId, planRaceReset, headStartRemaining, headStartUsedField, memberField, memberCounts, smallerFaction, smallerFrom, smallerFactionReply, publicFactionTotals, underdogActive, underdogMultiplier, underdogGap, joinBonusActive, racePoints, perMember, toMs,
+    FACTIONS, UNDERDOG_SCALE, MAX_UNDERDOG_MULT, RESET_NEAR_FRAC, JOIN_BONUS_MULT, JOIN_BONUS_DAYS, JOIN_BONUS_MS, RACE_TARGET, HEAD_START_MULT, HEAD_START_POINTS,
+    isFaction, raceIdOf, nextRaceId, nearRaceTarget, planRaceReset, headStartRemaining, headStartUsedField, memberField, memberCounts, smallerFaction, smallerFrom, smallerFactionReply, publicFactionTotals, underdogActive, underdogMultiplier, underdogGap, joinBonusActive, racePoints, perMember, toMs,
 };
