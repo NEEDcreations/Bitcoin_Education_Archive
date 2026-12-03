@@ -54,9 +54,12 @@ test('users past 10k withdrawn still see claimable sats', () => {
     assert.strictEqual(oldBug.claimable, 0);
     const home = api.claimableSats({ points: 12340 }, 15000);
     assert.strictEqual(home.claimable, 1234);
-    const unverified = api.claimableSats({ points: 1000, unclaimableXp: 100 }, 15000);
-    assert.strictEqual(unverified.balance, 90);
-    assert.strictEqual(unverified.claimable, 90);
+    // Locked XP (post-cutoff guest XP) still subtracts. Unverified action XP no longer writes it.
+    const locked = api.claimableSats({ points: 1000, unclaimableXp: 100 }, 15000);
+    assert.strictEqual(locked.balance, 90);
+    assert.strictEqual(locked.claimable, 90);
+    const unlocked = api.claimableSats({ points: 1000, unclaimableXp: 0 }, 15000);
+    assert.strictEqual(unlocked.balance, 100);
 });
 
 test('ranking no longer falls back to a 10000 cap', () => {

@@ -8,7 +8,8 @@ const path = require('path');
 const pfg = require('../functions/src/payFailGuard');
 const guard = require('../functions/src/faucetGuard');
 const csc = require('../functions/src/cipherSatsClaim');
-const { failCipherClaim } = require('../functions/src/cipherSatsRelease');
+const { failCipherClaim, restoreCipherClaim } = require('../functions/src/cipherSatsRelease');
+const budget = require('../functions/src/monthlySatsBudget');
 const { makeAdmin, makeDb } = require('./helpers-fake-firestore');
 
 let passed = 0;
@@ -260,11 +261,11 @@ test('exact refusal + lookup empty or error is held (cipher); a later settle can
     // A held claim goes to finishCipherClaim(reserved, 'hold'): status unknown, balance NOT restored.
     const src = fs.readFileSync(path.join(__dirname, '..', 'functions', 'src', 'gifting.js'), 'utf8');
     const fin = src.slice(src.indexOf('async function finishCipherClaim'), src.indexOf('async function beginCipherPay'));
-    const holdAt = fin.indexOf("if (outcome === 'hold') {");
-    const returnAt = fin.indexOf('return;', holdAt);
-    const refundAt = fin.indexOf('cipherSatsBalance: admin.firestore.FieldValue.increment(reserved.amount)');
-    assert.ok(holdAt !== -1 && returnAt > holdAt && refundAt > returnAt);
-    // And a finished claim (paid, restored or unknown) is never touched again by this path.
+    assert.ok(/outcome !== 'paid' && outcome !== 'hold'/.test(fin));
+    assert.ok(/restoreCipherClaim/.test(fin));
+    assert.ok(/outcome === 'paid'/.test(fin));
+    assert.ok(fin.indexOf('cipherSatsBalance: admin.firestore.FieldValue.increment(reserved.amount)') === -1,
+        'restore refunds live in restoreCipherClaim, not on the hold/paid path');
     assert.ok(fin.indexOf("if (status === 'paid' || status === 'restored' || status === 'unknown') return;") !== -1);
 });
 
@@ -272,6 +273,65 @@ test('cipher receiver address failure gets the address message', function() {
     const src = fs.readFileSync(path.join(__dirname, '..', 'functions', 'src', 'gifting.js'), 'utf8');
     const body = src.slice(src.indexOf('const claimCipherSats = '), src.indexOf('const adminResolveCipherSatsClaim'));
     assert.ok(body.indexOf("return { success: false, error: payFailGuard.RECEIVER_UNRESPONSIVE_MESSAGE };") !== -1);
+});
+
+
+test('definite failure gives the monthly sats reservation back, once', async function() {
+    const fake = makeDb();
+    fake.db.store['payout_budget_monthly/2026-12'] = { committedSats: 1200 };
+    const r = seed(fake);
+    fake.db.store['cipher_sats_payouts/' + r.claimId].sharedBudgetMonth = '2026-12';
+    r.budgetMonth = '2026-12';
+    const out = await fail(fake, r, 'refused');
+    assert.strictEqual(out.applied, true);
+    assert.strictEqual(fake.db.store['payout_budget_monthly/2026-12'].committedSats, 1000);
+    const again = await fail(fake, r, 'refused');
+    assert.strictEqual(again.applied, false);
+    assert.strictEqual(fake.db.store['payout_budget_monthly/2026-12'].committedSats, 1000);
+});
+
+test('monthly reservation comes back even when the daily cipher cap does not', async function() {
+    const fake = makeDb();
+    fake.db.store['payout_budget_monthly/2026-12'] = { committedSats: 400 };
+    const r = seed(fake);
+    fake.db.store['cipher_sats_payouts/' + r.claimId].sharedBudgetMonth = '2026-12';
+    r.budgetMonth = '2026-12';
+    const out = await fail(fake, r, 'unconfirmed');
+    assert.strictEqual(out.applied, true);
+    assert.strictEqual(out.released, false, 'day totals stay used');
+    assert.strictEqual(fake.db.store['payout_budget_monthly/2026-12'].committedSats, 200, 'sats never left, so the month comes back');
+});
+
+test('a paid or held cipher claim does not give the monthly reservation back', async function() {
+    const fake = makeDb();
+    fake.db.store['payout_budget_monthly/2026-12'] = { committedSats: 400 };
+    const r = seed(fake, { status: 'unknown' });
+    fake.db.store['cipher_sats_payouts/' + r.claimId].sharedBudgetMonth = '2026-12';
+    r.budgetMonth = '2026-12';
+    const out = await fail(fake, r, 'refused');
+    assert.strictEqual(out.applied, false);
+    assert.strictEqual(fake.db.store['payout_budget_monthly/2026-12'].committedSats, 400);
+});
+
+
+test('M2: a reserved claim that never reaches the wallet gives the monthly reservation back', async function() {
+    const fake = makeDb();
+    fake.db.store['payout_budget_monthly/2026-12'] = { committedSats: 1200, cipherCaughtUp: true };
+    const r = seed(fake, { status: 'reserved' });
+    fake.db.store['cipher_sats_locks/' + r.lockId].phase = 'reserved';
+    fake.db.store['cipher_sats_payouts/' + r.claimId].sharedBudgetMonth = '2026-12';
+    r.budgetMonth = '2026-12';
+    const out = await restoreCipherClaim({ db: fake.db, admin: makeAdmin() }, r);
+    assert.strictEqual(out.applied, true);
+    assert.strictEqual(fake.db.store['cipher_sats_payouts/' + r.claimId].status, 'restored');
+    assert.strictEqual(fake.db.store['users/' + UID].cipherSatsBalance, 1000);
+    assert.strictEqual(fake.db.store['payout_budget_monthly/2026-12'].committedSats, 1000);
+    const again = await restoreCipherClaim({ db: fake.db, admin: makeAdmin() }, r);
+    assert.strictEqual(again.applied, false);
+    assert.strictEqual(fake.db.store['payout_budget_monthly/2026-12'].committedSats, 1000);
+    const gift = fs.readFileSync(path.join(__dirname, '..', 'functions', 'src', 'gifting.js'), 'utf8');
+    const miss = gift.slice(gift.indexOf('if (!readyToPay) {'), gift.indexOf('const paid = await payCipherBalanceInvoice'));
+    assert.ok(/finishCipherClaim\(reserved, 'restore'\)/.test(miss));
 });
 
 Promise.all(queue).then(function() {

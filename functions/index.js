@@ -1944,6 +1944,17 @@ exports.claimSats = functionsV1.runWith({
     const lnRateRef = db.collection('faucet_ln_ratelimit').doc(faucetGuard.addressRateDocId(lnNorm));
     const signalRef = db.collection('faucet_uid_signals').doc(uid);
 
+    // Hard monthly sats budget. The ledger read is outside the transaction and
+    // fails closed: if it cannot be read, nothing is reserved or paid.
+    const monthlyBudget = require('./src/monthlySatsBudget');
+    let budgetPre;
+    try {
+        budgetPre = await monthlyBudget.prepare(db, Date.now());
+    } catch (e) {
+        console.error('[FAUCET] monthly budget read failed:', e && e.message);
+        return { success: false, error: 'Sats claims are paused for a moment. Try again later.' };
+    }
+
     let txFlag = null;
     let displayName = 'Bitcoiner';
     let faucetEtDay = '';
@@ -1968,6 +1979,7 @@ exports.claimSats = functionsV1.runWith({
             // the transaction, so the reserve fails closed.
             const capsSettingsDoc = await t.get(sitewideCaps.settingsRef(db));
             const capsDailyDoc = await t.get(sitewideCaps.dailyRef(db, capsEtDay));
+            const budgetDoc = await t.get(monthlyBudget.budgetRef(db, budgetPre.monthKey));
             const lockDoc = await t.get(lockRef);
             const fpDoc = await t.get(fpRef);
             const ipDoc = await t.get(ipRef);
@@ -2090,6 +2102,14 @@ exports.claimSats = functionsV1.runWith({
             if (!reservePlan.ok) {
                 deny(sitewideCaps.CAP_HIT_MESSAGE);
             }
+            // Hard stop: this gross claim must fit the month's 100,000 sats
+            // before anything is reserved or paid.
+            const budgetPlan = monthlyBudget.reserveIn(t, db, budgetPre, budgetDoc, amount);
+            if (!budgetPlan.ok) {
+                const budgetErr = new Error('FAUCET_USER:' + monthlyBudget.CAP_MESSAGE);
+                budgetErr.monthlyBudget = true;
+                throw budgetErr;
+            }
 
             const saved = faucetGuard.normalizeLightningAddress(user.lightningAddress || user.lightning || user.lnAddress || '');
             const lockOwner = lockDoc.exists ? String((lockDoc.data().uid || '')) : '';
@@ -2210,7 +2230,9 @@ exports.claimSats = functionsV1.runWith({
                 held: capDay.held,
                 day: capsEtDay,
             }, { merge: true });
+            budgetPlan.write();
             t.set(invoiceRef, {
+                budgetMonth: budgetPre.monthKey,
                 uid: uid,
                 amount: amount,
                 fee_charged: lnFeeQuote.fee,
@@ -2279,6 +2301,9 @@ exports.claimSats = functionsV1.runWith({
             const extra = (e && e.faucetExtra) || txFlag;
             if (extra) await _flagFaucetAdmin(extra);
             var capMsg = raw.slice(at + marker.length);
+            if (e && e.monthlyBudget) {
+                return { success: false, error: capMsg, code: monthlyBudget.CAP_CODE, monthlyBudget: true };
+            }
             if (capMsg === sitewideCaps.CAP_HIT_MESSAGE) {
                 return {
                     success: false,
@@ -3880,9 +3905,9 @@ exports.awardPoints = functionsV1.https.onCall(async (data, context) => {
                 userUpdate.points = admin.firestore.FieldValue.increment(totalPointsOut);
                 userUpdate.weeklyXP = admin.firestore.FieldValue.increment(awarded);
                 userUpdate.monthlyXP = admin.firestore.FieldValue.increment(awarded);
-                if (unverifiedGrant) {
-                    userUpdate.unclaimableXp = admin.firestore.FieldValue.increment(awarded);
-                } else {
+                // Unverified XP is claimable like all other XP (Dec 2 2026). It
+                // still shares the 100 XP/day unverified pool (daily.unverified).
+                if (!unverifiedGrant) {
                     userUpdate.activeDayKeys = referralDecisions.touchActiveDays(userData.activeDayKeys, Date.now());
                 }
             }
@@ -8453,7 +8478,7 @@ exports.convertPointsToTickets = functionsV1.https.onCall(async (data, context) 
         const _ptsDonated = userData.pointsDonated || 0;
         const _ptsExchanged = userData.pointsExchanged || 0;
         const _ptsUnclaimable = Math.max(0, Number(userData.unclaimableXp) || 0);
-        // Available = total earned minus spend paths and unverified XP.
+        // Available = total earned minus spend paths and any leftover locked XP (post-cutoff guest XP).
         // points (total earned) is NEVER decremented — only offset counters change.
         const availableForExchange = currentPoints - _ptsClaimed - _ptsDonated - _ptsExchanged - _ptsUnclaimable;
 

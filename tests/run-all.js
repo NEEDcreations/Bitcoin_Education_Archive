@@ -101,6 +101,7 @@ const TESTS = [
     { name: 'Cipher sats failed claim', file: 'test-cipher-sats-failed-claim.js' },
     { name: 'New-account claim requirements', file: 'test-claim-reqs.js' },
     { name: 'Claimable sats cap', file: 'test-claimable-sats.js' },
+    { name: 'Hard monthly sats budget + claimable XP backfill', file: 'test-monthly-sats-budget.js' },
     { name: 'Quiz And Trivia Rewards', file: 'test-quest-reward.js' },
     { name: 'Trivia tally transaction', file: 'test-answer-trivia.js' },
     { name: 'Poll cumulative tally', file: 'test-poll-cumulative.js' },
