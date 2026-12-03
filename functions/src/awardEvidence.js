@@ -2,8 +2,9 @@
 
 // Evidence for awardPoints. The client phrase is not proof.
 // Verified actions keep their allowlist amount only when a server read matches.
-// Unverified actions share a 100 XP daily pool. That XP still lands in the
-// daily total and the weekly boards, and it does not count toward claimSats.
+// Unverified actions share a 100 XP daily pool. That XP lands in the daily
+// total and the weekly boards, and it is claimable for sats like all other XP.
+// Only post-cutoff guest XP stays locked (unclaimableXp, set by linkGuestAccount).
 // A document pays once, across every account, and only within 24 hours of creation.
 
 const crypto = require('crypto');

@@ -1566,6 +1566,46 @@ test('claimFavorBlock account gate: a pre-aged guest whose first email lands now
     });
 });
 
+test('hard monthly sats budget: a regular claim that would pass 100,000 sats is refused before any payment', async function () {
+    const h = makeHarness({ epochs: 9, config: { enabledEpochs: [1, 9], monthlySats: 1000000, perUidDailySats: 1000000, siteDailySats: 1000000 } });
+    await freeze(h, 9);
+    h.db.store.set('payout_budget_monthly/2026-11', { month: '2026-11', committedSats: 100000 - 4199 });
+    const r = await h.svc.claim(ctx(BOB), { epoch: 9, block: 3 });
+    assert.strictEqual(r.code, 'monthly_budget');
+    assert.ok(/all used up/.test(r.error), 'friendly message');
+    assert.strictEqual(h.pays.length, 0, 'nothing was paid');
+    assert.strictEqual(h.db.store.get('payout_budget_monthly/2026-11').committedSats, 100000 - 4199, 'counter untouched');
+    h.db.store.set('payout_budget_monthly/2026-11', { month: '2026-11', committedSats: 100000 - 4200 });
+    const ok = await h.svc.claim(ctx(BOB), { epoch: 9, block: 3 });
+    assert.ok(ok.success, 'exactly 100,000 still fits');
+    assert.strictEqual(h.db.store.get('payout_budget_monthly/2026-11').committedSats, 100000);
+});
+
+test('hard monthly sats budget: the reserve is counted before the wallet call and goes back on a definite failure', async function () {
+    const h = makeHarness({ epochs: 9, config: { enabledEpochs: [1, 9], monthlySats: 1000000, perUidDailySats: 1000000, siteDailySats: 1000000 } });
+    await freeze(h, 9);
+    h.db.store.set('payout_budget_monthly/2026-11', { month: '2026-11', committedSats: 1000 });
+    h.payMode = 'refuse';
+    h.lookupState = 'failed';
+    const r = await h.svc.claim(ctx(BOB), { epoch: 9, block: 3 });
+    assert.ok(!r.success);
+    assert.strictEqual(h.db.store.get('payout_budget_monthly/2026-11').committedSats, 1000, 'a failed payment gives the reservation back');
+    h.payMode = 'paid';
+    h.clock += 120000;
+    const ok = await h.svc.claim(ctx(BOB), { epoch: 9, block: 3 });
+    assert.ok(ok.success);
+    assert.strictEqual(h.db.store.get('payout_budget_monthly/2026-11').committedSats, 1000 + 4200);
+});
+
+test('hard monthly sats budget: catch-up epochs 1-8 are outside it', async function () {
+    const h = makeHarness({ config: { perUidDailySats: 1000000 } });
+    await freeze(h, 1);
+    h.db.store.set('payout_budget_monthly/2026-11', { month: '2026-11', committedSats: 100000 });
+    const r = await h.svc.claim(ctx(BOB), { epoch: 1, block: 3 });
+    assert.ok(r.success, 'catch-up pays even with the monthly budget full');
+    assert.strictEqual(h.db.store.get('payout_budget_monthly/2026-11').committedSats, 100000, 'and does not count');
+});
+
 (async function main() {
     for (const t of queue) {
         try { await t.fn(); console.log('\u2705 ' + t.name); passed++; }

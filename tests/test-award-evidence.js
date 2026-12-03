@@ -161,7 +161,7 @@ test('anon merge pays the anonymous account points, once, and ignores the client
     assert.strictEqual(other.awarded, 0);
 });
 
-test('unverified actions share a 100 XP pool and stay out of claimable sats', function () {
+test('unverified actions share a 100 XP pool and are claimable like all other XP', function () {
     const mem = fresh();
     for (let i = 0; i < 10; i++) {
         const listen = grant(mem, { action: 'Listened to a full track on Bitcoin Beats 🎵', pts: 10 });
@@ -172,18 +172,19 @@ test('unverified actions share a 100 XP pool and stay out of claimable sats', fu
     const flex = grant(mem, { action: 'flex', pts: 5, actionKey: 'flex_action', flexActionId: 'steak' });
     assert.strictEqual(flex.awarded, 0);
     assert.strictEqual(mem.users.u.points, 100);
-    assert.strictEqual(mem.users.u.unclaimableXp, 100);
+    assert.strictEqual(mem.users.u.unclaimableXp || 0, 0, 'unverified XP is not locked');
     assert.strictEqual(mem.daily.u.total, 100);
     assert.strictEqual(mem.daily.u.unverified, 100);
     assert.strictEqual(mem.users.u.weeklyXP, 100);
     assert.strictEqual(mem.users.u.monthlyXP, 100);
-    assert.strictEqual(awardEvidence.claimablePoints(mem.users.u), 0);
+    assert.strictEqual(awardEvidence.claimablePoints(mem.users.u), 100, 'the whole pool is claimable');
     const nearCap = fresh();
     nearCap.daily.u = { total: 990, unverified: 0 };
     const tapered = grant(nearCap, { action: 'Listened to a full track on Bitcoin Beats 🎵', pts: 10 });
     assert.strictEqual(tapered.awarded, 2);
     assert.strictEqual(nearCap.daily.u.total, 992);
-    assert.strictEqual(nearCap.users.u.unclaimableXp, 2);
+    assert.strictEqual(nearCap.users.u.unclaimableXp || 0, 0);
+    assert.strictEqual(awardEvidence.claimablePoints(nearCap.users.u), 2);
     const claimable = fresh();
     grant(claimable, { action: '📖 Completed Chapter 2', pts: 15 });
     assert.strictEqual(awardEvidence.claimablePoints(claimable.users.u), 15);
@@ -197,10 +198,10 @@ test('a normal flex day still pays its catalog amounts inside the unverified poo
     });
     const day = grant(mem, { action: 'flex day', pts: 50, actionKey: 'flex_day_complete' });
     assert.strictEqual(day.awarded, 50);
-    assert.strictEqual(mem.users.u.unclaimableXp, 75);
+    assert.strictEqual(mem.users.u.unclaimableXp || 0, 0);
+    assert.strictEqual(awardEvidence.claimablePoints(mem.users.u), 75, 'a Flex day is fully claimable');
     assert.strictEqual(mem.daily.u.total, 75);
     assert.strictEqual(mem.users.u.weeklyXP, 75);
-    assert.strictEqual(awardEvidence.claimablePoints(mem.users.u), 0);
 });
 
 test('visit, prediction, and welcome still pay their old amounts when the server record exists', function () {
