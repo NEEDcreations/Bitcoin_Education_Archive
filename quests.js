@@ -3905,7 +3905,7 @@ function _ensureQuestScreen() {
     overlay.id = 'questHubOverlay';
     var narrow = window.innerWidth <= 430;
     var align = window.innerWidth <= 900 ? 'flex-start' : 'center';
-    var pad = window.innerWidth <= 900 ? '12px 12px 140px' : '20px';
+    var pad = narrow ? '56px 12px 140px' : (window.innerWidth <= 900 ? '12px 12px 140px' : '20px');
     overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.88);z-index:100000;display:flex;align-items:' + align + ';justify-content:center;backdrop-filter:blur(5px);padding:' + pad + ';box-sizing:border-box;animation:nachoPop 0.25s ease;overflow-y:auto;-webkit-overflow-scrolling:touch;';
     overlay.onclick = function(e) {
         if (e.target === overlay && !window._flexJustCompleted) _closeQuestScreen();
@@ -3937,8 +3937,9 @@ function _ensureQuestScreen() {
         qhCss.textContent =
             '#questHubOverlay,#questHubModal,#questHubBody{box-sizing:border-box;}' +
             '@media (max-width:430px){' +
-            '#questHubOverlay{padding:12px 12px 140px!important;box-sizing:border-box!important;align-items:flex-start!important;}' +
-            '#questHubModal{width:100%!important;max-width:none!important;box-sizing:border-box!important;}' +
+            '#questHubOverlay{flex-direction:column!important;align-items:stretch!important;padding:56px 12px 140px!important;box-sizing:border-box!important;}' +
+            '#questHubModal{flex:1 1 100%!important;min-width:0!important;width:100%!important;max-width:none!important;box-sizing:border-box!important;}' +
+            '#questHubOverlay>[data-mini-share]{position:absolute!important;top:8px!important;right:12px!important;z-index:2;min-width:44px;min-height:44px;flex:none;}' +
             '#questHubHeader{padding:16px 12px 0!important;}' +
             '#questHubBody{padding:0 0 16px!important;}' +
             '#questHubBody .flex-card{padding-left:0;padding-right:0;}' +
@@ -7469,6 +7470,10 @@ function _flexMarkDone(actionId, onDone, extra) {
             if (typeof data.flexFullDays === 'number') window._flexFullDays = data.flexFullDays;
             if (data.flexDayComplete) _flexClaimDayRewards(data);
             if (typeof window._paintFlexHubGoal === 'function') window._paintFlexHubGoal();
+            // Progress badges are granted after awardPoints returns, so an
+            // open Arena modal can stay on "Start earning to unlock Bronze".
+            // Re-read the user doc and repaint if that modal is still open.
+            if (typeof window.refreshOpenBadgeTiers === 'function') window.refreshOpenBadgeTiers();
         }).catch(function () {});
     }
     // Persist lifetime total to Firestore so it survives localStorage wipes
