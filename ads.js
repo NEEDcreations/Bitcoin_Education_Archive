@@ -30,6 +30,14 @@
  * not geo-blocked, not on a claim / wallet / admin surface). A page can
  * only lower the level with window.BQ_ADS_LEVEL, never raise it.
  *
+ * Auto ads (account-level, once adsbygoogle.js?client= is injected): hide
+ * Google overlay / auto-placed nodes while chat, Learn/Apps menus, or the
+ * quest modal are open, and restore them after. hideAllSlots also removes
+ * #google_vignette, .google-auto-placed, anchor and vignette containers,
+ * and sets adsbygoogle.pauseAdRequests=1. If the signed-in account becomes
+ * Kids, Classroom, Premium, or a guest after that script has loaded, reload
+ * the page so Auto ads JS is not left running in memory.
+ *
  * Privacy choices (feat/ads-privacy-choices-1126): honor Global Privacy
  * Control and a "Your Privacy Choices" opt-out. Opted-out users get
  * AdSense non-personalized ads (requestNonPersonalizedAds=1 / npa=1) and
@@ -206,6 +214,9 @@
     }
 
     var personalizedAdsLive = false;
+    var adsenseScriptInjected = false;
+    var AUTO_ADS_OVERLAY_SELECTOR = '#google_vignette, .google-auto-placed, ins.adsbygoogle[data-anchor-status], [data-vignette-loaded]';
+    var RESTRICTED_RELOAD_REASONS = { kids: true, classroom: true, premium: true, guest: true };
     var lastSeenGpc = false;
 
     var pendingPrivacyReload = false;
@@ -800,15 +811,50 @@
         return false;
     }
 
-    function sensitiveUiOpen() {
+    function elementLooksOpen(el) {
+        if (!el || el.hidden) return false;
+        if (el.classList && el.classList.contains('hidden')) return false;
+        if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) return false;
+        return true;
+    }
+
+    function moneySensitiveUiOpen() {
         if (typeof document === 'undefined') return false;
         var ids = ['claimModal', 'withdrawModal', 'walletModal', 'nwcModal', 'adminPanel', 'admin-panel', 'loginModal', 'usernamePrompt', 'btcClaimSessionPopup'];
         var i, el;
         for (i = 0; i < ids.length; i++) {
             el = document.getElementById(ids[i]);
-            if (el && !el.hidden && !el.classList.contains('hidden')) return true;
+            if (elementLooksOpen(el) && !(el.classList && el.classList.contains('hidden'))) return true;
         }
         return !!(document.querySelector('.bq-claim-modal:not(.hidden), .bq-wallet-modal:not(.hidden), .bq-admin-panel:not(.hidden)'));
+    }
+
+    // Chat, Learn/Apps menus, and the quiz modal. Used to hide Auto ads
+    // overlays. Reserved in-flow slots and the level-2 after-quest break
+    // still use moneySensitiveUiOpen only, so opening chat does not swap
+    // a Learn banner to A-ADS or skip the controlled break.
+    function overlaySensitiveUiOpen() {
+        if (typeof document === 'undefined') return false;
+        if (document.body && document.body.classList && document.body.classList.contains('chat-panel-open')) return true;
+        var chat = document.getElementById('chatOverlay');
+        if (chat && chat.classList && chat.classList.contains('chat-panel-open')) return true;
+        var quest = document.getElementById('questModal');
+        if (quest && elementLooksOpen(quest) && (quest.classList && quest.classList.contains('open') || (quest.style && (quest.style.display === 'flex' || quest.style.display === 'block')))) return true;
+        var createdWhenOpen = { mobileLearnMenu: true, appsMenu: true };
+        var menuIds = ['homeLearnMenu', 'mobileLearnMenu', 'homeAppsMenu', 'appsMenu'];
+        var i, menu, display;
+        for (i = 0; i < menuIds.length; i++) {
+            menu = document.getElementById(menuIds[i]);
+            if (!menu) continue;
+            if (createdWhenOpen[menuIds[i]]) return true;
+            display = menu.style && menu.style.display;
+            if (display === 'flex' || display === 'grid' || display === 'block') return true;
+        }
+        return false;
+    }
+
+    function sensitiveUiOpen() {
+        return moneySensitiveUiOpen() || overlaySensitiveUiOpen();
     }
 
     function isUserUnknown(input) {
@@ -977,7 +1023,7 @@
     function adsenseAllowed(decision, input) {
         if (!decision || decision.show !== true) return false;
         if (!ADSENSE_SURFACES[decision.surface]) return false;
-        if (isSensitiveSurface(input) || sensitiveUiOpen()) return false;
+        if (isSensitiveSurface(input) || moneySensitiveUiOpen()) return false;
         input = input || {};
         var user = userForAge(input);
         if (!hasKnownAdultAge(user)) return false;
@@ -989,7 +1035,7 @@
     // AdSense fallback Learn and the arcade already use.
     function npaFallbackAllowed(decision, input) {
         if (!decision || decision.show !== true) return false;
-        if (isSensitiveSurface(input) || sensitiveUiOpen()) return false;
+        if (isSensitiveSurface(input) || moneySensitiveUiOpen()) return false;
         input = input || {};
         var user = userForAge(input);
         if (!hasKnownAdultAge(user)) return false;
@@ -1158,15 +1204,103 @@
         s.setAttribute('data-ad-frequency-hint', '180s');
         if (npa) s.setAttribute('data-npa', '1');
         else personalizedAdsLive = true;
+        adsenseScriptInjected = true;
         (document.head || document.documentElement).appendChild(s);
+    }
+
+    function pauseAdRequests(paused) {
+        try {
+            root.adsbygoogle = root.adsbygoogle || [];
+            root.adsbygoogle.pauseAdRequests = paused ? 1 : 0;
+        } catch (e) {}
+    }
+
+    function isRemovableAdNode(el) {
+        if (!el || !el.parentNode) return false;
+        var tag = (el.tagName || '').toLowerCase();
+        if (tag === 'html' || tag === 'body' || tag === 'head') return false;
+        return true;
+    }
+
+    function autoAdsOverlayNodes() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) return [];
+        var nodes = document.querySelectorAll(
+            AUTO_ADS_OVERLAY_SELECTOR + ', ins.adsbygoogle, iframe[src*="googlesyndication"], iframe[src*="doubleclick"], [id^="google_ads_"], [id^="aswift_"]'
+        );
+        var out = [];
+        var i;
+        for (i = 0; i < nodes.length; i++) {
+            if (isRemovableAdNode(nodes[i])) out.push(nodes[i]);
+        }
+        return out;
+    }
+
+    function hideAutoPlacedOverlays() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) return;
+        pauseAdRequests(true);
+        var nodes = document.querySelectorAll(AUTO_ADS_OVERLAY_SELECTOR);
+        var i, el;
+        for (i = 0; i < nodes.length; i++) {
+            el = nodes[i];
+            if (!isRemovableAdNode(el)) continue;
+            if (el.getAttribute && el.getAttribute('data-bq-ads-overlay-hidden') === '1') continue;
+            if (el.setAttribute) {
+                el.setAttribute('data-bq-ads-overlay-hidden', '1');
+                el.setAttribute('data-bq-ads-overlay-display', (el.style && el.style.display) || '');
+            }
+            if (el.style) el.style.display = 'none';
+        }
+    }
+
+    function restoreAutoPlacedOverlays() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) return;
+        var nodes = document.querySelectorAll('[data-bq-ads-overlay-hidden="1"]');
+        var i, el, prev;
+        for (i = 0; i < nodes.length; i++) {
+            el = nodes[i];
+            if (!el) continue;
+            prev = el.getAttribute ? el.getAttribute('data-bq-ads-overlay-display') : '';
+            if (el.style) el.style.display = prev || '';
+            if (el.removeAttribute) {
+                el.removeAttribute('data-bq-ads-overlay-hidden');
+                el.removeAttribute('data-bq-ads-overlay-display');
+            }
+        }
+        if (shouldShowAds() && !fillsBlocked()) pauseAdRequests(false);
+        else pauseAdRequests(true);
+    }
+
+    function syncOverlayAds() {
+        if (sensitiveUiOpen()) hideAutoPlacedOverlays();
+        else restoreAutoPlacedOverlays();
+    }
+
+    function adsenseLibraryLive() {
+        return !!(adsenseScriptInjected || adsenseScriptPresent() || personalizedAdsLive);
+    }
+
+    // Auto ads JS stays in memory after the script tag is removed. Reload
+    // once so Kids / Classroom / Premium / guest sessions start clean.
+    function maybeReloadForRestrictedAccount(decision) {
+        if (!decision || !RESTRICTED_RELOAD_REASONS[decision.reason]) return false;
+        if (!adsenseLibraryLive()) return false;
+        if (root && root._bqAdsRestrictedReload) return false;
+        if (typeof location === 'undefined' || !location || typeof location.reload !== 'function') return false;
+        if (root) root._bqAdsRestrictedReload = true;
+        adsenseScriptInjected = false;
+        personalizedAdsLive = false;
+        pauseAdRequests(true);
+        removeAdsenseArtifacts();
+        try { location.reload(); } catch (e) {}
+        return true;
     }
 
     function removeAdsenseArtifacts() {
         if (typeof document === 'undefined') return;
-        var nodes = document.querySelectorAll(
-            'ins.adsbygoogle, iframe[src*="googlesyndication"], iframe[src*="doubleclick"], [id^="google_ads_"], [id^="aswift_"]'
-        );
-        for (var i = 0; i < nodes.length; i++) {
+        pauseAdRequests(true);
+        var nodes = autoAdsOverlayNodes();
+        var i;
+        for (i = 0; i < nodes.length; i++) {
             if (nodes[i].parentNode) nodes[i].parentNode.removeChild(nodes[i]);
         }
         var scripts = document.querySelectorAll('script[data-bq-adsense="1"]');
@@ -1322,6 +1456,7 @@
         var decision = decide(input);
         recordDailyAggregate(decision, input && input.now, input && input.firestore);
         if (!decision.show) {
+            if (maybeReloadForRestrictedAccount(decision)) return decision;
             hideAllSlots();
             return decision;
         }
@@ -1353,6 +1488,7 @@
         } else {
             hideAllSlots();
         }
+        syncOverlayAds();
         return decision;
     }
 
@@ -1411,7 +1547,7 @@
         out.experimentGroup = d.experimentGroup;
         if (!d.show) { out.reason = d.reason || 'surface'; return out; }
         if (fillsBlocked(input)) { out.reason = 'geo'; return out; }
-        if (isSensitiveSurface(input) || sensitiveUiOpen()) { out.reason = 'sensitive'; return out; }
+        if (isSensitiveSurface(input) || moneySensitiveUiOpen()) { out.reason = 'sensitive'; return out; }
         if (isTimechainTvSurface(input)) { out.reason = 'tctv'; return out; }
         var st = readAfterQuestState(now);
         if (st.n < 1 || st.n % AFTER_QUEST_EVERY !== 0) { out.reason = 'cadence'; return out; }
@@ -1586,18 +1722,24 @@
         hookFn(window, 'renderLearningQuestHub', function () { sync({ surface: 'learning-quests' }); });
         hookFn(window, 'leaveTimechainTV', function () { sync(); });
         hookFn(window, 'submitQuest', function () { noteQuestFinished(); });
-        hookFn(window, 'closeQuest', function () { onQuestClosed(); });
+        hookFn(window, 'closeQuest', function () { onQuestClosed(); syncOverlayAds(); });
         hookFn(window, 'renderTimechainTV', function () { hideAllSlots(); });
         hookFn(window, 'renderMarketplace', function () { sync({ surface: 'marketplace' }); });
+        hookFn(window, 'toggleChatOverlay', function () { syncOverlayAds(); });
+        hookFn(window, 'closeChatOverlay', function () { syncOverlayAds(); });
+        hookFn(window, 'toggleMobileLearnMenu', function () { syncOverlayAds(); });
+        hookFn(window, 'toggleSidebarMenu', function () { syncOverlayAds(); });
+        hookFn(window, 'openMobileExploreApps', function () { syncOverlayAds(); });
         if (!window._bqAdsPopstate) {
             window._bqAdsPopstate = true;
             window.addEventListener('popstate', function () { sync(); });
         }
-        if (typeof document !== 'undefined' && document.body && !window._bqAdsMo) {
+        if (typeof document !== 'undefined' && document.body && !window._bqAdsMo && typeof MutationObserver === 'function') {
             window._bqAdsMo = new MutationObserver(function () {
                 if (document.body.classList.contains('tctv-active')) hideAllSlots();
+                syncOverlayAds();
             });
-            window._bqAdsMo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            window._bqAdsMo.observe(document.body, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
         }
     }
 
@@ -1679,6 +1821,18 @@
         incrementAggregate: incrementAggregate,
         sync: sync,
         hideAllSlots: hideAllSlots,
+        removeAdsenseArtifacts: removeAdsenseArtifacts,
+        pauseAdRequests: pauseAdRequests,
+        injectAdsenseScript: injectAdsenseScript,
+        adsenseScriptPresent: adsenseScriptPresent,
+        adsenseLibraryLive: adsenseLibraryLive,
+        sensitiveUiOpen: sensitiveUiOpen,
+        moneySensitiveUiOpen: moneySensitiveUiOpen,
+        overlaySensitiveUiOpen: overlaySensitiveUiOpen,
+        hideAutoPlacedOverlays: hideAutoPlacedOverlays,
+        restoreAutoPlacedOverlays: restoreAutoPlacedOverlays,
+        syncOverlayAds: syncOverlayAds,
+        maybeReloadForRestrictedAccount: maybeReloadForRestrictedAccount,
         hookNavigation: hookNavigation,
         boot: boot,
         OPT_OUT_KEY: OPT_OUT_KEY,
