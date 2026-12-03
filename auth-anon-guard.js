@@ -5,13 +5,18 @@
 (function (root) {
     if (!root) return;
 
+    // The pending real sign-in (including an email password or a token) lives
+    // only in this closure. It is never put on window, and it is cleared right
+    // after it is used or when the real sign-in fails.
+    var _pendingRealAuth = null;
+
     function shouldBlockAnonymousAuth(currentUser, incomingUser) {
         return !!(currentUser && currentUser.isAnonymous === false && incomingUser && incomingUser.isAnonymous);
     }
 
     function markRealSignInStarted(pending) {
         root._bqRealSignInStarted = true;
-        if (pending) root._bqPendingRealAuth = pending;
+        if (pending) _pendingRealAuth = pending;
     }
 
     function realSignInStartedNow(authObj) {
@@ -44,8 +49,13 @@
         if (!obj || typeof obj[name] !== 'function' || obj[name]._bqRealSignInWrapped) return;
         var orig = obj[name];
         var wrapped = function () {
-            markRealSignInStarted(pendingFromMethod(name, arguments));
-            return orig.apply(this, arguments);
+            var mine = _bqRestoring ? null : pendingFromMethod(name, arguments);
+            markRealSignInStarted(mine);
+            var out = orig.apply(this, arguments);
+            if (out && typeof out.then === 'function') {
+                out.then(null, function () { if (_pendingRealAuth === mine) _pendingRealAuth = null; });
+            }
+            return out;
         };
         wrapped._bqRealSignInWrapped = true;
         obj[name] = wrapped;
@@ -104,9 +114,10 @@
         var a = authObj || root.auth;
         if (_bqRestoring || !a) return Promise.resolve();
         if (a.currentUser && a.currentUser.isAnonymous === false) return Promise.resolve();
-        var pending = root._bqPendingRealAuth;
+        var pending = _pendingRealAuth;
         if (!pending) return Promise.resolve();
         _bqRestoring = true;
+        _pendingRealAuth = null; // used once, then gone
         var p = Promise.resolve();
         try {
             if (pending.kind === 'email' && pending.email && pending.password && typeof a.signInWithEmailAndPassword === 'function') {
@@ -124,14 +135,23 @@
         }
         return Promise.resolve(p).then(function () {
             _bqRestoring = false;
+            _pendingRealAuth = null;
         }, function (err) {
             _bqRestoring = false;
+            _pendingRealAuth = null;
             try { console.warn('[Auth] restore real session', err && (err.message || err)); } catch (e2) {}
         });
     }
 
     function clearPendingRealAuth() {
-        root._bqPendingRealAuth = null;
+        _pendingRealAuth = null;
+    }
+
+    // Safe to read from outside: the kind and email only, never the password,
+    // token or credential.
+    function pendingRealAuthInfo() {
+        if (!_pendingRealAuth) return null;
+        return { kind: _pendingRealAuth.kind, email: _pendingRealAuth.email || null };
     }
 
     root.shouldBlockAnonymousAuth = shouldBlockAnonymousAuth;
@@ -141,4 +161,5 @@
     root.installAnonymousOverwriteGuard = installAnonymousOverwriteGuard;
     root.restoreRealSession = restoreRealSession;
     root.clearPendingRealAuth = clearPendingRealAuth;
+    root.pendingRealAuthInfo = pendingRealAuthInfo;
 })(typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this));

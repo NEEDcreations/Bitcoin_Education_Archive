@@ -107,15 +107,19 @@ test('email, Google/credential and passkey-style methods set the real-sign-in fl
     assert.strictEqual(g.realSignInStartedNow(auth), false);
     await auth.signInWithEmailAndPassword('a@example.com', 'secret');
     assert.strictEqual(g.realSignInStartedNow(auth), true);
-    assert.strictEqual(g._bqPendingRealAuth.kind, 'email');
-    assert.strictEqual(g._bqPendingRealAuth.email, 'a@example.com');
+    assert.strictEqual(g.pendingRealAuthInfo().kind, 'email');
+    assert.strictEqual(g.pendingRealAuthInfo().email, 'a@example.com');
+    // The password is never on the global object or in the readable info.
+    assert.strictEqual(g._bqPendingRealAuth, undefined);
+    assert.ok(JSON.stringify(g.pendingRealAuthInfo()).indexOf('secret') === -1);
+    assert.ok(Object.keys(g).every(function (k) { try { return JSON.stringify(g[k]) === undefined || JSON.stringify(g[k]).indexOf('secret') === -1; } catch (e) { return true; } }));
 
     const g2 = loadGuard();
     const auth2 = compatAuth();
     g2.installAnonymousOverwriteGuard(auth2);
     await auth2.signInWithCredential({ providerId: 'google.com' });
     assert.strictEqual(g2.realSignInStartedNow(auth2), true);
-    assert.strictEqual(g2._bqPendingRealAuth.kind, 'credential');
+    assert.strictEqual(g2.pendingRealAuthInfo().kind, 'credential');
 
     const g3 = loadGuard();
     const auth3 = compatAuth();
@@ -126,7 +130,7 @@ test('email, Google/credential and passkey-style methods set the real-sign-in fl
     g3.installAnonymousOverwriteGuard(auth3);
     await auth3.signInWithPasskey();
     assert.strictEqual(g3.realSignInStartedNow(auth3), true);
-    assert.strictEqual(g3._bqPendingRealAuth.kind, 'signInWithPasskey');
+    assert.strictEqual(g3.pendingRealAuthInfo().kind, 'signInWithPasskey');
 });
 
 test('boot signInAnonymously skips (rejects) when the flag is set or a non-anon user exists', async () => {
@@ -188,6 +192,28 @@ test('restoreRealSession re-auths with the pending email credential after an ove
     await g.restoreRealSession(auth);
     assert.strictEqual(auth.currentUser && auth.currentUser.isAnonymous, false);
     assert.strictEqual(auth.currentUser.email, 'a@example.com');
+    // Used once, then gone.
+    assert.strictEqual(g.pendingRealAuthInfo(), null);
+});
+
+test('a failed real sign-in drops the pending credential right away', async () => {
+    const g = loadGuard();
+    const auth = compatAuth();
+    auth.signInWithEmailAndPassword = function () { return Promise.reject(new Error('auth/wrong-password')); };
+    g.installAnonymousOverwriteGuard(auth);
+    try { await auth.signInWithEmailAndPassword('a@example.com', 'secret'); } catch (e) {}
+    await Promise.resolve();
+    assert.strictEqual(g.pendingRealAuthInfo(), null);
+    assert.strictEqual(g._bqPendingRealAuth, undefined);
+});
+
+test('clearPendingRealAuth clears the closure copy', async () => {
+    const g = loadGuard();
+    const auth = compatAuth();
+    g.installAnonymousOverwriteGuard(auth);
+    await auth.signInWithEmailAndPassword('a@example.com', 'secret');
+    g.clearPendingRealAuth();
+    assert.strictEqual(g.pendingRealAuthInfo(), null);
 });
 
 test('a guest update is still blocked when beforeAuthStateChanged exists', () => {
