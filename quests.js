@@ -2476,7 +2476,7 @@ function _renderFavorTab(body) {
                 '<div style="font-size:0.78rem;font-weight:800;color:#f7931a;margin-bottom:6px;">Cyber Hornets</div>' +
                 '<div id="sfScoreHornets" style="font-size:1.6rem;font-weight:900;color:var(--heading);font-family:monospace;">0</div>' +
                 '<div style="font-size:0.62rem;color:var(--text-faint);margin-top:2px;">SF points</div>' +
-                '<div id="sfBoostHornets" style="display:none;font-size:0.62rem;font-weight:800;color:#22c55e;margin-top:4px;">🔥 Underdog boost 1.2×</div>' +
+                '<div id="sfBoostHornets" style="display:none;font-size:0.62rem;font-weight:800;color:#22c55e;margin-top:4px;">🔥 Underdog boost</div>' +
                 '<div style="font-size:0.6rem;font-style:italic;color:var(--text-faint);margin-top:6px;line-height:1.35;">"' + _sfQuip('cyber_hornets') + '"</div>' +
             '</div>' +
             '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;flex-shrink:0;">' +
@@ -2488,14 +2488,14 @@ function _renderFavorTab(body) {
                 '<div style="font-size:0.78rem;font-weight:800;color:#a855f7;margin-bottom:6px;">Honey Badgers</div>' +
                 '<div id="sfScoreBadgers" style="font-size:1.6rem;font-weight:900;color:var(--heading);font-family:monospace;">0</div>' +
                 '<div style="font-size:0.62rem;color:var(--text-faint);margin-top:2px;">SF points</div>' +
-                '<div id="sfBoostBadgers" style="display:none;font-size:0.62rem;font-weight:800;color:#22c55e;margin-top:4px;">🔥 Underdog boost 1.2×</div>' +
+                '<div id="sfBoostBadgers" style="display:none;font-size:0.62rem;font-weight:800;color:#22c55e;margin-top:4px;">🔥 Underdog boost</div>' +
                 '<div style="font-size:0.6rem;font-style:italic;color:var(--text-faint);margin-top:6px;line-height:1.35;">"' + _sfQuip('honey_badgers') + '"</div>' +
             '</div>' +
         '</div>' +
         '<details id="sfRaceRules" style="margin-top:10px;font-size:0.72rem;color:var(--text-muted);line-height:1.5;">' +
             '<summary style="cursor:pointer;font-weight:700;color:var(--text);">How the race stays fair</summary>' +
             '<div style="margin-top:6px;">🏁 First faction to 10,000 race points wins.</div>' +
-            '<div>🔥 <b>Underdog boost:</b> while a faction trails by 1,000 or more, its new points count 1.2×. It switches off once the race is close.</div>' +
+            '<div>🔥 <b>Underdog boost:</b> while a faction trails, its new points count more (1 + the gap / 2,000, up to 3×). It eases off as the gap closes and is about 1× when the race is close.</div>' +
             '<div>🆕 <b>Underdog join bonus:</b> new players who join the smaller faction earn +25% faction points for their first 7 days.</div>' +
             '<div>🔒 Faction choice is permanent, and all scoring happens on our servers.</div>' +
         '</details>' +
@@ -2778,7 +2778,20 @@ function _startFactionScoreboardListener() {
             var key = f === 'cyber_hornets' ? 'Hornets' : 'Badgers';
             var mine = Number(data[f]) || 0, theirs = Number(data[f === 'cyber_hornets' ? 'honey_badgers' : 'cyber_hornets']) || 0;
             var boostEl = document.getElementById('sfBoost' + key);
-            if (boostEl) boostEl.style.display = (theirs - mine >= 1000) ? 'block' : 'none';
+            if (boostEl) {
+                // Keep in sync with functions/src/factionBalance.js (MAX_UNDERDOG_MULT).
+                var MAX_UNDERDOG_MULT = 3;
+                var gap = theirs - mine;
+                if (gap > 0) {
+                    var m = Math.min(MAX_UNDERDOG_MULT, 1 + gap / 2000);
+                    var shown = Math.round(m * 100) / 100;
+                    var label = shown % 1 === 0 ? String(shown.toFixed(0)) : String(shown);
+                    boostEl.textContent = '🔥 Underdog boost ' + label + '×';
+                    boostEl.style.display = 'block';
+                } else {
+                    boostEl.style.display = 'none';
+                }
+            }
         });
         if (elU) elU.textContent = unaffiliated.toLocaleString() + ' pts unclaimed';
         var elExplain = document.getElementById('sfUnclaimedExplain');
