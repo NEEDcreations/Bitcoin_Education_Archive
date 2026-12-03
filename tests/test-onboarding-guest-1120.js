@@ -183,8 +183,8 @@ test('service worker updates wait if signup or onboarding is open', function () 
     assert.ok(html.includes("getElementById('btcIntroOverlay')"));
     assert.ok(html404.includes('_reloadWhenIdle'));
     assert.ok(/const CACHE_NAME = 'btc-archive-v\d+'/.test(read('sw.js')));
-    assert.ok(html.includes('onboarding.js?v=20261209_v2792'));
-    assert.ok(html.includes('ranking.js?v=20261209_v2792'));
+    assert.ok(html.includes('onboarding.js?v=20261209_v2799'));
+    assert.ok(html.includes('ranking.js?v=20261209_v2799'));
 });
 
 test('intro overlay sits above the account sheet', function () {

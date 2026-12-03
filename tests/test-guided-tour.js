@@ -938,7 +938,7 @@ test('onboarding: a brand-new player loads the tour script and is marked pending
     const env = makeOnboardingEnv();
     env.w.btcBeginSignedInOnboarding();
     assert.strictEqual(tourScripts(env).length, 1, 'the tour script is requested');
-    assert.ok(tourScripts(env)[0].src.indexOf('/guided-tour.js?v=20261209_v2792') === 0);
+    assert.ok(tourScripts(env)[0].src.indexOf('/guided-tour.js?v=20261209_v2799') === 0);
     stubTour(env, true);
     tourScripts(env)[0].onload();
     assert.deepStrictEqual(env.tourCalls.filter(function (c) { return c === 'markPending'; }), ['markPending']);
@@ -1017,7 +1017,7 @@ test('onboarding: the replay and Need help? entry points close Settings and use 
 
 test('the minified onboarding.js carries the tour hooks and the same script version as the source', () => {
     const min = read('onboarding.js');
-    ['bqTourEnsure', 'bqReplayGuidedTour', 'bqOpenNeedHelp', 'btc_tour_state', '/guided-tour.js?v=20261209_v2792'].forEach(function (needle) {
+    ['bqTourEnsure', 'bqReplayGuidedTour', 'bqOpenNeedHelp', 'btc_tour_state', '/guided-tour.js?v=20261209_v2799'].forEach(function (needle) {
         assert.ok(min.indexOf(needle) !== -1, needle);
         assert.ok(read('onboarding.js.src').indexOf(needle) !== -1, needle);
     });
@@ -1050,7 +1050,7 @@ test('no Nacho tips toggle is added', () => {
 test('the tour touches no rules, functions, secrets, or account fields', () => {
     assert.ok(!/firebase\.functions|httpsCallable|\.collection\(|\.doc\(|firestore/i.test(SRC), 'guided-tour.js is client-only and local');
     assert.ok(!/AIza|secret|token|password/i.test(SRC));
-    assert.ok(/const CACHE_NAME = 'btc-archive-v2792'/.test(read('sw.js')), 'SW is the release v2792, above v2748');
+    assert.ok(/const CACHE_NAME = 'btc-archive-v2799'/.test(read('sw.js')), 'SW is the release v2799, above v2748');
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
