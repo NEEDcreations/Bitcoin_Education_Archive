@@ -309,6 +309,7 @@ function parseArgs(argv) {
         apply: false,
         cleanup: false,
         shred: false,
+        rollback: false,
         confirmPhilOk: false,
         help: false,
         input: '',
@@ -322,6 +323,7 @@ function parseArgs(argv) {
         if (arg === '--apply') args.apply = true;
         else if (arg === '--cleanup') args.cleanup = true;
         else if (arg === '--shred') args.shred = true;
+        else if (arg === '--rollback') args.rollback = true;
         else if (arg === '--confirm-phil-ok') args.confirmPhilOk = true;
         else if (arg === '--help' || arg === '-h') args.help = true;
         else if (arg === '--input' && list[i + 1]) { args.input = list[++i]; }
@@ -346,6 +348,79 @@ function cleanupAllowed(args) {
 
 function shredAllowed(args) {
     return !!(args && args.shred && args.confirmPhilOk);
+}
+
+function rollbackAllowed(args) {
+    return !!(args && args.rollback && args.confirmPhilOk);
+}
+
+// Qualifier ids covered by a rollback file: explicit qualifierIds, plus
+// every uid in entries. Never prints the ids; callers log counts only.
+function rollbackQualifierIds(payload) {
+    const ids = [];
+    const seen = Object.create(null);
+    function add(id) {
+        if (!id || seen[id]) return;
+        seen[id] = true;
+        ids.push(id);
+    }
+    const data = payload || {};
+    (data.qualifierIds || []).forEach(add);
+    (data.entries || []).forEach(function (entry) {
+        add(entry && entry.uid);
+    });
+    return ids;
+}
+
+function rollbackUserPatch(entry) {
+    const prior = (entry && entry.prior) || {};
+    const patch = { streak: prior.streak };
+    patch[RESTORED_AT_FIELD] = prior.outageStreakRestoredAt == null
+        ? null
+        : prior.outageStreakRestoredAt;
+    return patch;
+}
+
+// Dry-run lists counts (and, for tests, the covered ids). Apply restores
+// each entry's prior streak and flag, then deletes the covered qualifier docs.
+async function applyRollback(payload, db, opts) {
+    const apply = !!(opts && opts.apply);
+    const entries = ((payload && payload.entries) || []).filter(function (entry) {
+        return !!(entry && entry.uid);
+    });
+    const qualifierIds = rollbackQualifierIds(payload);
+    const result = {
+        wouldRestoreUsers: entries.length,
+        wouldDeleteQualifiers: qualifierIds.length,
+        restoredUsers: 0,
+        deletedQualifiers: 0,
+        skippedMissingUsers: 0,
+        skippedMissingQualifiers: 0,
+        qualifierIds: qualifierIds.slice()
+    };
+    if (!apply) return result;
+    if (!db) throw new Error('missing db');
+    for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        const current = await db.getUser(entry.uid);
+        if (!current) {
+            result.skippedMissingUsers++;
+            continue;
+        }
+        await db.setUser(entry.uid, rollbackUserPatch(entry));
+        result.restoredUsers++;
+    }
+    for (let i = 0; i < qualifierIds.length; i++) {
+        const id = qualifierIds[i];
+        const existing = await db.getQualifier(id);
+        if (!existing) {
+            result.skippedMissingQualifiers++;
+            continue;
+        }
+        await db.deleteQualifier(id);
+        result.deletedQualifiers++;
+    }
+    return result;
 }
 
 async function cleanupExpired(db, nowMs, opts) {
@@ -441,6 +516,7 @@ async function applyPlans(plans, db, nowMs, opts) {
     const totals = Object.assign(emptyTotals(), plans.totals || {});
     const rollback = [];
     const writtenIds = [];
+    const qualifierIds = [];
     const rows = plans.qualified || [];
     for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
@@ -478,6 +554,7 @@ async function applyPlans(plans, db, nowMs, opts) {
         if (!qSame) {
             await db.setQualifier(row.id, qualifierDoc(row.restoredStreak, nowMs));
             totals.writtenQualifiers++;
+            qualifierIds.push(row.id);
         } else {
             totals.skippedAlreadyWritten++;
         }
@@ -491,7 +568,7 @@ async function applyPlans(plans, db, nowMs, opts) {
             }
         }
     }
-    return { totals: totals, rollback: rollback, written: writtenIds.length };
+    return { totals: totals, rollback: rollback, written: writtenIds.length, qualifierIds: qualifierIds };
 }
 
 function totalsForLog(totals, mode) {
@@ -544,6 +621,10 @@ module.exports = {
     applyAllowed: applyAllowed,
     cleanupAllowed: cleanupAllowed,
     shredAllowed: shredAllowed,
+    rollbackAllowed: rollbackAllowed,
+    rollbackQualifierIds: rollbackQualifierIds,
+    rollbackUserPatch: rollbackUserPatch,
+    applyRollback: applyRollback,
     cleanupExpired: cleanupExpired,
     isRestoredAccount: isRestoredAccount,
     planRecords: planRecords,

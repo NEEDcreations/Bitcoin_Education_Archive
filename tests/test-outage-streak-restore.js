@@ -438,6 +438,173 @@ add('--shred is a separate dry-run step and only runs with --confirm-phil-ok', a
     assert.ok(!fs.existsSync(rollback));
 });
 
+add('--rollback is a dry run unless --confirm-phil-ok, restores prior streaks, and deletes covered qualifier docs', async function () {
+    const snapshotUsers = {
+        'alive-short': snap({ streak: 4, lastVisit: '2026-11-18' }),
+        'not-back': snap({ streak: 8, lastVisit: '2026-11-19', bestStreak: 8 })
+    };
+    const currentUsers = {
+        'alive-short': cur({ streak: 1, lastVisit: '2026-12-02', bestStreak: 4, satsHold: 99, multiAccount: true, streakFreezes: 2, claimReq: { chatAt: 9 } }),
+        'not-back': cur({ streak: 8, lastVisit: '2026-11-19', bestStreak: 8, satsHold: 99, multiAccount: true }),
+        'untouched': cur({ streak: 3, lastVisit: '2026-12-02', bestStreak: 3 })
+    };
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'streak-restore-rollback-'));
+    fs.chmodSync(dir, 0o700);
+    const input = path.join(dir, 'records.json');
+    fs.writeFileSync(input, JSON.stringify({
+        currentDay: CURRENT_DAY,
+        snapshotUsers: snapshotUsers,
+        currentUsers: currentUsers
+    }), { mode: 0o600 });
+    const db = script.memoryDb(currentUsers);
+    const applied = await script.main(
+        ['--input', input, '--apply', '--confirm-phil-ok', '--job-dir', dir],
+        { nowMs: NOW, db: db }
+    );
+    assert.strictEqual(applied.mode, 'apply');
+    assert.strictEqual(db.users['alive-short'].streak, 4);
+    assert.ok(db.users['alive-short'].outageStreakRestoredAt);
+    assert.ok(db.qualifiers['alive-short']);
+    assert.ok(db.qualifiers['not-back']);
+    assert.strictEqual(db.users['not-back'].streak, 8);
+    assert.ok(!db.users['not-back'].outageStreakRestoredAt);
+    const payload = script.loadRollback(dir);
+    assert.ok(payload.qualifierIds.indexOf('alive-short') !== -1);
+    assert.ok(payload.qualifierIds.indexOf('not-back') !== -1);
+    assert.strictEqual(payload.entries.length, 1);
+    assert.strictEqual(payload.entries[0].uid, 'alive-short');
+
+    const dry = await script.main(['--rollback', '--job-dir', dir], { nowMs: NOW, db: db });
+    assert.strictEqual(dry.mode, 'dry-run');
+    assert.strictEqual(dry.totals.wouldRestoreUsers, 1);
+    assert.strictEqual(dry.totals.wouldDeleteQualifiers, 2);
+    assert.strictEqual(dry.totals.restoredUsers, 0);
+    assert.strictEqual(dry.totals.deletedQualifiers, 0);
+    assert.strictEqual(db.users['alive-short'].streak, 4);
+    assert.ok(db.users['alive-short'].outageStreakRestoredAt);
+    assert.ok(db.qualifiers['alive-short']);
+    assert.ok(db.qualifiers['not-back']);
+
+    const refused = await script.main(
+        ['--rollback', '--apply', '--confirm-phil-ok', '--job-dir', dir],
+        { nowMs: NOW, db: db }
+    );
+    assert.strictEqual(refused.ok, false);
+    assert.strictEqual(refused.code, 2);
+
+    const done = await script.main(
+        ['--rollback', '--confirm-phil-ok', '--job-dir', dir],
+        { nowMs: NOW, db: db }
+    );
+    assert.strictEqual(done.mode, 'rollback');
+    assert.strictEqual(done.totals.restoredUsers, 1);
+    assert.strictEqual(done.totals.deletedQualifiers, 2);
+    assert.strictEqual(db.users['alive-short'].streak, 1);
+    assert.ok(!db.users['alive-short'].outageStreakRestoredAt);
+    assert.strictEqual(db.users['alive-short'].satsHold, 99);
+    assert.strictEqual(db.users['alive-short'].multiAccount, true);
+    assert.strictEqual(db.users['alive-short'].streakFreezes, 2);
+    assert.deepStrictEqual(db.users['alive-short'].claimReq, { chatAt: 9 });
+    assert.ok(!db.qualifiers['alive-short']);
+    assert.ok(!db.qualifiers['not-back']);
+    assert.strictEqual(db.users['not-back'].streak, 8);
+    assert.strictEqual(db.users['untouched'].streak, 3);
+
+    const visit = restore.planVisit(db.users['alive-short'], TODAY, db.qualifiers['alive-short'], NOW);
+    assert.strictEqual(visit.restoreApplied, false);
+
+    const again = await script.main(
+        ['--rollback', '--confirm-phil-ok', '--job-dir', dir],
+        { nowMs: NOW, db: db }
+    );
+    assert.strictEqual(again.mode, 'rollback');
+    assert.strictEqual(again.totals.restoredUsers, 1);
+    assert.strictEqual(again.totals.deletedQualifiers, 0);
+    assert.strictEqual(again.totals.skippedMissingQualifiers, 2);
+    assert.strictEqual(db.users['alive-short'].streak, 1);
+    assert.ok(!db.users['alive-short'].outageStreakRestoredAt);
+});
+
+add('--rollback with an older file that has no qualifierIds still deletes qualifier docs for entry uids', async function () {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'streak-restore-rollback-old-'));
+    fs.chmodSync(dir, 0o700);
+    const rollback = path.join(dir, 'rollback.json');
+    fs.writeFileSync(rollback, JSON.stringify({
+        writtenAt: NOW,
+        entries: [{
+            uid: 'legacy-a',
+            prior: { streak: 2, outageStreakRestoredAt: null },
+            next: { streak: 6, outageStreakRestoredAt: NOW }
+        }]
+    }), { mode: 0o600 });
+    const db = script.memoryDb({
+        'legacy-a': cur({ streak: 6, lastVisit: '2026-12-02', outageStreakRestoredAt: NOW, satsHold: 3 })
+    }, {
+        'legacy-a': { restoredStreak: 6, expireAt: restore.EXPIRE_AT_MS },
+        'other-q': { restoredStreak: 4, expireAt: restore.EXPIRE_AT_MS }
+    });
+    const dry = await script.main(['--rollback', '--job-dir', dir], { nowMs: NOW, db: db });
+    assert.strictEqual(dry.mode, 'dry-run');
+    assert.strictEqual(dry.totals.wouldRestoreUsers, 1);
+    assert.strictEqual(dry.totals.wouldDeleteQualifiers, 1);
+    assert.ok(db.qualifiers['legacy-a']);
+    assert.ok(db.qualifiers['other-q']);
+
+    const done = await script.main(
+        ['--rollback', '--confirm-phil-ok', '--job-dir', dir],
+        { nowMs: NOW, db: db }
+    );
+    assert.strictEqual(done.totals.restoredUsers, 1);
+    assert.strictEqual(done.totals.deletedQualifiers, 1);
+    assert.strictEqual(db.users['legacy-a'].streak, 2);
+    assert.ok(!db.users['legacy-a'].outageStreakRestoredAt);
+    assert.strictEqual(db.users['legacy-a'].satsHold, 3);
+    assert.ok(!db.qualifiers['legacy-a']);
+    assert.ok(db.qualifiers['other-q']);
+});
+
+add('underTmp refuses /tmp symlinks, including a parent symlink that escapes /tmp', function () {
+    const scratchParent = path.join(root, '..');
+    const scratch = fs.mkdtempSync(path.join(scratchParent, 'streak-restore-canary-'));
+    const canary = path.join(scratch, 'canary.txt');
+    fs.writeFileSync(canary, 'do-not-shred', { mode: 0o600 });
+    const linkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'streak-restore-link-'));
+    try {
+        const fileLink = path.join(linkDir, 'outside.link');
+        fs.symlinkSync(canary, fileLink);
+        assert.strictEqual(script.underTmp(fileLink), false);
+
+        const parentLink = path.join(linkDir, 'parent.link');
+        fs.symlinkSync(scratch, parentLink);
+        const nested = path.join(parentLink, 'canary.txt');
+        assert.strictEqual(script.underTmp(nested), false);
+
+        const safeFile = path.join(linkDir, 'safe.txt');
+        fs.writeFileSync(safeFile, 'inside-tmp', { mode: 0o600 });
+        assert.strictEqual(script.underTmp(safeFile), true);
+
+        assert.throws(function () { script.shredFile(fileLink); }, /outside \/tmp|refusing to shred/);
+        assert.strictEqual(fs.readFileSync(canary, 'utf8'), 'do-not-shred');
+        assert.throws(function () { script.shredFile(nested); }, /outside \/tmp|refusing to shred/);
+        assert.strictEqual(fs.readFileSync(canary, 'utf8'), 'do-not-shred');
+
+        return script.main(['--shred', '--confirm-phil-ok', '--job-dir', linkDir, '--input', fileLink], { nowMs: NOW }).then(function (out) {
+            assert.strictEqual(out.ok, false);
+            assert.strictEqual(out.code, 2);
+            assert.strictEqual(fs.readFileSync(canary, 'utf8'), 'do-not-shred');
+            assert.ok(fs.existsSync(fileLink));
+        }).then(function () {
+            fs.rmSync(scratch, { recursive: true, force: true });
+        }, function (err) {
+            fs.rmSync(scratch, { recursive: true, force: true });
+            throw err;
+        });
+    } catch (err) {
+        fs.rmSync(scratch, { recursive: true, force: true });
+        throw err;
+    }
+});
+
 Promise.all(queue).then(function () {
     console.log('Passed: ' + passed + ', Failed: ' + failed);
     process.exit(failed ? 1 : 0);
