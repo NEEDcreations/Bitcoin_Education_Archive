@@ -269,6 +269,19 @@ test('the board is an even 8x8 grid of tappable buttons that does not block scro
     assert.ok(!/preventDefault/.test(chess), 'no scroll-blocking touch handlers');
     assert.ok(chess.includes('\\ufe0e'), 'text-presentation glyphs');
 });
+test('phones 430px and under give the Flex overlay the full width minus 12px padding', () => {
+    assert.ok(quests.includes("var narrow = window.innerWidth <= 430"));
+    assert.ok(quests.includes("modal.id = 'questHubModal'"));
+    assert.ok(quests.includes("qhCss.id = 'questHubResponsiveCss'"));
+    assert.ok(quests.includes('@media (max-width:430px){'));
+    assert.ok(quests.includes('#questHubBody{padding:0 0 16px!important;}'));
+    assert.ok(quests.includes('#questHubOverlay{padding:12px 12px 140px!important;'));
+    assert.ok(quests.includes('#questHubModal{width:100%!important;max-width:none!important;'));
+    assert.ok(quests.includes('#questHubBody .flex-card{padding-left:0;padding-right:0;}'));
+    assert.ok(quests.includes('#questHubBody .cf-wrap{width:100%;max-width:none;'));
+    assert.ok(quests.includes('@media (max-width:430px){.cf-wrap{max-width:none;}}'));
+    assert.ok(quests.includes('.cf-row .flex-btn{min-height:44px'));
+});
 test('the solve sends the move for the server to check', () => {
     assert.ok(quests.includes("var claim = { chessMove: { puzzleId: puzzle.id, from: from, to: to, promo:"));
     assert.ok(quests.includes('function _flexMarkDone(actionId, onDone, extra) {'));
