@@ -4029,6 +4029,50 @@ window.refreshOpenBadgeTiers = function(family) {
         console.warn('[refreshOpenBadgeTiers]', err && (err.message || err));
     });
 };
+
+
+// Stack the 5-tier sheet above #leaderboard and darken the Silver label on
+// light cards. Kept as a trailing hook so it stays mergeable with #433.
+(function () {
+    function _bqSyncTierModalStack() {
+        var open = typeof document !== 'undefined' ? document.getElementById('badgeTierModal') : null;
+        if (!document.body) return;
+        if (open) {
+            open.style.zIndex = '310000';
+            document.body.classList.add('bq-tier-modal-open');
+            var light = document.body.getAttribute('data-theme') === 'light' || document.documentElement.getAttribute('data-theme') === 'light';
+            if (light) {
+                var names = open.querySelectorAll('.btm-name');
+                for (var i = 0; i < names.length; i++) {
+                    if (String(names[i].textContent || '').replace(/^\s+|\s+$/g, '') === 'Silver') {
+                        names[i].style.color = '#4b5563';
+                    }
+                }
+            }
+        } else {
+            document.body.classList.remove('bq-tier-modal-open');
+        }
+    }
+    window._bqSyncTierModalStack = _bqSyncTierModalStack;
+    function _bqWrapShowBadgeTiers() {
+        var orig = window.showBadgeTiers;
+        if (typeof orig !== 'function' || orig._bqStackWrapped) return;
+        var wrapped = function () {
+            var result = orig.apply(this, arguments);
+            setTimeout(_bqSyncTierModalStack, 0);
+            return result;
+        };
+        wrapped._bqStackWrapped = true;
+        window.showBadgeTiers = wrapped;
+    }
+    _bqWrapShowBadgeTiers();
+    if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined' && document.documentElement) {
+        new MutationObserver(function () {
+            _bqWrapShowBadgeTiers();
+            _bqSyncTierModalStack();
+        }).observe(document.documentElement, { childList: true, subtree: true });
+    }
+})();
 // © 2024-2026 603BTC LLC. All rights reserved.
 // This code is proprietary. See LICENSE file. Do not copy or redistribute.
 // =============================================
@@ -17495,7 +17539,7 @@ function initBottomNav() {
     nav.innerHTML =
         '<div style="display:flex;justify-content:space-around;align-items:stretch;max-width:500px;margin:0 auto;">' +
             '<button onclick="goHome()" class="bnav-btn" id="bnavHome"><span class="bnav-icon">🏠</span><span class="bnav-label">Home</span></button>' +
-            '<button type="button" onclick="window.toggleAppsMenu(event)" class="bnav-btn" id="bnavApps" aria-expanded="false" aria-controls="appsMenu"><span class="bnav-icon">🧭</span><span class="bnav-label" style="line-height:1.1;font-size:0.55rem;">Explore<br>Apps</span></button>' +
+            '<button type="button" onclick="window.toggleAppsMenu(event)" class="bnav-btn" id="bnavApps" aria-expanded="false" aria-controls="appsMenu"><span class="bnav-icon">🧭</span><span class="bnav-label" style="line-height:1.1;">Explore<br>Apps</span></button>' +
             '<button type="button" onclick="toggleMobileLearnMenu()" class="bnav-btn" id="bnavLearn" aria-expanded="false" aria-controls="mobileLearnMenu" style="position:relative;"><span class="bnav-icon">🎓</span><span class="bnav-label">Learn</span></button>' +
             '<button onclick="if(typeof toggleNotifOverlay===\'function\')toggleNotifOverlay()" class="bnav-btn" id="bnavNotif" style="position:relative;"><span class="bnav-icon">🔔</span><span class="bnav-label">Alerts</span><span id="bnavNotifBadge" style="display:none;position:absolute;top:2px;right:4px;background:#ef4444;color:#fff;font-size:0.55rem;font-weight:800;padding:1px 4px;border-radius:6px;min-width:12px;text-align:center;"></span></button>' +
             '<button onclick="if(typeof showSettings===\'function\')showSettings()" class="bnav-btn" id="bnavSettings" style="position:relative;"><span class="bnav-icon">⚙️</span><span class="bnav-label">Settings</span><span class="whats-new-dot" hidden></span></button>' +
@@ -17506,7 +17550,7 @@ function initBottomNav() {
     style.textContent =
         '.bnav-btn{background:none;border:none;color:var(--text-dim,#666);font-size:0.6rem;cursor:pointer;font-family:inherit;padding:6px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:0.2s;flex:1;min-width:0;min-height:44px;}' +
         '.bnav-icon{font-size:1.3rem;line-height:1;display:block;transition:transform 0.2s;}' +
-        '.bnav-label{font-size:0.55rem;line-height:1;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}' +
+        '.bnav-label{font-size:12px;line-height:1.1;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}' +
         '.bnav-btn:active .bnav-icon{transform:scale(1.2);}' +
         '.bnav-btn.active{color:var(--accent);}' +
         '@media(min-width:901px){#bottomNav{display:none!important;}}' +

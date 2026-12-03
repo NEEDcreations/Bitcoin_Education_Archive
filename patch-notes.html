@@ -86,20 +86,63 @@
 <div class="hero">
   <div class="hero-icon">🦌⚡</div>
   <h1>Patch Notes</h1>
-  <p class="hero-version" id="pnAppVersion" data-sw-cache="v2800">App version <span id="pnAppVersionNum">v2800</span></p>
+  <p class="hero-version" id="pnAppVersion" data-sw-cache="v2801">App version <span id="pnAppVersionNum">v2801</span></p>
   <p class="sub">What changed, one week at a time</p>
 </div>
 
 <div class="container">
   <p class="intro">Newest week first. Each week is named for its biggest change. Open one for the highlights.</p>
 
-  <details class="patch" id="week-2026-11-28" open style="border-color:rgba(247,147,26,0.4);box-shadow:0 0 32px rgba(247,147,26,0.08);">
+  <details class="patch" id="week-2026-12-09" open style="border-color:rgba(247,147,26,0.4);box-shadow:0 0 32px rgba(247,147,26,0.08);">
     <summary class="patch-header" style="background:linear-gradient(135deg,rgba(247,147,26,0.08),transparent);">
       <div style="flex:1;">
-        <h2 class="patch-title" style="font-size:1.35rem;">18+ Check + Faster Loads</h2>
-        <div class="patch-date">November 28, 2026</div>
+        <h2 class="patch-title" style="font-size:1.35rem;">Cash Out All Your XP + Guided Tour</h2>
+        <div class="patch-date">December 9, 2026</div>
       </div>
       <div class="patch-badge">Latest</div>
+    </summary>
+    <div class="patch-body">
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">You can now cash out the XP you earn for sats, including Flex cards, Chess Flex and Beats listens. If you had Flex or Beats XP that couldn't be claimed before, it's unlocked now. Monthly sats payouts have a hard 100,000-sat limit to keep rewards sustainable.</div></div>
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">New players get a short guided tour after signing up. It walks you through earning XP, the Learn tab and the mini apps, and ends with a quick way to start earning toward your first bitcoin. Skip it anytime, and tap Show me around again in Settings.</div></div>
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">Chess Flex got an overhaul. Any checkmate counts, the board is easier to use on phones, and the Checkmate badge now levels up at 1, 5, 20, 60 and 250 days.</div></div>
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">Timechain TV: the daily 10-minute Watch TV task counts YouTube videos again, as well as Bitcoin Quest Originals. Rewards stay 100 XP and 1 OrangeTix once per Eastern day.</div></div>
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">The Quick trivia pop-up lets you tap an answer, and you can expand it to see every option.</div></div>
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">Tags next to names: ADMIN, ARTIST, SUPPORT and Core Contributor in chat and on profiles, plus Top 10, Top 25 and Top 50 for the all-time XP leaderboard. Pick which tag shows in Settings &gt; Account &gt; Name Tag, or hide it.</div></div>
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">The shop and cosmetics are in A to Z order, with the XP/Ticket exchange at the top and the monthly raffle at the bottom.</div></div>
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">Invite links stay on one steady link, and the share post now says: Come play Bitcoin Quest with me. Free quests, a few minutes a day.</div></div>
+      <div class="item"><span class="tag feat">NEW</span><div class="item-text">After you choose notifications, the banner shrinks to a small button. The wallet row on Home is now Sats, Withdraw, Invites.</div></div>
+      <div class="item"><span class="tag fix">FIX</span><div class="item-text">Signing in can no longer be overwritten by a guest session starting at the same moment.</div></div>
+      <div class="item"><span class="tag fix">FIX</span><div class="item-text">Sign out is faster. You see the signed-out screen right away.</div></div>
+      <div class="item"><span class="tag fix">FIX</span><div class="item-text">Tip Magnet and the other badges for received tips now count only tips that were confirmed as paid. The daily XP bar no longer drops near the 1,000 XP cap, and Home and Settings now show the same XP as your Profile.</div></div>
+      <div class="item"><span class="tag fix">FIX</span><div class="item-text">The raffle Official Rules show the right contact email, info.603btc@gmail.com.</div></div>
+      <div class="item"><span class="tag fix">FIX</span><div class="item-text">Chat stays smoother as it loads, the leaderboard draws faster, and the badge tier sheet no longer sits under the leaderboard card.</div></div>
+    </div>
+  </details>
+
+
+  <!-- Coming soon sits under the Latest entry. Fill #pnUpcomingList with a JSON
+       array of strings (or { "text": "..." } objects) to publish items. Leave
+       the array empty to keep this section hidden. When adding a new Latest
+       week, keep this block directly under that entry, or the page script will
+       move it there. Set data-version="vNNNN" on a details.patch when that
+       week's service worker pin is recorded; omit it when the pin is unknown. -->
+  <script type="application/json" id="pnUpcomingList">["Premium checkout, Premium perks and Epoch Passes arrive January 3, 2027.","Faction chats and group DMs, the Manna energy bar, a public Roadmap, and a Members-only Bitcoin market research page are on the way."]</script>
+  <section class="patch coming-soon" id="comingSoonPatch" hidden>
+    <div class="patch-header">
+      <div>
+        <h2 class="coming-soon-title">Coming soon</h2>
+      </div>
+      <div class="patch-badge coming">Coming soon</div>
+    </div>
+    <div class="patch-body" id="comingSoonBody"></div>
+  </section>
+  <details class="patch" id="week-2026-11-28">
+    <summary class="patch-header">
+      <div style="flex:1;">
+        <h2 class="patch-title">18+ Check + Faster Loads</h2>
+        <div class="patch-date">November 28, 2026</div>
+      </div>
+      <div class="patch-badge prev">Previous</div>
     </summary>
     <div class="patch-body">
       <div class="item"><span class="tag feat">NEW</span><div class="item-text">New and returning players get a Quick age check. Tap I'm 18 or older and the answer is saved, so you won't be asked again. You can keep playing and learning either way. If you skip it, it can come back on a later visit.</div></div>
@@ -112,23 +155,6 @@
       <div class="item"><span class="tag fix">FIX</span><div class="item-text">Tipping uses your Settings wallet and asks before it pays. The friends in distress warning now opens in front of DMs, Global Chat, and the forum. The Beats App Profile tab was fixed. Opening gifts and checking keys should feel quicker.</div></div>
     </div>
   </details>
-
-  <!-- Coming soon sits under the Latest entry. Fill #pnUpcomingList with a JSON
-       array of strings (or { "text": "..." } objects) to publish items. Leave
-       the array empty to keep this section hidden. When adding a new Latest
-       week, keep this block directly under that entry, or the page script will
-       move it there. Set data-version="vNNNN" on a details.patch when that
-       week's service worker pin is recorded; omit it when the pin is unknown. -->
-  <script type="application/json" id="pnUpcomingList">[]</script>
-  <section class="patch coming-soon" id="comingSoonPatch" hidden>
-    <div class="patch-header">
-      <div>
-        <h2 class="coming-soon-title">Coming soon</h2>
-      </div>
-      <div class="patch-badge coming">Coming soon</div>
-    </div>
-    <div class="patch-body" id="comingSoonBody"></div>
-  </section>
 
   <details class="patch" id="week-2026-11-20">
     <summary class="patch-header">
