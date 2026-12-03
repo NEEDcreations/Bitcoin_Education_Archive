@@ -10,19 +10,19 @@
 // filter accepted. Claim time re-reads that message. tctvAt: the watch
 // meter has recorded one watch-credit block. That block is
 // tctvWatch.CREDIT_SECONDS, because the first heartbeat only starts the
-// clock and the next one is the first credit. While the Originals library
-// is too thin, the same anti-bot step is met by one server-written lesson
-// or quest pass (questsPassed or lqPassed). lqPassed is an arrayUnion
-// array, so length is what counts. triviaCorrect is the same daily
-// question for everyone and does not satisfy the step on its own.
-// A prior tctvAt stamp also counts, including after Originals go live.
-// claimReq.learnAt has no writer and is ignored. completedQuests is a
-// client field and is ignored. (A referral-visit step was dropped on
+// clock and the next one is the first credit. YouTube videos on
+// Timechain TV and Bitcoin Quest Originals both count toward that stamp,
+// which is the original anti-bot step. A server-written lesson or quest
+// pass (questsPassed or lqPassed) also satisfies the same step, so an
+// account that already qualified that way stays qualified. lqPassed is
+// an arrayUnion array, so length is what counts. triviaCorrect is the
+// same daily question for everyone and does not satisfy the step on its
+// own. claimReq.learnAt has no writer and is ignored. completedQuests is
+// a client field and is ignored. (A referral-visit step was dropped on
 // Nov 4.)
 
 const { classifyChatText } = require('./chatProfanity');
 const tctvWatch = require('./tctvWatch');
-const originals = require('./tctvOriginals');
 const {
     meaningfulLength,
     extractSayHiText,
@@ -45,7 +45,7 @@ const CHAT_MSG_CAP = 5;
 
 const ITEM_LABEL = {
     chat: 'send 1 chat message',
-    tctv: 'watch Bitcoin Quest Originals for ' + MIN_TCTV_SECONDS + ' seconds',
+    tctv: 'watch Timechain TV for ' + MIN_TCTV_SECONDS + ' seconds',
     learn: 'complete 1 lesson or quiz',
 };
 
@@ -112,9 +112,11 @@ function missingItems(user, createdMs) {
     const req = claimReqOf(user);
     const missing = [];
     if (!stampMillis(req.chatAt)) missing.push('chat');
-    // Do not drop the anti-bot step while the Originals list is empty.
+    // The daily task is always on (YouTube and Originals both count).
+    // Show the TCTV step unless a tctvAt stamp or a lesson/quiz already
+    // qualifies the account.
     if (!antiBotMet(user)) {
-        missing.push(originals.taskEnabled() ? 'tctv' : 'learn');
+        missing.push('tctv');
     }
     return missing;
 }

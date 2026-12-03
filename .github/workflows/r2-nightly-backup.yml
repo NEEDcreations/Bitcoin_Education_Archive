@@ -1,7 +1,9 @@
 name: Nightly Firestore backup copy to Cloudflare R2
 
-# Copies the nightly Firestore export (written ~9:03 PM ET by dailyFirestoreBackup)
+# Copies the newest completed Firestore export (written ~9:03 PM ET by dailyFirestoreBackup)
 # from GCS to the private R2 bucket bq-user-backups as an AES-256 encrypted zip.
+# Scheduled runs can start late; this job waits for today's UTC export, then falls back
+# to yesterday, and skips a date already present in R2 so existing zips are not overwritten.
 # Read-only on GCP. Never echoes secrets. A failed run fails the job (GitHub emails the owner).
 
 on:
@@ -10,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       date:
-        description: "Export folder date (YYYY-MM-DD, UTC). Blank = today UTC."
+        description: "Export folder date (YYYY-MM-DD, UTC) for a one-date backfill. Blank = wait for today UTC, else yesterday."
         required: false
 
 # No repository checkout and no GitHub API calls.
@@ -24,28 +26,96 @@ concurrency:
 jobs:
   copy:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     permissions: {}
     env:
       BUCKET: bitcoin-education-archive-backups
       R2_BUCKET: bq-user-backups
     steps:
-      - name: Pick export date
-        id: d
-        env:
-          IN_DATE: ${{ github.event.inputs.date }}
-        run: |
-          D="${IN_DATE:-$(date -u +%F)}"
-          [[ "$D" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "::error::bad date"; exit 1; }
-          echo "date=$D" >> "$GITHUB_OUTPUT"
-
       - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
           credentials_json: ${{ secrets.GCP_BACKUP_READER_KEY }}
 
       - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
 
+      - name: Show GCP account email
+        run: gcloud config get-value account
+
+
+      - name: Resolve export date
+        id: d
+        env:
+          IN_DATE: ${{ github.event.inputs.date }}
+        run: |
+          set +x
+          today="$(date -u +%F)"
+          yesterday="$(date -u -d 'yesterday' +%F)"
+
+          export_ready() {
+            local day="$1"
+            gcloud storage ls "gs://$BUCKET/$day/$day.overall_export_metadata" >/dev/null 2>&1
+          }
+
+          if [ -n "$IN_DATE" ]; then
+            D="$IN_DATE"
+            [[ "$D" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "::error::bad date"; exit 1; }
+            if ! export_ready "$D"; then
+              echo "::error::No completed export for $D"
+              exit 1
+            fi
+            echo "Using requested date $D"
+          else
+            D=""
+            for i in 1 2 3 4 5 6; do
+              if export_ready "$today"; then
+                D="$today"
+                echo "Today's export is ready ($today) on attempt $i/6"
+                break
+              fi
+              if [ "$i" -lt 6 ]; then
+                echo "Today's export $today not ready (attempt $i/6); waiting 10 minutes"
+                sleep 600
+              fi
+            done
+            if [ -z "$D" ]; then
+              if export_ready "$yesterday"; then
+                D="$yesterday"
+                echo "Today's export $today never appeared; falling back to $yesterday"
+              else
+                echo "::error::No completed export for $today or $yesterday"
+                exit 1
+              fi
+            fi
+          fi
+          echo "date=$D" >> "$GITHUB_OUTPUT"
+
+      - name: Skip if already in R2
+        id: r2
+        env:
+          CF_TOKEN: ${{ secrets.CF_R2_BACKUP_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID }}
+        run: |
+          set +x
+          D="${{ steps.d.outputs.date }}"
+          KEY="firestore/${D}/bq-user-backup-${D}.zip"
+          RES=$(curl -sS --retry 3 --get \
+                -H "Authorization: Bearer $CF_TOKEN" \
+                --data-urlencode "prefix=$KEY" \
+                --data-urlencode "per_page=50" \
+                "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/r2/buckets/${R2_BUCKET}/objects")
+          echo "$RES" | jq -e '.success == true' >/dev/null \
+            || { echo "::error::R2 list failed: $(echo "$RES" | jq -c .errors)"; exit 1; }
+          EXISTS=$(echo "$RES" | jq --arg k "$KEY" '[.result[]? | select(.key == $k)] | length')
+          if [ "$EXISTS" -gt 0 ]; then
+            echo "R2 already has $KEY; skipping to avoid overwrite"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "R2 does not yet have $KEY"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Download export
+        if: steps.r2.outputs.skip != 'true'
         run: |
           D="${{ steps.d.outputs.date }}"
           mkdir -p work && cd work
@@ -57,6 +127,7 @@ jobs:
           [ "$N" -gt 10 ] || { echo "::error::Export looks incomplete ($N files)"; exit 1; }
 
       - name: Tar and encrypt (AES-256 zip)
+        if: steps.r2.outputs.skip != 'true'
         env:
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
@@ -80,10 +151,12 @@ jobs:
           rm -rf "$D" "bq-firestore-$D.tar.gz"
 
       - name: Upload to R2
+        if: steps.r2.outputs.skip != 'true'
         env:
           CF_TOKEN: ${{ secrets.CF_R2_BACKUP_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID }}
         run: |
+          set +x
           D="${{ steps.d.outputs.date }}"
           F="work/bq-user-backup-$D.zip"
           KEY="firestore%2F$D%2Fbq-user-backup-$D.zip"

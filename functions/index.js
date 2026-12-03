@@ -57,10 +57,12 @@ const { testPushTargetAllowed } = require('./src/pushPrefs');
 const { createPredictionJobs } = require('./src/predictionJobs');
 const predictionJobs = createPredictionJobs(db, admin, { sendPush: sendUserPush });
 const streakBoard = require('./src/streakBoard');
+const outageStreakRestore = require('./src/outageStreakRestore');
 const questBoard = require('./src/questBoard');
 const bipBreakthrough = require('./src/bipBreakthrough');
 const lbPrizes = require('./src/lbPrizes');
 const boardSnapshots = require('./src/boardSnapshots');
+const profileTags = require('./src/profileTags');
 const leaderboardIdentity = require('./src/leaderboardIdentity');
 const leaderboardRank = require('./src/leaderboardRank');
 const joinDate = require('./src/joinDate');
@@ -206,6 +208,7 @@ const { countMarketplaceMessage, countMarketplaceSale } = require('./src/marketM
 const activityCounters = require('./src/activityCounters');
 const { refreshBadgeDistribution } = require('./src/badgeDistribution');
 const progressBadges = require('./src/progressBadges');
+const chessFlex = require('./src/chessFlex');
 
 // ===== VALID CHANNEL CATALOG (server-authoritative) =====
 // Extracted from channel_index.js — used to reject fake channelId values
@@ -940,7 +943,7 @@ exports.onForumPost = onDocumentCreated({
             if (functions.config().mail && functions.config().mail.user) {
                 await transporter.sendMail({
                     from: '"Bitcoin Education Archive" <' + functions.config().mail.user + '>',
-                    to: 'needcreations@gmail.com',
+                    to: 'info.603btc@gmail.com',
                     subject: '🗣️ New Forum Post: ' + (post.title || 'Untitled'),
                     html: '<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:20px;">' +
                         '<h2 style="color:#f7931a;">🗣️ New Forum Post</h2>' +
@@ -1943,6 +1946,17 @@ exports.claimSats = functionsV1.runWith({
     const lnRateRef = db.collection('faucet_ln_ratelimit').doc(faucetGuard.addressRateDocId(lnNorm));
     const signalRef = db.collection('faucet_uid_signals').doc(uid);
 
+    // Hard monthly sats budget. The ledger read is outside the transaction and
+    // fails closed: if it cannot be read, nothing is reserved or paid.
+    const monthlyBudget = require('./src/monthlySatsBudget');
+    let budgetPre;
+    try {
+        budgetPre = await monthlyBudget.prepare(db, Date.now());
+    } catch (e) {
+        console.error('[FAUCET] monthly budget read failed:', e && e.message);
+        return { success: false, error: 'Sats claims are paused for a moment. Try again later.' };
+    }
+
     let txFlag = null;
     let displayName = 'Bitcoiner';
     let faucetEtDay = '';
@@ -1967,6 +1981,7 @@ exports.claimSats = functionsV1.runWith({
             // the transaction, so the reserve fails closed.
             const capsSettingsDoc = await t.get(sitewideCaps.settingsRef(db));
             const capsDailyDoc = await t.get(sitewideCaps.dailyRef(db, capsEtDay));
+            const budgetDoc = await t.get(monthlyBudget.budgetRef(db, budgetPre.monthKey));
             const lockDoc = await t.get(lockRef);
             const fpDoc = await t.get(fpRef);
             const ipDoc = await t.get(ipRef);
@@ -2089,6 +2104,14 @@ exports.claimSats = functionsV1.runWith({
             if (!reservePlan.ok) {
                 deny(sitewideCaps.CAP_HIT_MESSAGE);
             }
+            // Hard stop: this gross claim must fit the month's 100,000 sats
+            // before anything is reserved or paid.
+            const budgetPlan = monthlyBudget.reserveIn(t, db, budgetPre, budgetDoc, amount);
+            if (!budgetPlan.ok) {
+                const budgetErr = new Error('FAUCET_USER:' + monthlyBudget.CAP_MESSAGE);
+                budgetErr.monthlyBudget = true;
+                throw budgetErr;
+            }
 
             const saved = faucetGuard.normalizeLightningAddress(user.lightningAddress || user.lightning || user.lnAddress || '');
             const lockOwner = lockDoc.exists ? String((lockDoc.data().uid || '')) : '';
@@ -2209,7 +2232,9 @@ exports.claimSats = functionsV1.runWith({
                 held: capDay.held,
                 day: capsEtDay,
             }, { merge: true });
+            budgetPlan.write();
             t.set(invoiceRef, {
+                budgetMonth: budgetPre.monthKey,
                 uid: uid,
                 amount: amount,
                 fee_charged: lnFeeQuote.fee,
@@ -2278,6 +2303,9 @@ exports.claimSats = functionsV1.runWith({
             const extra = (e && e.faucetExtra) || txFlag;
             if (extra) await _flagFaucetAdmin(extra);
             var capMsg = raw.slice(at + marker.length);
+            if (e && e.monthlyBudget) {
+                return { success: false, error: capMsg, code: monthlyBudget.CAP_CODE, monthlyBudget: true };
+            }
             if (capMsg === sitewideCaps.CAP_HIT_MESSAGE) {
                 return {
                     success: false,
@@ -3550,6 +3578,17 @@ exports.awardPoints = functionsV1.https.onCall(async (data, context) => {
     if (!resolved.ok) {
         return { success: false, error: resolved.error || 'Unknown action', awarded: 0, tickets: 0 };
     }
+    // Chess Flex pays only for a legal mating move on a stored puzzle. The
+    // server replays the move; the client's "checkmate" verdict is not used.
+    if (resolved.id === 'flex_action' && resolved.flexId === progressBadges.CHESS_FLEX_ID) {
+        const chessCheck = chessFlex.verifyClaim(data.chessMove, { day: getOffsetDateKey(), uid: uid });
+        if (!chessCheck.ok) {
+            console.warn('[awardPoints] chess flex rejected', String(chessCheck.reason || 'unknown'));
+            return { success: false, error: 'Chess Flex needs a checkmate move', awarded: 0, tickets: 0 };
+        }
+        resolved.chessVerified = true;
+        resolved.chessPuzzleId = chessCheck.puzzleId;
+    }
     // dailySpin is the only spin reward. resolveAction rejects the old
     // 'Daily Spin' phrase above, so it never reaches the grant below.
     // Guest progress moves only through linkGuestAccount, which marks it
@@ -3868,9 +3907,9 @@ exports.awardPoints = functionsV1.https.onCall(async (data, context) => {
                 userUpdate.points = admin.firestore.FieldValue.increment(totalPointsOut);
                 userUpdate.weeklyXP = admin.firestore.FieldValue.increment(awarded);
                 userUpdate.monthlyXP = admin.firestore.FieldValue.increment(awarded);
-                if (unverifiedGrant) {
-                    userUpdate.unclaimableXp = admin.firestore.FieldValue.increment(awarded);
-                } else {
+                // Unverified XP is claimable like all other XP (Dec 2 2026). It
+                // still shares the 100 XP/day unverified pool (daily.unverified).
+                if (!unverifiedGrant) {
                     userUpdate.activeDayKeys = referralDecisions.touchActiveDays(userData.activeDayKeys, Date.now());
                 }
             }
@@ -3905,19 +3944,16 @@ exports.awardPoints = functionsV1.https.onCall(async (data, context) => {
             const keepOnce = matchedAction === 'story_chapter';
             let progress = null;
             if (claimRef && (awarded > 0 || proofAction || keepOnce)) {
-                t.set(claimRef, {
+                const claimFields = {
                     action: matchedAction,
                     xp: awarded,
                     day: offsetToday,
                     at: admin.firestore.FieldValue.serverTimestamp(),
-                });
+                };
+                if (resolved.chessPuzzleId) claimFields.puzzleId = resolved.chessPuzzleId;
+                t.set(claimRef, claimFields);
                 extraClaimRefs.forEach(function (extraRef) {
-                    t.set(extraRef, {
-                        action: matchedAction,
-                        xp: awarded,
-                        day: offsetToday,
-                        at: admin.firestore.FieldValue.serverTimestamp(),
-                    });
+                    t.set(extraRef, claimFields);
                 });
                 progress = progressBadges.progressSpec(userData, matchedAction, resolved, offsetToday);
                 progressBadges.applySpec(userUpdate, admin, progress);
@@ -4053,7 +4089,11 @@ exports.awardPoints = functionsV1.https.onCall(async (data, context) => {
     }
     if (transactionResult && transactionResult.progress) {
         try { await progressBadges.grantProgress(db, admin, uid, transactionResult.progress); }
-        catch (progressErr) { console.warn('[awardPoints] progress badges', progressErr && progressErr.message); }
+        catch (progressErr) {
+            console.warn('[awardPoints] progress badges', progressErr && progressErr.message);
+            try { await progressBadges.grantProgress(db, admin, uid, transactionResult.progress); }
+            catch (progressErr2) { console.warn('[awardPoints] progress badges retry', progressErr2 && progressErr2.message); }
+        }
     }
     if (transactionResult && transactionResult.tickets > 0) {
         try { await grantFamily(db, admin, uid, familyFor('orangeTickets')); }
@@ -4321,11 +4361,34 @@ exports.recordDailyVisit = functionsV1.https.onCall(async (data, context) => {
             const user = userDoc.data();
 
             const today = getOffsetDateKey(); // 5 AM UTC reset — matches client getDailyKey()
-            const lastVisit = user.lastVisit || '';
+            const nowMs = Date.now();
+
+            // Optional one-time streak restore for eligible returning players.
+            // The qualified list is server-side only. This path restores the
+            // count, then today's visit continues it. It pays nothing for
+            // restored days and does not touch holds or claim gates.
+            let qualifier = null;
+            if (outageStreakRestore.inRestoreWindow(today) && !user.outageStreakRestoredAt) {
+                const qRef = db.collection(outageStreakRestore.QUALIFIER_COLLECTION).doc(uid);
+                const qSnap = await t.get(qRef);
+                if (qSnap.exists) qualifier = qSnap.data() || null;
+            }
+            const planned = outageStreakRestore.planVisit(user, today, qualifier, nowMs);
 
             // Already visited today
-            if (lastVisit === today) {
+            if (planned.alreadyVisited && !planned.restoreApplied) {
                 return { alreadyVisited: true, streak: user.streak || 0 };
+            }
+            if (planned.alreadyVisited && planned.restoreApplied) {
+                const patch = outageStreakRestore.alreadyVisitedRestorePatch(user, planned.restoredStreak, nowMs) || outageStreakRestore.visitRestoreFields(nowMs);
+                t.update(userRef, patch);
+                return {
+                    alreadyVisited: true,
+                    streak: planned.restoredStreak,
+                    restored: true,
+                    bonusTickets: 0,
+                    notice: planned.notice
+                };
             }
 
             // Sanity check: streak cannot exceed account age in days
@@ -4340,18 +4403,23 @@ exports.recordDailyVisit = functionsV1.https.onCall(async (data, context) => {
 
             // Calculate streak. Grace lives in streakBoard.nextVisitStreak:
             // yesterday continues, a saved freeze covers one missed day, older resets.
-            let bonusTickets = 0;
-            let oldStreak = user.streak || 0;
+            // After a restore, planVisit bridges the gap in memory so this
+            // does not spend a freeze on the missed window.
+            const visitUser = Object.assign({}, planned.userForVisit);
+            let oldStreak = visitUser.streak || 0;
             if (oldStreak > accountAgeDays) oldStreak = accountAgeDays;
-            const step = streakBoard.nextVisitStreak(Object.assign({}, user, { streak: oldStreak }), today);
+            const step = streakBoard.nextVisitStreak(Object.assign({}, visitUser, { streak: oldStreak }), today);
             let newStreak = step.streak;
             let usedFreeze = step.usedFreeze;
 
-            // Bonus tickets for streak milestones
-            if (newStreak === 7) bonusTickets = 3;
-            else if (newStreak === 30) bonusTickets = 10;
-            else if (newStreak === 100) bonusTickets = 25;
-            else if (newStreak === 365) bonusTickets = 50;
+            // Bonus tickets for streak milestones. The already-granted
+            // check applies only to accounts restored by this path, so
+            // everyone else keeps today's ticket behavior. No sats here.
+            const priorBest = user.bestStreak || 0;
+            let bonusTickets = outageStreakRestore.milestoneTickets(newStreak, priorBest, {
+                restored: !!(planned.restoreApplied || user.outageStreakRestoredAt),
+                outageStreakRestoredAt: user.outageStreakRestoredAt
+            });
 
             // Cap streak to account age
             if (newStreak > accountAgeDays) newStreak = accountAgeDays;
@@ -4373,6 +4441,9 @@ exports.recordDailyVisit = functionsV1.https.onCall(async (data, context) => {
             if (usedFreeze) {
                 updateData.streakFreezes = admin.firestore.FieldValue.increment(-1);
                 updateData.streakFreezesUsed = admin.firestore.FieldValue.increment(1);
+            }
+            if (planned.restoreApplied) {
+                Object.assign(updateData, outageStreakRestore.visitRestoreFields(nowMs));
             }
 
             t.update(userRef, updateData);
@@ -4400,7 +4471,9 @@ exports.recordDailyVisit = functionsV1.https.onCall(async (data, context) => {
                 oldStreak: oldStreak,
                 usedFreeze: usedFreeze,
                 bonusTickets: bonusTickets,
-                totalVisits: (user.totalVisits || 0) + 1
+                totalVisits: (user.totalVisits || 0) + 1,
+                restored: !!planned.restoreApplied,
+                notice: planned.restoreApplied ? planned.notice : undefined
             };
         });
 
@@ -4489,6 +4562,16 @@ exports.refreshXpAllPvpRaidBoards = onSchedule({
         console.log('[lb snap]', JSON.stringify(results.map(function (r) {
             return { docId: r.docId, skipped: r.skipped, reason: r.reason, rows: r.rows || 0 };
         })));
+        // Top 10 / 25 / 50 tags follow the all-time XP snapshot, after a rebuild only.
+        const xpAll = results.find(function (r) { return r.docId === 'lb_xp_alltime' && !r.skipped && r.doc; });
+        if (xpAll) {
+            try {
+                const tagRun = await profileTags.applyRankTags(db, admin, xpAll.doc.rows);
+                console.log('[rank tags]', JSON.stringify(tagRun));
+            } catch (tagErr) {
+                console.error('[rank tags] failed:', tagErr && tagErr.message);
+            }
+        }
     } catch (e) {
         console.error('[lb snap] all/pvp/raid failed:', e && e.message);
     }
@@ -5919,6 +6002,14 @@ const PUBLIC_PROFILE_FIELDS = [
     'created', 'createdAt',
     'earnedHidden',
     'peerCount', // peer network size (peers array stays server-only)
+    // Official ID badges. Server-set on users (rules block client writes);
+    // mirrored so chat and profiles can show ADMIN / ARTIST / SUPPORT / Core Contributor.
+    'role', 'isAdmin', 'admin',
+    'coreContributorUntil',
+    // Leaderboard rank tag (top10 / top25 / top50). Server-set from the all-time
+    // XP snapshot by refreshXpAllPvpRaidBoards. shownTag is not in this list:
+    // boardSnapshots.publicProfileOf mirrors it only while the tag is held.
+    'rankTag',
 ];
 
 const lbDirtyStampAt = Object.create(null);
@@ -5955,6 +6046,8 @@ exports.syncPublicProfile = onDocumentWritten('users/{uid}', async (event) => {
         const pub = {};
         PUBLIC_PROFILE_FIELDS.forEach(f => { if (f in data) pub[f] = data[f]; });
         if ('points' in data || 'guestUnclaimableXp' in data) pub.points = boardSnapshots.allTimeXp(data);
+        // shownTag mirrors only while the player still holds that tag; a lost tag reads as none.
+        profileTags.applyPublicTags(pub, data);
         try {
             await pubRef.set(pub, { merge: false });
             const beforeData = change.before && change.before.exists ? (change.before.data() || {}) : null;
@@ -8440,7 +8533,7 @@ exports.convertPointsToTickets = functionsV1.https.onCall(async (data, context) 
         const _ptsDonated = userData.pointsDonated || 0;
         const _ptsExchanged = userData.pointsExchanged || 0;
         const _ptsUnclaimable = Math.max(0, Number(userData.unclaimableXp) || 0);
-        // Available = total earned minus spend paths and unverified XP.
+        // Available = total earned minus spend paths and any leftover locked XP (post-cutoff guest XP).
         // points (total earned) is NEVER decremented — only offset counters change.
         const availableForExchange = currentPoints - _ptsClaimed - _ptsDonated - _ptsExchanged - _ptsUnclaimable;
 

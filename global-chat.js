@@ -495,6 +495,26 @@ window.switchChatTab = function(tab) {
 };
 
 // ---- Global Chat ----
+function _djBarPlaceholderHtml() {
+    return '<div style="height:16px;width:55%;max-width:220px;border-radius:4px;background:rgba(99,102,241,0.15);margin-bottom:8px;"></div>' +
+        '<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px;">' +
+            '<div style="width:40px;height:40px;border-radius:8px;background:rgba(99,102,241,0.2);flex-shrink:0;"></div>' +
+            '<div style="flex:1;min-width:0;">' +
+                '<div style="height:14px;width:70%;border-radius:4px;background:rgba(255,255,255,0.08);margin-bottom:6px;"></div>' +
+                '<div style="height:10px;width:40%;border-radius:4px;background:rgba(255,255,255,0.06);"></div>' +
+                '<div id="djNowPlayingTags" style="min-height:22px;"></div>' +
+            '</div>' +
+        '</div>' +
+        '<div style="min-height:32px;"></div>';
+}
+function _djNowPlayingSlotHtml() {
+    // Reserve the always-on DJ / Nacho Radio bar so #globalChatMessages does not
+    // jump when showDJBar inserts it after the first paint (chat CLS 0.124).
+    return '<div id="djNowPlaying" style="position:relative;z-index:5;background:#0a0a0f;border:1px solid rgba(99,102,241,0.3);border-radius:12px;padding:10px 14px;margin-bottom:8px;flex-shrink:0;min-height:180px;box-sizing:border-box;">' +
+        _djBarPlaceholderHtml() +
+        '</div>';
+}
+
 function renderGlobalChat() {
     var content = document.getElementById('chatContent');
     if (!content) return;
@@ -503,6 +523,7 @@ function renderGlobalChat() {
     var hasUsername = typeof currentUser !== 'undefined' && currentUser && currentUser.username;
 
     content.innerHTML =
+        _djNowPlayingSlotHtml() +
         '<div id="globalChatMessages" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 16px;display:flex;flex-direction:column;gap:6px;min-height:0;">' +
             '<div style="text-align:center;padding:20px;color:var(--text-faint);font-size:0.75rem;">Loading chat...</div>' +
         '</div>' +
@@ -713,7 +734,9 @@ function renderChatMessages(msgs) {
         } else {
             nameHtml = esc(m.name || 'Anon');
         }
-        var _coreTitle = (!isNacho && m.hasCoreContributor) ? ' <span title="Core Contributor — BIP Breakthrough" style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:8px;font-size:0.62rem;font-weight:700;background:rgba(247,147,26,0.18);border:1px solid rgba(247,147,26,0.35);color:#f97316;vertical-align:middle;">🔧 Core Contributor</span>' : '';
+        var _coreTitle = (!isNacho && typeof window._idBadgeSlotHtml === 'function')
+            ? window._idBadgeSlotHtml(m.uid, { hasCoreContributor: !!m.hasCoreContributor })
+            : ((!isNacho && m.hasCoreContributor) ? ' <span title="Core Contributor — BIP Breakthrough" style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:8px;font-size:0.62rem;font-weight:700;background:rgba(247,147,26,0.18);border:1px solid rgba(247,147,26,0.35);color:#f97316;vertical-align:middle;">🔧 Core Contributor</span>' : '');
         _coreTitle += (!isNacho && m.hasFactionChampion) ? (function(){ var _fl = ({'🐝👑':'Hive Mind Champion','🦡👑':"Honey Badger Don't Care Champion",'🐝🛡️':'Still Buzzing','🦡🛡️':"Badger Don't Quit"})[m.factionRaceFlair]; return _fl ? ' <span title="Faction race" style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:8px;font-size:0.62rem;font-weight:700;background:linear-gradient(90deg,rgba(234,179,8,0.25),rgba(250,204,21,0.15));border:1px solid rgba(234,179,8,0.5);color:#eab308;vertical-align:middle;">' + esc(m.factionRaceFlair + ' ' + _fl) + '</span>' : null; })() || ' <span title="Faction race champion" style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:8px;font-size:0.62rem;font-weight:700;background:linear-gradient(90deg,rgba(234,179,8,0.25),rgba(250,204,21,0.15));border:1px solid rgba(234,179,8,0.5);color:#eab308;vertical-align:middle;">👑 Race Champion</span>' : '';
         html += '<span style="' + nameStyle + '"' + nameClick + '>' + _nachoSkinAvatar + _chatFlairPrefix + (m.source === 'telegram' ? '📱 ' : '') + nameHtml + _coreTitle + (m.userTag ? ' <span style="font-weight:400;color:var(--text-faint);font-size:0.65rem;">' + esc(m.userTag) + '</span>' : '') + '</span>';
         html += '<span style="font-size:0.6rem;color:var(--text-faint);">' + timeAgo(m.ts) + '</span>';
@@ -780,6 +803,7 @@ function renderChatMessages(msgs) {
     var _savedBanner = document.getElementById('chatPinnedBanner');
     if (_savedBanner) _savedBanner.remove();
     el.innerHTML = html;
+    if (typeof window._idBadgeFill === 'function') window._idBadgeFill(el);
     attachOfficialChatCtas(el, visibleMsgs);
     attachFavorHashCtas(el, visibleMsgs);
     if (_savedBanner) el.insertBefore(_savedBanner, el.firstChild);
@@ -871,7 +895,7 @@ window.openRaidHub = function() {
     var existing = document.querySelector('script[src*="quests.js"]');
     if (!existing) {
         var s = document.createElement('script');
-        s.src = 'quests.js?v=20261128_v2746';
+        s.src = 'quests.js?v=20261209_v2801';
         s.onload = function() { setTimeout(openNow, 0); };
         document.body.appendChild(s);
         return;
@@ -2376,6 +2400,7 @@ function renderOverlayChat() {
     }
 
     body.innerHTML = tabHtml +
+        _djNowPlayingSlotHtml() +
         '<div id="globalChatMessages" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 14px;display:flex;flex-direction:column;gap:6px;min-height:0;">' +
             '<div style="text-align:center;padding:20px;color:var(--text-faint);font-size:0.75rem;">Loading chat...</div>' +
         '</div>' +
@@ -3988,12 +4013,12 @@ function showDJBar(d) {
     if (!bar) {
         bar = document.createElement('div');
         bar.id = 'djNowPlaying';
-        bar.style.cssText = 'position:relative;z-index:5;background:#0a0a0f;border:1px solid rgba(99,102,241,0.3);border-radius:12px;padding:10px 14px;margin-bottom:8px;flex-shrink:0;';
         // Insert before the messages container, not inside it
         var chatPanel = container.parentElement;
         if (chatPanel) chatPanel.insertBefore(bar, container);
         else container.insertBefore(bar, container.firstChild);
     }
+    bar.style.cssText = 'position:relative;z-index:5;background:#0a0a0f;border:1px solid rgba(99,102,241,0.3);border-radius:12px;padding:10px 14px;margin-bottom:8px;flex-shrink:0;min-height:180px;box-sizing:border-box;';
     var myUid = auth && auth.currentUser ? auth.currentUser.uid : null;
     var isDJ = d.djUid === myUid;
     var isNacho = d.djUid === 'nacho-dj' || d.isNachoDJ === true;
@@ -4039,11 +4064,11 @@ function showDJBar(d) {
             '<div style="flex:1;min-width:0;">' +
                 '<div style="font-size:0.85rem;color:var(--heading,#fff);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">♫ ' + esc(d.trackTitle) + '</div>' +
                 '<div style="font-size:0.72rem;color:var(--text-muted);">' + artistHtml + '</div>' +
-                '<div id="djNowPlayingTags"></div>' +
+                '<div id="djNowPlayingTags" style="min-height:22px;"></div>' +
             '</div>' +
         '</div>' +
         // Row 3: Action buttons
-        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:64px;">' +
             djActionBtn +
             (_trackIdOk ? '<button data-dj-tip="1"' + (_artistUidOk ? ' data-gc-action="profile" data-id="' + esc(String(d.artistUid)) + '"' : '') + ' style="padding:5px 10px;background:rgba(247,147,26,0.08);border:1px solid rgba(247,147,26,0.25);border-radius:8px;color:var(--accent);font-size:0.7rem;font-weight:700;cursor:pointer;font-family:inherit;">⚡ Tip Artist</button>' : '') +
             tipBtn +
@@ -4075,7 +4100,15 @@ if (typeof window._bqDJBarTipPending === 'function') {
 
 function hideDJBar() {
     var bar = document.getElementById('djNowPlaying');
-    if (bar) { bar.remove(); }
+    // Keep the reserved slot so hiding the bar does not collapse #globalChatMessages.
+    if (bar) {
+        bar.removeAttribute('data-audio-url');
+        bar.removeAttribute('data-playback-time');
+        bar.removeAttribute('data-is-nacho');
+        bar.removeAttribute('data-track-started-at');
+        bar.style.cssText = 'position:relative;z-index:5;background:#0a0a0f;border:1px solid rgba(99,102,241,0.3);border-radius:12px;padding:10px 14px;margin-bottom:8px;flex-shrink:0;min-height:180px;box-sizing:border-box;';
+        bar.innerHTML = _djBarPlaceholderHtml();
+    }
     _djBarLast = null;
 }
 
@@ -5148,6 +5181,15 @@ window._showBadgeTooltip = function(el, badge, opts) {
         xp.style.cssText = 'font-size:0.72rem;margin-top:4px;color:' + (dark ? '#cbd5e1' : '#475569') + ';';
         xp.textContent = '+' + badge.pts + ' XP';
         tip.appendChild(xp);
+    }
+    var famId = (window._badgeTierFamilyOf && (badge.id || badge.badgeId)) ? window._badgeTierFamilyOf(badge.id || badge.badgeId) : null;
+    if (famId && typeof window._badgeTierTooltipHtml === 'function') {
+        var wrap = document.createElement('div');
+        wrap.style.cssText = 'margin-top:8px;padding-top:8px;border-top:1px solid rgba(247,147,26,0.25);';
+        wrap.innerHTML = window._badgeTierTooltipHtml(famId, {});
+        tip.appendChild(wrap);
+        tip.style.maxWidth = 'min(336px, calc(100vw - 24px))';
+        tip.style.boxSizing = 'border-box';
     }
     tip.addEventListener('mouseenter', function() { ggCancelTipClose(); });
     tip.addEventListener('mouseleave', function(e) {

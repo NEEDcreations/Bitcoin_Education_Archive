@@ -26,6 +26,7 @@ const {
     planCipherSatsClaim,
     cipherClaimUserPatch,
     assessAttemptRate,
+    normalizeClaimState,
     claimsDisabledFromConfig,
     claimReadyToPay,
     lockOwnedByClaim,
@@ -52,6 +53,7 @@ const {
 } = require('./cipherClaim');
 const { planShoutout, applyShoutoutCap, shoutoutDocId } = require('./shoutout');
 const sitewideCaps = require('./sitewideCaps');
+const monthlyBudget = require('./monthlySatsBudget');
 const { publishShoutoutOnce } = require('./shoutoutPublish');
 const { mirrorShoutoutOnce } = require('./telegramBridge');
 
@@ -1220,6 +1222,33 @@ async function age18Precheck(uid) {
     return age18Sats.assess(snap.exists ? snap.data() : null);
 }
 
+
+// Flip a cipher / faction win back to claimable and give the monthly
+// reservation back, only while the win is still paying (definite failure,
+// or we never reached the wallet). Paid and unknown rows are left alone.
+async function releaseCipherWinReservation(winRef, invoiceRef, amount) {
+    await db.runTransaction(async (t) => {
+        const winSnap = await t.get(winRef);
+        const invSnap = invoiceRef ? await t.get(invoiceRef) : null;
+        if (!winSnap.exists) return;
+        const win = winSnap.data() || {};
+        const monthKey = String(win.sharedBudgetMonth || '');
+        const budgetSnap = monthKey ? await t.get(monthlyBudget.budgetRef(db, monthKey)) : null;
+        if (String(win.status || '') === 'paying') {
+            t.update(winRef, {
+                status: 'claimable',
+                payingAt: admin.firestore.FieldValue.delete(),
+                sharedBudgetMonth: admin.firestore.FieldValue.delete(),
+            });
+            if (monthKey && budgetSnap) monthlyBudget.releaseIn(t, db, monthKey, budgetSnap, amount);
+        }
+        if (invSnap && invSnap.exists) {
+            const st = String((invSnap.data() || {}).status || '');
+            if (st === 'pending' || st === '') t.delete(invoiceRef);
+        }
+    });
+}
+
 const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, enforceAppCheck: true, secrets: [deletionHmacSecret, nwcUrlSecret], serviceAccount: runtimeSa('claimCipherWin') }).https.onCall(async (data, context) => {
     const secondFactor = require('./secondFactor');
     await secondFactor.requireSecondFactor(secondFactor.stamp(data, context));
@@ -1278,17 +1307,36 @@ const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, enforceAppChec
     tombSatsDisabled = !!(looked.summary && looked.summary.satsDisabled);
     tombLedgerBanned = !!(looked.summary && looked.summary.ledgerBanned);
 
+    let budgetPre;
+    try {
+        budgetPre = await monthlyBudget.prepare(db, Date.now());
+    } catch (e) {
+        console.error('[claimCipherWin] monthly budget unread:', e && e.message);
+        throw httpsError('failed-precondition', 'Sats claims are paused for a moment. Try again later.');
+    }
+
+    const budgetState = { factionHeld: false, refused: null };
     await db.runTransaction(async (t) => {
+        budgetState.factionHeld = false;
+        budgetState.refused = null;
         const winDoc = await t.get(winRef);
         const userDoc = await t.get(userRef);
         const ledgerDoc = await t.get(ledgerRef);
+        const budgetDoc = await t.get(monthlyBudget.budgetRef(db, budgetPre.monthKey));
         if (!winDoc.exists) throw httpsError('not-found', 'Win not found');
         const win = winDoc.data();
         if (win.uid !== uid) throw httpsError('permission-denied', 'Not your prize');
         if (win.status === 'paid') throw httpsError('already-exists', 'Already paid');
         if (win.status === 'paying') throw httpsError('failed-precondition', 'A payment is already in progress. Wait a minute and try again.');
         if (win.status === 'unknown') throw httpsError('failed-precondition', 'This payment needs Phil to confirm it before it can be claimed again.');
-        if (win.status !== 'claimable') throw httpsError('failed-precondition', 'This prize is waiting for Phil to pay it.');
+        if (win.status === monthlyBudget.FACTION_HOLD_STATUS) {
+            if (!monthlyBudget.factionHoldIsReady(win, budgetPre.monthKey)) {
+                budgetState.factionHeld = true;
+                return;
+            }
+        } else if (win.status !== 'claimable') {
+            throw httpsError('failed-precondition', 'This prize is waiting for Phil to pay it.');
+        }
         // Faction race pot of sats: any whole amount, but only after an admin approved it server-side.
         const factionPrize = win.source === 'faction_race' && win.adminApproved === true &&
             Number.isInteger(win.amount) && win.amount > 0 && win.amount <= 1000000;
@@ -1318,16 +1366,32 @@ const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, enforceAppChec
         if (!gate.ok) throw httpsError('failed-precondition', gate.error);
         amount = win.amount;
         username = win.username || username;
+        const decided = monthlyBudget.decideCipherWinBudget(budgetState, t, db, budgetPre, budgetDoc, amount, isFactionPrize);
+        if (decided.payout.action === 'hold') {
+            t.update(winRef, monthlyBudget.factionHoldPatch(budgetPre.monthKey));
+            return;
+        }
+        if (decided.payout.action !== 'reserve') {
+            return;
+        }
         t.update(winRef, {
             status: 'paying',
             payingAt: admin.firestore.FieldValue.serverTimestamp(),
+            sharedBudgetMonth: budgetPre.monthKey,
         });
+        decided.budgetPlan.write();
     });
+    if (budgetState.factionHeld) {
+        return { success: false, code: monthlyBudget.CAP_CODE, error: monthlyBudget.FACTION_HOLD_MESSAGE };
+    }
+    if (budgetState.refused) {
+        return { success: false, code: monthlyBudget.CAP_CODE, error: budgetState.refused };
+    }
 
     // The player pays the flat Lightning fee: the invoice is for the net amount.
     const winFee = require('./lnFee').quote(amount);
     if (!winFee.ok) {
-        await winRef.update({ status: 'claimable', payingAt: admin.firestore.FieldValue.delete() }).catch(function() {});
+        await releaseCipherWinReservation(winRef, null, amount);
         return { success: false, error: winFee.error };
     }
     const netAmount = winFee.net;
@@ -1339,7 +1403,7 @@ const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, enforceAppChec
             ? require('./favorBlockClaimsFns').mockInvoice(netAmount, 'none')
             : await _resolvePrizeInvoice(data.invoice, data.lightningAddress, netAmount);
     } catch (e) {
-        await winRef.update({ status: 'claimable', payingAt: admin.firestore.FieldValue.delete() }).catch(function() {});
+        await releaseCipherWinReservation(winRef, null, amount);
         return { success: false, error: e.message || 'Could not pay that invoice.' };
     }
 
@@ -1352,13 +1416,12 @@ const claimCipherWin = functionsV1.runWith({ timeoutSeconds: 180, enforceAppChec
             t.set(invoiceRef, { uid: uid, winId: winId, amount: amount, fee_charged: winFee.fee, net_sent: netAmount, status: 'pending', ts: admin.firestore.FieldValue.serverTimestamp() });
         });
     } catch (e) {
-        await winRef.update({ status: 'claimable', payingAt: admin.firestore.FieldValue.delete() }).catch(function() {});
+        await releaseCipherWinReservation(winRef, invoiceRef, amount);
         return { success: false, error: e.message || 'Could not reserve that invoice.' };
     }
 
     async function releaseUnpaid() {
-        await winRef.update({ status: 'claimable', payingAt: admin.firestore.FieldValue.delete() }).catch(function() {});
-        await invoiceRef.delete().catch(function() {});
+        await releaseCipherWinReservation(winRef, invoiceRef, amount);
     }
 
     async function holdUnknown(paymentHash) {
@@ -1586,8 +1649,17 @@ const adminMarkCipherWinPaid = functionsV1.https.onCall(async (data, context) =>
     let shouldAnnounce = false;
     let newlyPaid = false;
 
+    let budgetPre;
+    try {
+        budgetPre = await monthlyBudget.prepare(db, Date.now());
+    } catch (e) {
+        console.error('[adminMarkCipherWinPaid] monthly budget unread:', e && e.message);
+        throw httpsError('failed-precondition', 'Sats claims are paused for a moment. Try again later.');
+    }
+
     await db.runTransaction(async (t) => {
         const winDoc = await t.get(winRef);
+        const budgetDoc = await t.get(monthlyBudget.budgetRef(db, budgetPre.monthKey));
         if (!winDoc.exists) throw httpsError('not-found', 'Win not found');
         const win = winDoc.data();
         username = win.username || username;
@@ -1601,11 +1673,21 @@ const adminMarkCipherWinPaid = functionsV1.https.onCall(async (data, context) =>
             t.update(winRef, { announced: true });
             return;
         }
-        if (win.status !== 'pending' && win.status !== 'claimable' && win.status !== 'paying' && win.status !== 'unknown') {
+        const markable = win.status === 'pending' || win.status === 'claimable' || win.status === 'paying' || win.status === 'unknown' || win.status === monthlyBudget.FACTION_HOLD_STATUS;
+        if (!markable) {
             throw httpsError('failed-precondition', 'This win cannot be marked paid');
         }
         shouldAnnounce = true;
         newlyPaid = true;
+        // Paying / unknown wins that already reserved stay counted. Unreserved
+        // prizes (claimable, pending, held_budget) are added even if the
+        // month is over the cap, because this records a payment that already
+        // happened or is being paid out of band. Counted against the current
+        // month (a December pot marked paid in January lands in January).
+        // Pots larger than the monthly cap can only be paid this way.
+        if (!win.sharedBudgetMonth && (win.status === 'pending' || win.status === 'claimable' || win.status === monthlyBudget.FACTION_HOLD_STATUS)) {
+            monthlyBudget.addCommittedIn(t, db, budgetPre, budgetDoc, amount);
+        }
         t.update(winRef, {
             status: 'paid',
             paidAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -1741,6 +1823,9 @@ async function payCipherBalanceInvoice(invoice, stagingMock) {
 }
 
 async function finishCipherClaim(reserved, outcome, payResult) {
+    if (outcome !== 'paid' && outcome !== 'hold') {
+        return require('./cipherSatsRelease').restoreCipherClaim({ db: db, admin: admin }, reserved);
+    }
     const lockRef = db.collection('cipher_sats_locks').doc(reserved.lockId);
     const auditRef = db.collection('cipher_sats_payouts').doc(reserved.claimId);
     const userRef = db.collection('users').doc(reserved.uid);
@@ -1749,7 +1834,8 @@ async function finishCipherClaim(reserved, outcome, payResult) {
     await db.runTransaction(async (t) => {
         const auditSnap = await t.get(auditRef);
         const lockSnap = await t.get(lockRef);
-        const status = auditSnap.exists ? String((auditSnap.data() || {}).status || '') : '';
+        const audit = auditSnap.exists ? (auditSnap.data() || {}) : {};
+        const status = String(audit.status || '');
         if (status === 'paid' || status === 'restored' || status === 'unknown') return;
         const lock = lockSnap.exists ? (lockSnap.data() || {}) : null;
         const owns = lockOwnedByClaim(lock, reserved.claimId);
@@ -1760,18 +1846,8 @@ async function finishCipherClaim(reserved, outcome, payResult) {
             if (owns) t.delete(lockRef);
             return;
         }
-        if (outcome === 'hold') {
-            t.set(auditRef, { status: 'unknown', heldAt: stamp }, { merge: true });
-            if (owns) t.set(lockRef, { phase: 'unknown', claimId: reserved.claimId }, { merge: true });
-            return;
-        }
-        t.update(userRef, {
-            cipherSatsBalance: admin.firestore.FieldValue.increment(reserved.amount),
-        });
-        t.set(playerRef, { amount: admin.firestore.FieldValue.increment(-reserved.amount) }, { merge: true });
-        t.set(siteRef, { amount: admin.firestore.FieldValue.increment(-reserved.amount) }, { merge: true });
-        t.set(auditRef, { status: 'restored', restoredAt: stamp }, { merge: true });
-        if (owns) t.delete(lockRef);
+        t.set(auditRef, { status: 'unknown', heldAt: stamp }, { merge: true });
+        if (owns) t.set(lockRef, { phase: 'unknown', claimId: reserved.claimId }, { merge: true });
     });
 }
 
@@ -1782,6 +1858,7 @@ async function beginCipherPay(reserved) {
     const auditRef = db.collection('cipher_sats_payouts').doc(reserved.claimId);
     let ready = false;
     await db.runTransaction(async (t) => {
+        ready = false;
         const lockSnap = await t.get(lockRef);
         const auditSnap = await t.get(auditRef);
         const lock = lockSnap.exists ? (lockSnap.data() || {}) : null;
@@ -1870,8 +1947,17 @@ const claimCipherSats = functionsV1.runWith({
     const configRef = db.collection('cipher_sats_config').doc('settings');
     const auditRef = db.collection('cipher_sats_payouts').doc(claimId);
 
+    let budgetPre;
+    try {
+        budgetPre = await monthlyBudget.prepare(db, Date.now());
+    } catch (e) {
+        console.error('[claimCipherSats] monthly budget unread:', e && e.message);
+        throw httpsError('failed-precondition', 'Sats claims are paused for a moment. Try again later.');
+    }
+
     let reserved = null;
     let denial = '';
+    let denialCode = '';
     let age18Denial = null;
     await db.runTransaction(async (t) => {
         const userSnap = await t.get(userRef);
@@ -1881,6 +1967,24 @@ const claimCipherSats = functionsV1.runWith({
         const siteSnap = await t.get(siteRef);
         const rateSnap = await t.get(rateRef);
         const configSnap = await t.get(configRef);
+        const budgetDoc = await t.get(monthlyBudget.budgetRef(db, budgetPre.monthKey));
+        const flightEarly = lockSnap.exists ? (lockSnap.data() || {}) : null;
+        const abandonPreview = normalizeClaimState({
+            lock: flightEarly,
+            nowMs: nowMs,
+            day: day,
+            balance: 0,
+            playerDayUsed: 0,
+            siteDayUsed: 0,
+        });
+        let abandonPayoutSnap = null;
+        let abandonBudgetSnap = null;
+        if (abandonPreview.abandon && abandonPreview.abandon.claimId) {
+            abandonPayoutSnap = await t.get(db.collection('cipher_sats_payouts').doc(abandonPreview.abandon.claimId));
+            const oldRow = abandonPayoutSnap.exists ? (abandonPayoutSnap.data() || {}) : {};
+            const abandonMonth = String(oldRow.sharedBudgetMonth || '');
+            if (abandonMonth) abandonBudgetSnap = await t.get(monthlyBudget.budgetRef(db, abandonMonth));
+        }
         if (!userSnap.exists) throw httpsError('not-found', 'User not found');
         const user = userSnap.data() || {};
         // Sats need a confirmed 18+ answer. Checked before the attempt counter
@@ -1953,6 +2057,19 @@ const claimCipherSats = functionsV1.runWith({
             denial = failWait.error;
             return;
         }
+        const oldAbandon = abandonPayoutSnap && abandonPayoutSnap.exists ? (abandonPayoutSnap.data() || {}) : {};
+        const abandonMonth = String(oldAbandon.sharedBudgetMonth || '');
+        const abandonStatus = String(oldAbandon.status || '').toLowerCase();
+        const canReleaseAbandon = !!(plan.abandon && plan.abandon.claimId && abandonMonth &&
+            (abandonStatus === 'reserved' || abandonStatus === 'paying'));
+        const abandonAmt = canReleaseAbandon ? Math.max(0, Math.floor(Number(oldAbandon.amount || plan.abandon.amount) || 0)) : 0;
+        const releaseFirst = (canReleaseAbandon && abandonMonth === budgetPre.monthKey) ? abandonAmt : 0;
+        const budgetPlan = monthlyBudget.reserveIn(t, db, budgetPre, budgetDoc, plan.amount, null, { releaseFirst: releaseFirst });
+        if (!budgetPlan.ok) {
+            denial = monthlyBudget.PRIZE_CAP_MESSAGE;
+            denialCode = monthlyBudget.CAP_CODE;
+            return;
+        }
         if (userPatch.cipherSatsBalanceDelta) {
             t.update(userRef, {
                 cipherSatsBalance: admin.firestore.FieldValue.increment(userPatch.cipherSatsBalanceDelta),
@@ -1979,6 +2096,12 @@ const claimCipherSats = functionsV1.runWith({
                 status: 'restored',
                 restoredAt: admin.firestore.FieldValue.serverTimestamp(),
             }, { merge: true });
+            // Same-month release is folded into reserveIn (releaseFirst) so
+            // the cap check sees the room come back. A different month is
+            // released here, after the new reserve write is planned.
+            if (canReleaseAbandon && abandonMonth && abandonMonth !== budgetPre.monthKey) {
+                monthlyBudget.releaseIn(t, db, abandonMonth, abandonBudgetSnap, abandonAmt);
+            }
         }
         t.set(lockRef, {
             uid: uid,
@@ -1997,7 +2120,9 @@ const claimCipherSats = functionsV1.runWith({
             day: day,
             claimId: claimId,
             createdAt: admin.firestore.FieldValue.serverTimestamp(),
+            sharedBudgetMonth: budgetPre.monthKey,
         });
+        budgetPlan.write();
         reserved = {
             uid: uid,
             lockId: lockId,
@@ -2009,11 +2134,16 @@ const claimCipherSats = functionsV1.runWith({
             day: day,
             playerDayId: playerDayId,
             balanceAfter: plan.balanceAfter,
+            budgetMonth: budgetPre.monthKey,
         };
     });
 
     if (age18Denial) return age18Sats.responseFor(age18Denial);
-    if (!reserved) return { success: false, error: denial || UNAVAILABLE };
+    if (!reserved) {
+        const out = { success: false, error: denial || UNAVAILABLE };
+        if (denialCode) out.code = denialCode;
+        return out;
+    }
 
     let invoice = '';
     try {
@@ -2081,6 +2211,8 @@ const claimCipherSats = functionsV1.runWith({
         console.error('[claimCipherSats] could not mark claim paying claim=' + reserved.claimId);
     }
     if (!readyToPay) {
+        try { await finishCipherClaim(reserved, 'restore'); }
+        catch (e) { console.error('[claimCipherSats] could not restore after a pay-start miss claim=' + reserved.claimId); }
         await invoiceRef.delete().catch(function() {});
         return { success: false, error: 'A claim is already in progress.' };
     }
@@ -2195,6 +2327,8 @@ const adminResolveCipherSatsClaim = functionsV1.runWith({
         const winnerUid = String(row.uid || '');
         const amount = Math.max(0, Math.floor(Number(row.amount) || 0));
         const day = String(row.day || '');
+        const monthKey = String(row.sharedBudgetMonth || '');
+        const budgetSnap = monthKey ? await t.get(monthlyBudget.budgetRef(db, monthKey)) : null;
         const lockId = winnerUid.replace(/\//g, '_').slice(0, 200);
         const lockRef = lockId ? db.collection('cipher_sats_locks').doc(lockId) : null;
         const lockSnap = lockRef ? await t.get(lockRef) : null;
@@ -2230,6 +2364,7 @@ const adminResolveCipherSatsClaim = functionsV1.runWith({
                 resolvedBy: adminUid,
                 resolution: 'admin_release',
             }, { merge: true });
+            if (monthKey && budgetSnap) monthlyBudget.releaseIn(t, db, monthKey, budgetSnap, amount);
         }
         if (owns && lockRef) t.delete(lockRef);
         t.set(db.collection('admin_audit_log').doc('cipher_sats_' + claimId), {

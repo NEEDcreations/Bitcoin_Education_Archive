@@ -275,8 +275,10 @@ function loadPvpRow(username) {
         _lbSplitRows: function(rows, render) {
             var html = '';
             (rows || []).forEach(function(r, i) { html += render(r, i); });
-            return { html: html, rest: '', total: (rows || []).length };
+            return { html: html, rest: '', restRows: [], total: (rows || []).length };
         },
+        _lbRestMarker: function() { return ''; },
+        _lbKickRestPaint: function() {},
         console: { log: function() {}, warn: function() {}, error: function() {} },
     };
     sandbox.window = sandbox;

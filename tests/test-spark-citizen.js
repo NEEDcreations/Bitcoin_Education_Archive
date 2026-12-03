@@ -224,7 +224,7 @@ test('the served bundle includes all five Spark Citizen tiers and matches badges
     const source = catalogFrom(read('badges.catalog.js'));
     // Compare as JSON so vm-realm objects don't fail deepStrictEqual.
     assert.strictEqual(JSON.stringify(bundle), JSON.stringify(source));
-    assert.strictEqual(Object.keys(bundle).length, 991);
+    assert.strictEqual(Object.keys(bundle).length, 996); // 991 + five Checkmate tiers (Dec 2)
     assert.ok(bundle.still_buzzing && bundle.badger_dont_quit, 'full rebuild keeps the two faction catalog ids');
     SPARK_IDS.forEach((id) => {
         assert.ok(Object.prototype.hasOwnProperty.call(bundle, id), id);
@@ -238,8 +238,8 @@ test('badge screen lists Spark Citizen under Citadel Spark like Watcher, and the
     const htmlStart = badges.indexOf('function getBadgeHTML()');
     const htmlEnd = badges.indexOf('\n// ============================================================\n// 🏅 BADGE SETS');
     assert.ok(htmlStart !== -1 && htmlEnd !== -1, 'getBadgeHTML bounds');
-    const famStart = badges.indexOf('var BADGE_TIER_TICKETS');
-    const famEnd = badges.indexOf('function _tierFmt');
+    const famStart = badges.indexOf('var BADGE_TIER_NAMES');
+    const famEnd = badges.indexOf('window.showBadgeTiers = function');
     assert.ok(famStart !== -1 && famEnd !== -1, 'tier family bounds');
 
     const catCtx = { window: {} };
@@ -275,15 +275,12 @@ test('badge screen lists Spark Citizen under Citadel Spark like Watcher, and the
     const html = ctx.getBadgeHTML();
     assert.ok(html.indexOf('Citadel Spark') !== -1, 'no Citadel Spark section');
     assert.ok(html.indexOf('Prime Time') !== -1, 'no Prime Time / Watcher section');
-    assert.ok(html.indexOf('Bronze &lt;img src=x onerror=alert(1)&gt;') !== -1, 'badge.name was not escaped');
     assert.ok(html.indexOf('Bronze <img') === -1, 'raw badge.name leaked into HTML');
-    assert.ok(html.indexOf('Watched &quot;1&quot; day') !== -1, 'badge.desc was not escaped');
-    ['spark_citizen_t1', 'spark_citizen_t2', 'spark_citizen_t3', 'spark_citizen_t4', 'spark_citizen_t5'].forEach((id) => {
-        assert.ok(html.indexOf('data-badge-id="' + id + '"') !== -1, id + ' missing from badge screen');
-    });
-    ['tctv_watch_t1', 'tctv_watch_t2', 'tctv_watch_t3', 'tctv_watch_t4', 'tctv_watch_t5'].forEach((id) => {
-        assert.ok(html.indexOf('data-badge-id="' + id + '"') !== -1, id + ' missing from badge screen');
-    });
+    assert.ok((html.match(/data-tier-family="spark_citizen"/g) || []).length === 1, 'Spark Citizen should be one family card');
+    assert.ok((html.match(/data-tier-family="tctv_watch"/g) || []).length === 1, 'Watcher should be one family card');
+    assert.ok(html.indexOf('data-badge-id="spark_citizen"') !== -1, 'spark family id missing');
+    assert.ok(html.indexOf('data-badge-id="spark_citizen_t1"') === -1, 'flat spark tier cards should be folded');
+    assert.ok(html.indexOf('data-badge-id="tctv_watch_t1"') === -1, 'flat watcher tier cards should be folded');
 });
 
 test('tier unit labels are singular when the count is 1', () => {

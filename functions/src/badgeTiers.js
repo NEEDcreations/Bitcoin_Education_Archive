@@ -54,7 +54,37 @@ const ACTIVE = {
             return 'Watched the Citadel Spark teaser on ' + n + ' day' + (n === 1 ? '' : 's') + ' (server-verified, once a day)';
         },
     },
+    // Chess Flex daily solves. awardPoints checks the claimed move on the
+    // puzzle assigned to that user that day (functions/src/chessFlex.js) and
+    // only then adds 1, at most once per offset day. The counter is days
+    // solved, not distinct puzzles. badgeCounters is a server-only key.
+    chess_mate: {
+        label: 'Checkmate',
+        emoji: '♟️',
+        category: 'Arena',
+        field: 'badgeCounters.chessMates',
+        unit: 1,
+        unitLabel: 'days',
+        // Days follow #414's standard daily curve (rate 5/7): 1 / 5 / 20 / 60 / 250.
+        // XP (Phil, Dec 2 8:23 PM ET): 10 / 50 / 150 / 400 / 1,500.
+        tiers: [[1, 10], [5, 50], [20, 150], [60, 400], [250, 1500]],
+        describe: function (info) {
+            const n = info.threshold;
+            return 'Solve the daily Chess Flex on ' + n + ' day' + (n === 1 ? '' : 's') + ' (server-verified, once a day)';
+        },
+    },
 };
+
+// Reads a counter that may live in a map (for example 'badgeCounters.chessMates').
+function fieldValue(user, field) {
+    const parts = String(field || '').split('.');
+    let cur = user || {};
+    for (let i = 0; i < parts.length; i++) {
+        if (!cur || typeof cur !== 'object') return undefined;
+        cur = cur[parts[i]];
+    }
+    return cur;
+}
 
 // Remaining plan families (thresholds I..V). Not active: their counters are
 // localStorage today or the mapping onto existing badges needs a migration.
@@ -159,6 +189,13 @@ const COLLECTIONS = {
     tier_all_diamond: { n: 5, name: 'All Diamond', emoji: '💎', xp: 5000, tickets: 46 },
 };
 
+// Phil decides these on a card. Flip the value; nothing else should need to change.
+// true = current live behavior. false = the pending alternative.
+// L3-1: Checkmate badge XP stays claimable (false marks it unclaimable).
+const CHESS_MATE_XP_CLAIMABLE = true;
+// L2-3: Checkmate tiers count toward All Platinum / All Diamond.
+const CHESS_MATE_IN_TIER_COLLECTIONS = true;
+
 function isCollectionId(id) {
     return Object.prototype.hasOwnProperty.call(COLLECTIONS, String(id || ''));
 }
@@ -166,7 +203,15 @@ function isCollectionId(id) {
 function collectionMembers(id) {
     const c = COLLECTIONS[id];
     if (!c) return [];
-    return Object.keys(ACTIVE).map(function (f) { return badgeId(f, c.n); });
+    return Object.keys(ACTIVE).filter(function (f) {
+        return f !== 'chess_mate' || CHESS_MATE_IN_TIER_COLLECTIONS;
+    }).map(function (f) { return badgeId(f, c.n); });
+}
+
+function chessMateXpClaimable(badgeId) {
+    const parsed = parseId(badgeId);
+    if (!parsed || parsed.family !== 'chess_mate') return true;
+    return CHESS_MATE_XP_CLAIMABLE !== false;
 }
 
 function collectionInfo(id) {
@@ -278,7 +323,7 @@ function catalogExtras(xpCap) {
 function progress(family, user) {
     const fam = ACTIVE[family];
     if (!fam) return null;
-    const raw = Math.max(0, Math.floor(Number((user || {})[fam.field]) || 0));
+    const raw = Math.max(0, Math.floor(Number(fieldValue(user, fam.field)) || 0));
     const value = Math.floor(raw / (fam.unit || 1));
     let tier = 0;
     fam.tiers.forEach(function (row, i) { if (value >= row[0]) tier = i + 1; });
@@ -307,4 +352,8 @@ module.exports = {
     collectionMembers: collectionMembers,
     collectionInfo: collectionInfo,
     progress: progress,
+    fieldValue: fieldValue,
+    CHESS_MATE_XP_CLAIMABLE: CHESS_MATE_XP_CLAIMABLE,
+    CHESS_MATE_IN_TIER_COLLECTIONS: CHESS_MATE_IN_TIER_COLLECTIONS,
+    chessMateXpClaimable: chessMateXpClaimable,
 };

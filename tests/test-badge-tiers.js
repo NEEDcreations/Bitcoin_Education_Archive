@@ -80,9 +80,10 @@ test('catalog lists the five tiers with capped display XP', () => {
 });
 
 // Lifetime clock
-function run(steps) { let st = {}; const out = []; for (const [dt, fresh] of steps) { const r = watch.applyLifetimeCredit(Object.assign({}, st, { presenceFresh: fresh !== false }), T0 + dt); if (r.state) st = r.state; out.push(r); } return { st, out }; }
+const PLAYBACK = { taskEnabled: true, creditOk: true, visible: true, muted: false, paused: false, playbackRate: 1 };
+function run(steps) { let st = {}; const out = []; for (const [dt, fresh] of steps) { const r = watch.applyLifetimeCredit(Object.assign({}, PLAYBACK, st, { presenceFresh: fresh !== false }), T0 + dt); if (r.state) st = r.state; out.push(r); } return { st, out }; }
 test('first heartbeat only starts the clock', () => {
-    const r = watch.applyLifetimeCredit({ presenceFresh: true }, T0);
+    const r = watch.applyLifetimeCredit(Object.assign({}, PLAYBACK, { presenceFresh: true }), T0);
     assert.strictEqual(r.credit, 0); assert.strictEqual(r.reason, 'clock');
 });
 test('60 s credit per real minute, nothing faster', () => {
@@ -92,30 +93,30 @@ test('60 s credit per real minute, nothing faster', () => {
 });
 test('no presence, no credit; banned never credits', () => {
     assert.strictEqual(watch.applyLifetimeCredit({ presenceFresh: false, lifeLastMs: T0 - 60000, lifeDay: '2026-11-02' }, T0).credit, 0);
-    assert.strictEqual(watch.applyLifetimeCredit({ presenceFresh: true, banned: true, lifeLastMs: T0 - 60000, lifeDay: '2026-11-02' }, T0).credit, 0);
+    assert.strictEqual(watch.applyLifetimeCredit(Object.assign({}, PLAYBACK, { presenceFresh: true, banned: true, lifeLastMs: T0 - 60000, lifeDay: '2026-11-02' }), T0).credit, 0);
 });
 test('gap over 3 minutes restarts the clock, nothing backfilled', () => {
-    const r = watch.applyLifetimeCredit({ presenceFresh: true, lifeLastMs: T0 - 10 * 60000, lifeDay: '2026-11-02', lifeDaySeconds: 0 }, T0);
+    const r = watch.applyLifetimeCredit(Object.assign({}, PLAYBACK, { presenceFresh: true, lifeLastMs: T0 - 10 * 60000, lifeDay: '2026-11-02', lifeDaySeconds: 0 }), T0);
     assert.strictEqual(r.credit, 0); assert.strictEqual(r.reason, 'clock');
 });
 test('future lastMs (clock skew) restarts rather than credits', () => {
-    const r = watch.applyLifetimeCredit({ presenceFresh: true, lifeLastMs: T0 + 3600000, lifeDay: '2026-11-02' }, T0);
+    const r = watch.applyLifetimeCredit(Object.assign({}, PLAYBACK, { presenceFresh: true, lifeLastMs: T0 + 3600000, lifeDay: '2026-11-02' }), T0);
     assert.strictEqual(r.credit, 0);
 });
 test('3 hours a day cap, then capped=true', () => {
     const cap = watch.LIFE_DAY_CAP_SECONDS;
-    const r = watch.applyLifetimeCredit({ presenceFresh: true, lifeLastMs: T0 - 60000, lifeDay: '2026-11-02', lifeDaySeconds: cap - 30 }, T0);
+    const r = watch.applyLifetimeCredit(Object.assign({}, PLAYBACK, { presenceFresh: true, lifeLastMs: T0 - 60000, lifeDay: '2026-11-02', lifeDaySeconds: cap - 30 }), T0);
     assert.strictEqual(r.credit, 30); assert.strictEqual(r.capped, true);
-    const r2 = watch.applyLifetimeCredit({ presenceFresh: true, lifeLastMs: T0 - 60000, lifeDay: '2026-11-02', lifeDaySeconds: cap }, T0);
+    const r2 = watch.applyLifetimeCredit(Object.assign({}, PLAYBACK, { presenceFresh: true, lifeLastMs: T0 - 60000, lifeDay: '2026-11-02', lifeDaySeconds: cap }), T0);
     assert.strictEqual(r2.credit, 0); assert.strictEqual(r2.reason, 'day-cap');
 });
 test('a new offset day resets the daily cap', () => {
-    const r = watch.applyLifetimeCredit({ presenceFresh: true, lifeLastMs: T0 - 60000, lifeDay: '2026-11-01', lifeDaySeconds: 99999 }, T0);
+    const r = watch.applyLifetimeCredit(Object.assign({}, PLAYBACK, { presenceFresh: true, lifeLastMs: T0 - 60000, lifeDay: '2026-11-01', lifeDaySeconds: 99999 }), T0);
     assert.strictEqual(r.credit, 60); assert.strictEqual(r.state.lifeDaySeconds, 60);
 });
 test('a full simulated day never exceeds 3 h and tier V needs 700 days', () => {
     let st = {}; const perDay = {};
-    for (let m = 0; m < 48 * 60; m++) { const r = watch.applyLifetimeCredit(Object.assign({}, st, { presenceFresh: true }), T0 + m * 60000); if (r.state) st = r.state; perDay[st.lifeDay] = (perDay[st.lifeDay] || 0) + r.credit; }
+    for (let m = 0; m < 48 * 60; m++) { const r = watch.applyLifetimeCredit(Object.assign({}, PLAYBACK, st, { presenceFresh: true }), T0 + m * 60000); if (r.state) st = r.state; perDay[st.lifeDay] = (perDay[st.lifeDay] || 0) + r.credit; }
     Object.keys(perDay).forEach((d) => assert.ok(perDay[d] <= 3 * 3600, d + ' ' + perDay[d]));
     assert.ok(tiers.tierInfo('tctv_watch_t5').gte / (3 * 3600) >= 700);
 });
@@ -188,6 +189,13 @@ test('awardBadge refuses to pay when an award doc already exists', () => {
     assert.ok(/if \(awardSnap\.exists\) \{\s*return \{ granted: false, success: false, reason: 'already', awarded: 0, xp: 0/.test(src));
 });
 
+test('Checkmate collection and claimable XP switches default to current behavior', () => {
+    assert.strictEqual(tiers.CHESS_MATE_IN_TIER_COLLECTIONS, true);
+    assert.strictEqual(tiers.CHESS_MATE_XP_CLAIMABLE, true);
+    assert.strictEqual(tiers.chessMateXpClaimable('chess_mate_t5'), true);
+    assert.ok(read('functions/src/awardBadge.js').includes('if (!badgeTiers.chessMateXpClaimable(badgeId))'));
+    assert.ok(read('functions/src/badgeTiers.js').includes('return f !== \'chess_mate\' || CHESS_MATE_IN_TIER_COLLECTIONS;'));
+});
 test('tier collections cover every ACTIVE family at Platinum / Diamond', () => {
     assert.deepStrictEqual(tiers.collectionMembers('tier_all_platinum'), Object.keys(tiers.ACTIVE).map((f) => f + '_t4'));
     assert.deepStrictEqual(tiers.collectionMembers('tier_all_diamond'), Object.keys(tiers.ACTIVE).map((f) => f + '_t5'));

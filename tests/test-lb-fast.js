@@ -18,7 +18,7 @@ vm.runInNewContext(ranking.slice(start, end + 'window.LbPrefix = LbPrefix;'.leng
 const Lb = sandbox.window.LbPrefix;
 
 assert.strictEqual(Lb.DEBOUNCE_MS, 150);
-assert.strictEqual(Lb.VISIBLE, 10);
+assert.strictEqual(Lb.VISIBLE, 25);
 assert.strictEqual(Lb.CAP, 50);
 assert.strictEqual(Lb.normalizePrefix('  @Chill_Guy2 '), 'chill_guy2');
 assert.strictEqual(Lb.prefixOk('c'), true);
@@ -64,6 +64,11 @@ assert.ok(ranking.indexOf('AS.openCanvasSheet(') < ranking.indexOf('await _lbSha
 assert.ok(ranking.includes("LbPrefix.pvpRecordText(wins, losses)"));
 assert.ok(ranking.includes("_rankLabel: '50+'"));
 assert.ok(ranking.includes("data-lb-more"));
+assert.ok(ranking.includes('_lbKickRestPaint'));
+assert.ok(ranking.includes('_lbRestMarker'));
+assert.ok(ranking.includes('requestIdleCallback'));
+assert.ok(ranking.includes("_lbRestMarker('questLeaderboardList'"));
+assert.strictEqual(ranking.includes("_lbMoreButton(_lbStashMore(questSplit.rest), questSplit.total, 'questers')"), false);
 
 const indexes = JSON.parse(read('firestore.indexes.json'));
 const pin = (indexes.fieldOverrides || []).find(function (item) {

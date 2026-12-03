@@ -13,6 +13,7 @@
     }
     var auth = firebase.auth();
     window.auth = auth;
+    if (typeof installAnonymousOverwriteGuard === 'function') installAnonymousOverwriteGuard(auth);
     try { if (window.performance && performance.mark) performance.mark('btc-auth-listen'); } catch (e) {}
     auth.onAuthStateChanged(function (user) {
         try { if (window.performance && performance.mark) performance.mark('btc-auth-state'); } catch (e) {}

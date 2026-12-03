@@ -77,6 +77,27 @@ test('SW does not precache bundle (intentional - keeps install fast)', () => {
 });
 // ranking.js is now in bundle.js
 
+// Official Rules contact email (Phil, Nov 30: must be info.603btc@gmail.com)
+test('raffle Official Rules use info.603btc@gmail.com, not info@603btc.com', () => {
+    const rules = fs.readFileSync(path.join(__dirname, '..', 'raffle-rules.html'), 'utf8');
+    assert(!rules.includes('info@603btc.com'), 'raffle-rules.html still has info@603btc.com');
+    assert(rules.includes('mailto:info.603btc@gmail.com'), 'raffle-rules.html missing mailto:info.603btc@gmail.com');
+    const hits = rules.split('info.603btc@gmail.com').length - 1;
+    assert(hits === 6, `expected 6 occurrences (3 mailto hrefs + 3 visible addresses), got ${hits}`);
+});
+
+// Forum post admin alert (Phil, Dec 2: switch to info.603btc@gmail.com)
+test('onForumPost alerts go to info.603btc@gmail.com, not needcreations@gmail.com', () => {
+    const fn = fs.readFileSync(path.join(__dirname, '..', 'functions/index.js'), 'utf8');
+    const start = fn.indexOf('exports.onForumPost =');
+    assert(start >= 0, 'exports.onForumPost is missing');
+    const next = fn.indexOf('\nexports.', start + 1);
+    const body = next === -1 ? fn.slice(start) : fn.slice(start, next);
+    assert(body.includes("subject: '🗣️ New Forum Post:"), 'onForumPost is not the forum alert mailer');
+    assert(body.includes("to: 'info.603btc@gmail.com'"), 'onForumPost must email info.603btc@gmail.com');
+    assert(!body.includes('needcreations@gmail.com'), 'onForumPost must not email needcreations@gmail.com');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
 

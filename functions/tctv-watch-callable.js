@@ -2,12 +2,11 @@
 
 // Heartbeat for the daily Timechain TV watch reward.
 // This is not a second viewer-count heartbeat. Live presence stays on
-// tctv_presence, folded by tctvAggregatePresence. This callable only
-// runs while the page reports eligible Bitcoin Quest Originals playback
-// (Cloudflare Stream, foreground, unmuted, 1x), and it credits time only
-// when that uid's presence doc is still fresh on a real station.
-// YouTube watch time is ignored. Elapsed time, day, and prize amounts
-// from the client are never read.
+// tctv_presence, folded by tctvAggregatePresence. This callable credits
+// time for YouTube videos on Timechain TV and for Bitcoin Quest Originals,
+// when playback is in the foreground, unmuted, and at 1x or below, and
+// that uid's presence doc is still fresh on a real station.
+// Elapsed time, day, and prize amounts from the client are never read.
 
 const functionsV1 = require('firebase-functions/v1');
 const admin = require('./src/firebaseAdmin.js');
@@ -55,8 +54,9 @@ const tctvWatchHeartbeat = functionsV1.runWith({
     const nowMs = Date.now();
     const body = data && typeof data === 'object' ? data : {};
     const videoId = typeof body.videoId === 'string' ? body.videoId.slice(0, 80) : '';
-    const taskOn = originals.taskEnabled();
-    const originalOk = taskOn && originals.isOriginal(videoId);
+    const taskOn = originals.dailyTaskEnabled();
+    const originalOk = originals.isOriginal(videoId);
+    const creditOk = originalOk || originals.isYoutubeVideoId(videoId);
     const visible = body.visible === true;
     const muted = body.muted === true;
     const paused = body.paused === true;
@@ -118,6 +118,7 @@ const tctvWatchHeartbeat = functionsV1.runWith({
             presenceFresh: freshOk && stationOk,
             taskEnabled: taskOn,
             originalOk: originalOk,
+            creditOk: creditOk,
             visible: visible,
             muted: muted,
             paused: paused,
@@ -134,6 +135,7 @@ const tctvWatchHeartbeat = functionsV1.runWith({
             presenceFresh: freshOk && stationOk,
             taskEnabled: taskOn,
             originalOk: originalOk,
+            creditOk: creditOk,
             visible: visible,
             muted: muted,
             paused: paused,

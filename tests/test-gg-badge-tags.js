@@ -200,7 +200,10 @@ test('badge text stays text and tooltip fields come from the registry', function
     assert.ok(tip.includes('textContent'));
     assert.ok(tip.includes('How to earn:'));
     assert.ok(tip.includes('z-index:2147483646'));
-    assert.ok(!tip.includes('innerHTML'));
+    // One innerHTML is allowed: the 5-tier table from _badgeTierTooltipHtml (#433), built from
+    // static family data with every dynamic part escaped. Nothing from a post reaches it.
+    assert.strictEqual(tip.split('innerHTML').length - 1, 1);
+    assert.ok(tip.includes('wrap.innerHTML = window._badgeTierTooltipHtml(famId, {})'));
     assert.ok(chat.includes("avatar.src = '/nacho-deer.svg'"));
     assert.ok(chat.includes('aria-expanded'));
     assert.ok(chat.includes("e.key !== 'Escape'"));

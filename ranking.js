@@ -504,6 +504,7 @@ function installMfaCallablePatch() {
                 var sid = window._mfaSessionId ? window._mfaSessionId() : '';
                 if (sid && payload.mfaSessionId == null) payload.mfaSessionId = sid;
             }
+            var runCallable = function () {
             if (!APP_CHECK_CALLABLES[name]) return callable(payload);
             if (window._btcRecaptchaFailed) {
                 var fast = new Error('Security check did not load. Refresh the page and try again.');
@@ -523,6 +524,14 @@ function installMfaCallablePatch() {
                 }
                 return callable(payload);
             });
+            };
+            if (name !== 'totpRevokeDevice' && typeof flushPendingDeviceRevokes === 'function') {
+                var flushUser = (typeof auth !== 'undefined' && auth && auth.currentUser) ? auth.currentUser : null;
+                if (flushUser && !flushUser.isAnonymous && pendingDeviceRevokesForUser(flushUser.uid).length) {
+                    return Promise.resolve(flushPendingDeviceRevokes(flushUser)).catch(function () {}).then(runCallable);
+                }
+            }
+            return runCallable();
         };
     }
     wrapped._mfaPatched = true;
@@ -950,6 +959,7 @@ function initRanking() {
         // onAuthStateChanged, so the signed-in home waited on it.
         auth = window.auth || firebase.auth();
         window.auth = auth;
+        installAnonymousOverwriteGuard(auth);
         installMfaCallablePatch();
 
         // Check if returning from email magic link
@@ -1139,6 +1149,9 @@ function initRanking() {
                 }
                 localStorage.setItem('btc_last_auth_uid', user.uid);
                 try { localStorage.setItem('btc_last_signed_in', '1'); } catch (eSign) {}
+                if (typeof flushPendingDeviceRevokes === 'function') {
+                    try { flushPendingDeviceRevokes(user); } catch (eFlushRevoke) {}
+                }
                 if (window.btcAuthDisplay && window.btcAuthDisplay.hideSigningShell) {
                     try { window.btcAuthDisplay.hideSigningShell(); } catch (eShell) {}
                 }
@@ -1212,6 +1225,8 @@ function initRanking() {
                         redirectResultPromise.then(function(redirectUser) {
                             if (redirectUser) { clearTimeout(_redirectTimeout); return; }
                         });
+                    } else if (ignoreAnonymousOverwrite(user)) {
+                        maybeRestoreRealSession();
                     } else {
                         hydrateAnonymousUser(user.uid);
                     }
@@ -1258,10 +1273,18 @@ function initRanking() {
                     return;
                 }
                 if (user.isAnonymous) {
+                    if (ignoreAnonymousOverwrite(user)) {
+                        maybeRestoreRealSession();
+                        return;
+                    }
                     clearAuthDisplay();
                     if (typeof stashGuestLink === 'function') stashGuestLink();
                     hydrateAnonymousUser(user.uid);
                 } else {
+                    if (typeof markRealSignInStarted === 'function') markRealSignInStarted();
+                    if (typeof clearPendingRealAuth === 'function') {
+                        setTimeout(function () { if (auth && auth.currentUser && auth.currentUser.isAnonymous === false) clearPendingRealAuth(); }, 8000);
+                    }
                     loadUser(user.uid);
                 }
             } else {
@@ -1290,6 +1313,7 @@ function initRanking() {
 
 // Handle email magic link return
 async function handleEmailSignIn() {
+    if (typeof markRealSignInStarted === 'function') markRealSignInStarted({ kind: 'emailLink' });
     // Save the full URL before any modifications - needed for signInWithEmailLink
     var _signInUrl = window.location.href;
     if (isAccountLinkHref(_signInUrl)) window._accountLinkHold = true;
@@ -1439,10 +1463,56 @@ function anonymousSignInBlockedNow() {
     return false;
 }
 
+// A boot signInAnonymously() that was already in flight can finish after a
+// real sign-in and replace that user with a guest. Compat 9.23.0 has no
+// beforeAuthStateChanged, so auth-anon-guard.js (loaded with auth-boot)
+// sets a real-sign-in flag, skips or ignores the guest result, and restores
+// the real session if it was replaced. Prefer prevent over repair.
+function shouldBlockAnonymousAuth(currentUser, incomingUser) {
+    if (typeof window !== 'undefined' && window.shouldBlockAnonymousAuth && window.shouldBlockAnonymousAuth !== shouldBlockAnonymousAuth) {
+        return window.shouldBlockAnonymousAuth(currentUser, incomingUser);
+    }
+    return !!(currentUser && currentUser.isAnonymous === false && incomingUser && incomingUser.isAnonymous);
+}
+
+// Do not redeclare installAnonymousOverwriteGuard: auth-anon-guard.js provides
+// the 9.23-compat installer. A function declaration here would overwrite it.
+if (typeof installAnonymousOverwriteGuard !== 'function') {
+    installAnonymousOverwriteGuard = function (authObj) {
+        if (!authObj || authObj._bqAnonOverwriteGuard) return;
+        authObj._bqAnonOverwriteGuard = true;
+        if (typeof authObj.beforeAuthStateChanged === 'function') {
+            authObj.beforeAuthStateChanged(function (user) {
+                if (shouldBlockAnonymousAuth(authObj.currentUser, user)) {
+                    throw new Error('blocked-anonymous-overwrite');
+                }
+            });
+        }
+    };
+}
+
 function startAnonymousSession() {
     if (anonymousSignInBlockedNow()) return;
-    if (typeof auth === 'undefined' || !auth || auth.currentUser) return;
-    auth.signInAnonymously().then(function () {});
+    if (typeof auth === 'undefined' || !auth) return;
+    if (typeof shouldSkipAnonymousSignIn === 'function' && shouldSkipAnonymousSignIn(auth)) return;
+    if (auth.currentUser && auth.currentUser.isAnonymous === false) return;
+    if (auth.currentUser) return;
+    auth.signInAnonymously().then(function () {}).catch(function (err) {
+        if (err && (err.message === 'blocked-anonymous-overwrite' || err.code === 'bq/blocked-anonymous-overwrite')) return;
+        console.warn('[Auth] anonymous sign-in', err && (err.message || err));
+    });
+}
+
+function ignoreAnonymousOverwrite(user) {
+    if (!user || !user.isAnonymous) return false;
+    if (typeof realSignInStartedNow === 'function' && realSignInStartedNow(auth)) return true;
+    if (typeof shouldBlockAnonymousAuth === 'function' && shouldBlockAnonymousAuth(auth && auth.currentUser, user)) return true;
+    return false;
+}
+
+function maybeRestoreRealSession() {
+    if (typeof restoreRealSession === 'function') return restoreRealSession(auth);
+    return Promise.resolve();
 }
 
 // ACCOUNT_LINK_PLAN_START
@@ -2281,6 +2351,7 @@ function surfaceMfaRequired(err) {
 }
 
 async function finishEmailSignIn(email, _signInUrl) {
+    if (typeof markRealSignInStarted === 'function') markRealSignInStarted({ kind: 'emailLink', email: email, link: _signInUrl });
     if (email) window._mfaRecoveryEmail = email;
     if (!email) {
         showToast('⚠️ Could not determine your email. Please sign in again from the app.');
@@ -2555,6 +2626,7 @@ function clearGoogleOneTapChrome() {
 var _googleCredentialBusy = false;
 
 async function applyGoogleIdToken(idToken) {
+    if (typeof markRealSignInStarted === 'function') markRealSignInStarted({ kind: 'google' });
     if (!idToken || typeof idToken !== 'string') throw new Error('No credential received');
     if (_googleCredentialBusy) return null;
     _googleCredentialBusy = true;
@@ -2720,6 +2792,7 @@ function installGoogleSignInButton() {
 }
 
 window.signInWithGoogle = async function() {
+    if (typeof markRealSignInStarted === 'function') markRealSignInStarted({ kind: 'google' });
     window._captureSignupFormState();
     if (isInAppBrowser()) {
         await signInWithProvider(new firebase.auth.GoogleAuthProvider());
@@ -3708,7 +3781,7 @@ function settleAdminClaim() {
 // admin is true (window._isAdminClaim, set from getIdTokenResult). Never email.
 // It carries no admin data. Tapping re-checks the claim, then lazy-loads
 // admin-panel.js, so non-admins never download the panel.
-var HOME_ADMIN_PANEL_SRC = '/admin-panel.js?v=20261116_v2581';
+var HOME_ADMIN_PANEL_SRC = '/admin-panel.js?v=20261209_v2801';
 
 function ensureHomeAdminBtnCss() {
     if (document.getElementById('homeAdminBtnCss')) return;
@@ -4143,7 +4216,12 @@ async function loadUser(uid, prefetchedDoc) {
                 _syncNum('btc_beats_play_count',      'beatsPlayCount');
                 _syncNum('btc_tips_sent',             'tipsSent');
                 _syncNum('btc_tips_total_sats',       'tipsTotalSats');
-                _syncNum('btc_tips_received',         'tipsReceived');
+                // users.tipsReceived is the only source of truth for received
+                // tips (server-confirmed payments). Do not max-merge the old
+                // localStorage counter, and never write that count back.
+                var _tipsRecv = parseInt(currentUser.tipsReceived, 10);
+                if (!isFinite(_tipsRecv) || _tipsRecv < 0) _tipsRecv = 0;
+                try { localStorage.setItem('btc_tips_received', String(_tipsRecv)); } catch (eTipsRecv) {}
                 _syncNum('btc_sf_hashes',             'sfHashes');
                 _syncNum('btc_sf_activations',        'sfActivations');
                 _syncNum('btc_sf_lucky_count',        'sfLuckyCount');
@@ -5767,6 +5845,7 @@ async function awardPoints(pts, reason, channelId, tickets, streakFreezes, badge
                 localStorage.setItem(_capKey, String(_dailyUsed + awarded));
             } catch(e) {}
             currentUser.points = newPoints;
+            window._xpDisplayAwardAt = Date.now();
             _showPointsToast(awarded, reason);
             if (typeof notifySelfPoints === 'function') notifySelfPoints(awarded, reason);
         }
@@ -5782,6 +5861,7 @@ async function awardPoints(pts, reason, channelId, tickets, streakFreezes, badge
         }
 
         updateRankUI();
+        if (typeof window.refreshXpDisplays === 'function') window.refreshXpDisplays();
         if (typeof renderProgressRings === 'function') renderProgressRings();
         refreshLeaderboardIfOpen();
         if (typeof nachoOnPoints === 'function') nachoOnPoints(pts);
@@ -5847,6 +5927,7 @@ async function awardPoints(pts, reason, channelId, tickets, streakFreezes, badge
             }
             if (totalAdded > 0) {
                 currentUser.points = (currentUser.points || 0) + totalAdded;
+                window._xpDisplayAwardAt = Date.now();
                 _showPointsToast(awarded, reason, result.data.doubled === true);
             }
             if (result.data.dailyXp != null && typeof window._paintDailyXpMeter === 'function') {
@@ -5888,6 +5969,7 @@ async function awardPoints(pts, reason, channelId, tickets, streakFreezes, badge
         throw e;
     }
     updateRankUI();
+    if (typeof window.refreshXpDisplays === 'function') window.refreshXpDisplays();
     if (typeof renderProgressRings === 'function') renderProgressRings();
     refreshLeaderboardIfOpen();
     if (typeof nachoOnPoints === 'function') nachoOnPoints(pts);
@@ -6703,7 +6785,7 @@ var LbPrefix = (function () {
         DEBOUNCE_MS: 150,
         FETCH: 12,
         SHOW: 8,
-        VISIBLE: 10,
+        VISIBLE: 25,
         CAP: 50,
         normalizePrefix: normalizePrefix,
         prefixOk: prefixOk,
@@ -6714,7 +6796,7 @@ var LbPrefix = (function () {
 })();
 window.LbPrefix = LbPrefix;
 
-// Top 10 paint now. Ranks 11–50 stay as HTML until the expand control runs.
+// Top 25 paint now. Ranks 26–50 append in idle/timeout batches so first paint stays short.
 var _lbMoreHtml = {};
 var _lbMoreSeq = 0;
 
@@ -6754,14 +6836,74 @@ window._lbExpand = function (btn) {
 function _lbSplitRows(rows, render) {
     var capped = _lbCapRows(rows);
     var head = '';
-    var rest = '';
+    var restRows = [];
     for (var i = 0; i < capped.length; i++) {
-        var piece = render(capped[i], i);
-        if (i < LbPrefix.VISIBLE) head += piece;
-        else rest += piece;
+        if (i < LbPrefix.VISIBLE) head += render(capped[i], i);
+        else restRows.push({ row: capped[i], index: i });
     }
-    return { html: head, rest: rest, total: capped.length };
+    return { html: head, rest: '', restRows: restRows, total: capped.length };
 }
+
+var _lbRestQueue = [];
+var _lbRestKick = null;
+
+function _lbEnqueueRest(listId, restRows, render) {
+    if (!listId || !restRows || !restRows.length || typeof render !== 'function') return;
+    _lbRestQueue = _lbRestQueue.filter(function (job) { return job.listId !== listId; });
+    _lbRestQueue.push({ listId: listId, restRows: restRows, render: render, i: 0 });
+}
+
+function _lbRestMarker(listId, split, render) {
+    if (!split || !split.restRows || !split.restRows.length) return '';
+    _lbEnqueueRest(listId, split.restRows, render);
+    return '<div data-lb-rest-end="' + listId + '"></div>';
+}
+
+function _lbIdle(fn) {
+    if (typeof requestIdleCallback === 'function') {
+        return requestIdleCallback(fn, { timeout: 200 });
+    }
+    return setTimeout(function () { fn({ timeRemaining: function () { return 0; } }); }, 0);
+}
+
+function _lbKickRestPaint() {
+    if (_lbRestKick || !_lbRestQueue.length) return;
+    _lbRestKick = _lbIdle(function (deadline) {
+        _lbRestKick = null;
+        var batch = 10;
+        var loops = 0;
+        while (_lbRestQueue.length && loops < 8) {
+            loops++;
+            var job = _lbRestQueue[0];
+            var list = document.getElementById(job.listId);
+            if (!list) { _lbRestQueue.shift(); continue; }
+            var anchor = list.querySelector('[data-lb-rest-end="' + job.listId + '"]');
+            var html = '';
+            var n = 0;
+            while (job.i < job.restRows.length && n < batch) {
+                var item = job.restRows[job.i++];
+                html += job.render(item.row, item.index);
+                n++;
+            }
+            if (html) {
+                var holder = document.createElement('div');
+                holder.innerHTML = html;
+                var parent = anchor && anchor.parentNode ? anchor.parentNode : list;
+                while (holder.firstChild) {
+                    if (anchor) parent.insertBefore(holder.firstChild, anchor);
+                    else parent.appendChild(holder.firstChild);
+                }
+            }
+            if (job.i >= job.restRows.length) {
+                if (anchor && anchor.parentNode) anchor.parentNode.removeChild(anchor);
+                _lbRestQueue.shift();
+            }
+            if (deadline && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() < 6) break;
+        }
+        if (_lbRestQueue.length) _lbKickRestPaint();
+    });
+}
+window._lbKickRestPaint = _lbKickRestPaint;
 
 // Exact rank on one board. One callable, never a full board read.
 // The fourth board in this panel is Daily Streaks (All-Time / Current).
@@ -7849,15 +7991,31 @@ function _lbXpRowHtml(d, period, index) {
 function _lbXpRowsHtml(allUsers, period) {
     var ranked = [];
     (allUsers || []).forEach(function (d) { if (d && !d._you) ranked.push(d); });
-    var split = _lbSplitRows(ranked, function (d, i) { return _lbXpRowHtml(d, period, i); });
+    var _xpRender = function (d, i) { return _lbXpRowHtml(d, period, i); };
+    var split = _lbSplitRows(ranked, _xpRender);
     var html = split.html;
-    if (split.rest) html += _lbMoreButton(_lbStashMore(split.rest), split.total, 'players');
+    html += _lbRestMarker('lbXpList', split, _xpRender);
     var you = _lbYouOutside(ranked, period);
     if (you) html += _lbXpRowHtml(you, period, ranked.length);
     if (!ranked.length && !you) {
         html += '<div style="padding:12px;text-align:center;color:var(--text-faint);font-size:0.85rem;">No rankings yet.</div>';
     }
     return html;
+}
+
+function _lbBadgeShellHtml() {
+    // Public catalog / skeleton must paint even when auth or the snapshot is
+    // still waiting. Ranks fill in later when getBadgeHTML has earned data.
+    var inner = '';
+    if (typeof getBadgeHTML === 'function') {
+        try { inner = getBadgeHTML() || ''; } catch (e) { inner = ''; }
+    }
+    if (!inner) {
+        var sk = '';
+        for (var i = 0; i < 12; i++) sk += '<div class="badge-skel" style="height:72px;border-radius:10px;background:var(--border,#333);opacity:0.35;"></div>';
+        inner = '<div class="badges-grid" style="min-height:120px;display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px;">' + sk + '</div>';
+    }
+    return '<div class="lb-levels" id="lbBadgesSlot"><h4>Your Badges</h4>' + inner + '</div>';
 }
 
 async function toggleLeaderboard() {
@@ -7895,9 +8053,10 @@ async function toggleLeaderboard() {
     var _lbEarlyPeriod = window._lbPeriod || 'alltime';
     var _lbEarlyDoc = _lbSnapRead(_lbBoardSpec(_lbEarlyPeriod).docId);
     if (_lbEarlyDoc) {
-        lb.innerHTML = '<div class="lb-header"><h3>🏆 Leaderboard</h3></div><div class="lb-list" id="lbXpList">' + _lbXpRowsHtml(_lbUsersFromSnap(_lbEarlyDoc, _lbEarlyPeriod), _lbEarlyPeriod) + '</div>';
+        lb.innerHTML = '<div class="lb-header"><h3>🏆 Leaderboard</h3></div><div class="lb-list" id="lbXpList">' + _lbXpRowsHtml(_lbUsersFromSnap(_lbEarlyDoc, _lbEarlyPeriod), _lbEarlyPeriod) + '</div>' + _lbBadgeShellHtml();
+        _lbKickRestPaint();
     } else {
-        lb.innerHTML = '<div style="padding:20px;text-align:center;color:#475569;">Loading leaderboard...</div>';
+        lb.innerHTML = '<div class="lb-header"><h3>🏆 Leaderboard</h3></div><div class="lb-list" id="lbXpList" style="padding:20px;text-align:center;color:#475569;">Loading leaderboard...</div>' + _lbBadgeShellHtml();
     }
     lb.classList.add('open');
     if (fab) fab.style.display = 'none';
@@ -7940,7 +8099,11 @@ async function toggleLeaderboard() {
         if (!_lbHasCache) {
             await _lbAuthReady(15000);
             if (!((typeof auth !== 'undefined' && auth && auth.currentUser) || (window.auth && window.auth.currentUser))) {
-                lb.innerHTML = '<div style="padding:20px;text-align:center;color:#f97316;">Sign-in is still finishing. <button type="button" onclick="toggleLeaderboard()" style="margin-left:8px;padding:6px 12px;background:var(--accent,#f7931a);color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-family:inherit;">Try again</button></div>';
+                // Keep the badge catalog visible; only the list waits on sign-in.
+                var _lbWaitList = document.getElementById('lbXpList');
+                var _lbWaitMsg = '<div style="padding:20px;text-align:center;color:#f97316;">Sign-in is still finishing. <button type="button" onclick="toggleLeaderboard()" style="margin-left:8px;padding:6px 12px;background:var(--accent,#f7931a);color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-family:inherit;">Try again</button></div>';
+                if (_lbWaitList) _lbWaitList.innerHTML = _lbWaitMsg;
+                else if (!document.getElementById('lbBadgesSlot')) lb.innerHTML = _lbWaitMsg + _lbBadgeShellHtml();
                 return;
             }
         }
@@ -7974,9 +8137,7 @@ async function toggleLeaderboard() {
         html += '</div>';
 
         // Badges section
-        if (typeof getBadgeHTML === 'function') {
-            html += '<div class="lb-levels"><h4>Your Badges</h4>' + getBadgeHTML() + '</div>';
-        }
+        html += _lbBadgeShellHtml();
 
         // Daily Streaks — directly above the Quest list. One cached stats doc.
         html += '<div id="streakBoard" class="streak-board"><div class="streak-lb-loading">Loading Daily Streaks...</div></div>';
@@ -8006,14 +8167,24 @@ async function toggleLeaderboard() {
         html += '</div>';
 
         lb.innerHTML = html;
+        _lbKickRestPaint();
 
-        // Load PVP leaderboard data asynchronously (must be after innerHTML so DOM element exists)
-        _loadStreakLeaderboard();
-        _loadQuestLeaderboard();
-        _loadPredictorLeaderboard();
-        _loadPVPLeaderboard();
-        _lbRankReplayAll();
-        _lbSharePrewarm();
+        // Secondary boards, badges, rank replay and share prewarm are below the
+        // first paint of the XP list. Run them on idle so open stays responsive.
+        var _lbAfterPaint = function () {
+            var badgeSlot = document.getElementById('lbBadgesSlot');
+            if (badgeSlot && typeof getBadgeHTML === 'function' && badgeSlot.childNodes.length <= 1) {
+                badgeSlot.innerHTML = '<h4>Your Badges</h4>' + getBadgeHTML();
+            }
+            _loadStreakLeaderboard();
+            _loadQuestLeaderboard();
+            _loadPredictorLeaderboard();
+            _loadPVPLeaderboard();
+            _lbRankReplayAll();
+            _lbSharePrewarm();
+        };
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(_lbAfterPaint, { timeout: 400 });
+        else setTimeout(_lbAfterPaint, 0);
         if (_lbCachedDoc && !_lbFresh) {
             var _lbPaintPeriod = _lbPeriod;
             _lbSnapFetch(_lbSpec.key).then(function (next) {
@@ -8023,6 +8194,7 @@ async function toggleLeaderboard() {
                 if ((window._lbPeriod || 'alltime') !== _lbPaintPeriod) return;
                 if (Number(next.updatedAt) === Number(_lbCachedDoc.updatedAt)) return;
                 list.innerHTML = _lbXpRowsHtml(_lbUsersFromSnap(next, _lbPaintPeriod), _lbPaintPeriod);
+                _lbKickRestPaint();
             }).catch(function () {});
         }
     } catch(e) {
@@ -8321,7 +8493,7 @@ function _renderPredictorBoard() {
         html += '<div style="text-align:center;color:var(--text-faint);font-size:0.8rem;padding:12px 0;">' + (predSkipped ? 'Nobody has ' + LB_PCT_MIN_ATTEMPTS + ' or more predictions yet.' : 'No Questers have qualified yet.') + '</div>';
     } else {
         var myUid = (typeof auth !== 'undefined' && auth.currentUser) ? auth.currentUser.uid : '';
-        var predSplit = _lbSplitRows(predSorted, function (entry) {
+        var predRender = function (entry, i) {
             var rank = entry.rank || 0;
             var medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : '#' + rank;
             var correctN = Number(entry.correct) || 0;
@@ -8345,12 +8517,14 @@ function _renderPredictorBoard() {
                 '<span class="lb-name">' + peerTag + '<span' + predNameAttrs + '>' + name + '</span></span>' +
                 '<span class="lb-score pred-score">' + pctN + '%<span class="pred-score-frac">' + correctN + '/' + totalN + '</span></span>' +
             '</div>';
-        });
+        };
+        var predSplit = _lbSplitRows(predSorted, predRender);
         html += predSplit.html;
-        if (predSplit.rest) html += _lbMoreButton(_lbStashMore(predSplit.rest), predSplit.total, 'predictors');
+        html += _lbRestMarker('predictorLeaderboardList', predSplit, predRender);
     }
     html += '</div><p id="predLbProgress" style="margin:8px 0 0;font-size:0.75rem;line-height:1.4;color:var(--text-muted);"></p>';
     root.innerHTML = html;
+    _lbKickRestPaint();
     if (typeof window.patchBlankProfileNames === 'function') window.patchBlankProfileNames(root);
     if (typeof _lbRankReplay === 'function') _lbRankReplay('predict');
     _predLbBindInfo();
@@ -8427,7 +8601,7 @@ function _renderStreakBoard() {
         html += '<div class="streak-lb-empty">' + (period === 'current' ? 'No streaks still going.' : 'No streaks yet.') + '</div>';
     } else {
         var myName = (typeof currentUser !== 'undefined' && currentUser && currentUser.username) ? String(currentUser.username).trim().toLowerCase() : '';
-        var streakSplit = _lbSplitRows(rows, function (entry) {
+        var streakRender = function (entry, i) {
             var rank = entry.rank || 0;
             var medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : '#' + rank;
             var rawName = entry.username || '';
@@ -8444,12 +8618,14 @@ function _renderStreakBoard() {
                 '<span class="lb-name">' + name + '</span>' +
                 '<span class="lb-score">🔥 ' + (Number(entry.streak) || 0) + '</span>' +
             '</div>';
-        });
+        };
+        var streakSplit = _lbSplitRows(rows, streakRender);
         html += streakSplit.html;
-        if (streakSplit.rest) html += _lbMoreButton(_lbStashMore(streakSplit.rest), streakSplit.total, 'streaks');
+        html += _lbRestMarker('streakLeaderboardList', streakSplit, streakRender);
     }
     html += '</div>';
     root.innerHTML = html;
+    _lbKickRestPaint();
     if (typeof window.patchBlankProfileNames === 'function') window.patchBlankProfileNames(root);
     if (typeof _lbRankReplay === 'function') _lbRankReplay('streak');
     if (typeof _lbSharePrewarm === 'function') _lbSharePrewarm();
@@ -8541,7 +8717,7 @@ function _renderQuestBoard() {
         html += '<div class="quest-lb-empty">Nobody has qualified yet.</div>';
     } else {
         var myName = (typeof currentUser !== 'undefined' && currentUser && currentUser.username) ? String(currentUser.username).trim().toLowerCase() : '';
-        var questSplit = _lbSplitRows(questSorted, function (entry) {
+        var questRender = function (entry, i) {
             var rank = entry.rank || 0;
             var medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : '#' + rank;
             var rawName = entry.username || '';
@@ -8564,12 +8740,14 @@ function _renderQuestBoard() {
                 '<span class="lb-name">' + name + '</span>' +
                 '<span class="lb-score" title="Pass rate">' + passes + ' · ' + pct + '%</span>' +
             '</div>';
-        });
+        };
+        var questSplit = _lbSplitRows(questSorted, questRender);
         html += questSplit.html;
-        if (questSplit.rest) html += _lbMoreButton(_lbStashMore(questSplit.rest), questSplit.total, 'questers');
+        html += _lbRestMarker('questLeaderboardList', questSplit, questRender);
     }
     html += '</div>';
     root.innerHTML = html;
+    _lbKickRestPaint();
     if (typeof window.patchBlankProfileNames === 'function') window.patchBlankProfileNames(root);
     if (typeof _lbRankReplay === 'function') _lbRankReplay('quest');
     if (typeof _lbSharePrewarm === 'function') _lbSharePrewarm();
@@ -8628,7 +8806,7 @@ function _renderPvpSnapshot(container, doc) {
     }
     var seenMe = false;
     var pvpHead = _lbSortToggleHtml('pvp', 'Wins', 'Win %') + _lbPctFilterNote('pvp', pvpMode, pvpSorted.length, pvpSkipped);
-    var pvpSplit = _lbSplitRows(pvpSorted, function (p) {
+    var pvpRender = function (p, i) {
         var rank = p.rank || 0;
         var wins = p.wins || 0;
         var losses = p.losses || 0;
@@ -8649,9 +8827,10 @@ function _renderPvpSnapshot(container, doc) {
             '<span class="lb-score">' + record + '</span>' +
             '<span data-lb-tip="1" onclick="event.stopPropagation();if(window._tipFromEl)_tipFromEl(this)" data-tip-action="' + _pvpTipData + '" style="cursor:pointer;font-size:0.75rem;color:#eab308;margin-left:6px;flex-shrink:0;" title="Tip ' + name + '">⚡</span>' +
             '</div>';
-    });
+    };
+    var pvpSplit = _lbSplitRows(pvpSorted, pvpRender);
     var pvpHtml = pvpHead + pvpSplit.html;
-    if (pvpSplit.rest) pvpHtml += _lbMoreButton(_lbStashMore(pvpSplit.rest), pvpSplit.total, 'players');
+    pvpHtml += _lbRestMarker('pvpLeaderboardList', pvpSplit, pvpRender);
     if (!seenMe && currentUser && ((currentUser.pvpWins || 0) + (currentUser.pvpLosses || 0)) > 0) {
         var mine = LbPrefix.pvpRecordText(currentUser.pvpWins, currentUser.pvpLosses);
         pvpHtml += '<div class="lb-row lb-me" style="cursor:default;">' +
@@ -8662,6 +8841,7 @@ function _renderPvpSnapshot(container, doc) {
             '</div>';
     }
     container.innerHTML = pvpHtml || '<div style="text-align:center;color:var(--text-faint);font-size:0.8rem;padding:12px 0;">No PVP battles yet!</div>';
+    _lbKickRestPaint();
     if (typeof _lbSharePrewarm === 'function') _lbSharePrewarm();
 }
 
@@ -9091,7 +9271,7 @@ window._renderTitleFlairSection = function() {
         '</style>';
     h += '<div class="tf-wrap" id="titleFlairSection">';
     h += '<div class="tf-h">🎖️ Title &amp; Flair</div>';
-    h += '<div class="tf-prev" aria-live="polite"><div><strong>' + name + '</strong>' + (tDef ? '<span class="tf-pill">' + tDef.emoji + ' ' + _tfEsc(tDef.title) + '</span>' : '') + '</div>' +
+    h += '<div class="tf-prev" aria-live="polite"><div><strong>' + name + '</strong>' + (tDef ? '<span class="tf-pill bq-title-tip" data-title-id="' + _tfEsc(showTitle) + '" role="button" tabindex="0" onclick="window._showBadgeTip(event,this)">' + tDef.emoji + ' ' + _tfEsc(tDef.title) + '</span>' : '') + '</div>' +
         '<div style="color:var(--text-muted);">' + (showFlair ? _tfEsc(showFlair) + ' ' : '') + '<strong style="color:var(--text);">' + name + '</strong>: gm, stacking sats 🧡</div></div>';
     // Titles: one compact dropdown. Locked collection titles stay visible but cannot be picked.
     h += '<label class="tf-sub" for="tfTitleSelect">Title</label>';
@@ -9460,13 +9640,13 @@ function showSettingsPage(tab) {
         var _activeTitleId = currentUser ? currentUser.activeTitle || '' : '';
         var _activeTitleDef = (typeof TITLE_DEFS !== 'undefined' && _activeTitleId) ? TITLE_DEFS.find(function(t){return t.id===_activeTitleId;}) : null;
         var _titlePillHtml = _activeTitleDef
-            ? '<div style="display:inline-block;background:rgba(247,147,26,0.15);border:1px solid rgba(247,147,26,0.25);border-radius:20px;padding:3px 10px;font-size:0.75rem;font-weight:700;color:#f97316;margin-top:6px;">' + _activeTitleDef.emoji + ' ' + escapeHtml(_activeTitleDef.title) + '</div><div style="color:var(--text-faint);font-size:0.7rem;margin-top:3px;font-style:italic;">' + escapeHtml(_activeTitleDef.flavor) + '</div>'
+            ? '<div class="bq-title-tip" data-title-id="' + escapeHtml(_activeTitleId) + '" role="button" tabindex="0" onclick="window._showBadgeTip(event,this)" style="display:inline-block;background:rgba(247,147,26,0.15);border:1px solid rgba(247,147,26,0.25);border-radius:20px;padding:3px 10px;font-size:0.75rem;font-weight:700;color:#f97316;margin-top:6px;cursor:pointer;">' + _activeTitleDef.emoji + ' ' + escapeHtml(_activeTitleDef.title) + '</div><div style="color:var(--text-faint);font-size:0.7rem;margin-top:3px;font-style:italic;">' + escapeHtml(_activeTitleDef.flavor) + '</div>'
             : '';
         var _equipTitleHtml = '';
         html += '<div style="text-align:center;margin-bottom:20px;">' +
             '<div style="margin-bottom:8px;position:relative;display:inline-block;">' + _pfpHtml + '</div>' +
             '<div style="color:var(--heading);font-weight:700;font-size:1.2rem;">' + (currentUser ? currentUser.username || 'Bitcoiner' : 'Bitcoiner') + '</div>' +
-            '<div style="color:var(--text-muted);font-size:0.85rem;margin-top:4px;">' + lvl.name + ' · ' + (currentUser ? currentUser.points || 0 : 0).toLocaleString() + ' XP' + (currentUser && currentUser.faction ? ' · ' + (currentUser.faction === 'cyber_hornets' ? '🐝 Cyber Hornets' : '🦡 Honey Badgers') : '') + '</div>' +
+            '<div id="settingsAccountXp" data-xp-suffix="' + (currentUser && currentUser.faction ? ' · ' + (currentUser.faction === 'cyber_hornets' ? '🐝 Cyber Hornets' : '🦡 Honey Badgers') : '') + '" style="color:var(--text-muted);font-size:0.85rem;margin-top:4px;">' + lvl.name + ' · ' + (currentUser ? currentUser.points || 0 : 0).toLocaleString() + ' XP' + (currentUser && currentUser.faction ? ' · ' + (currentUser.faction === 'cyber_hornets' ? '🐝 Cyber Hornets' : '🦡 Honey Badgers') : '') + '</div>' +
             '<div id="settingsTitlePill">' + _titlePillHtml + '</div>' +
             _equipTitleHtml +
             '<div style="margin-top:10px;"><a href="/patch-notes.html" id="settingsWhatsNew" onclick="if(window._markPatchSeen)window._markPatchSeen()" style="display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-weight:700;font-size:0.85rem;text-decoration:none;">What\'s new <span class="whats-new-dot" hidden></span></a></div>' +
@@ -9639,6 +9819,8 @@ function showSettingsPage(tab) {
             else _emptyLinks.push(s);
         });
 
+        // Name tag picker: which earned tag shows next to the name (utils.js).
+        if (typeof window._shownTagSettingsHtml === 'function' && currentUser) html += window._shownTagSettingsHtml(currentUser);
         html += '<div style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px;">' +
             '<div style="font-size:0.75rem;color:var(--text-faint);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">📝 Public Profile</div>' +
             '<div style="color:var(--text-muted);font-size:0.8rem;margin-bottom:10px;">Visible when someone clicks your name on the leaderboard</div>' +
@@ -10191,7 +10373,6 @@ function accountDeleteRowHtml(user) {
         var learnReqMet = Math.floor(progressCount(currentUser && currentUser.questsPassed)) >= 1
             || Math.floor(progressCount(currentUser && currentUser.lqPassed)) >= 1;
         var antiBotMet = tctvReqMet || learnReqMet;
-        var originalsOn = !!(window._tctvOriginals && typeof window._tctvOriginals.taskEnabled === 'function' && window._tctvOriginals.taskEnabled());
         var holdRaw = currentUser ? currentUser.satsHold : 0;
         var holdUntil = 0;
         if (holdRaw && typeof holdRaw.seconds === 'number') holdUntil = holdRaw.seconds * 1000;
@@ -10301,14 +10482,10 @@ function accountDeleteRowHtml(user) {
         var CLAIM_TCTV_SECONDS = 60;
         if (claimExempt) {
             checks.push({ na: true, met: true, label: 'Send 1 message in Chat', detail: 'N/A · account before Nov 5' });
-            checks.push({ na: true, met: true, label: originalsOn ? 'Watch Bitcoin Quest Originals' : 'Complete 1 lesson or quiz', detail: 'N/A · account before Nov 5' });
+            checks.push({ na: true, met: true, label: 'Watch Timechain TV', detail: 'N/A · account before Nov 5' });
         } else {
             checks.push({ met: chatReqMet, label: 'Send 1 message in Chat', detail: chatReqMet ? '✓ Message sent' : 'Send a short real message in Chat', go: 'openClaimChat()' });
-            if (originalsOn) {
-                checks.push({ met: antiBotMet, label: 'Watch Bitcoin Quest Originals', detail: antiBotMet ? (tctvReqMet ? ('✓ ' + CLAIM_TCTV_SECONDS + ' seconds watched') : '✓ Lesson or quiz completed') : ('Watch at least ' + CLAIM_TCTV_SECONDS + ' seconds of a Bitcoin Quest Original'), go: 'openClaimTv()' });
-            } else {
-                checks.push({ met: antiBotMet, label: 'Complete 1 lesson or quiz', detail: antiBotMet ? '✓ Lesson or quest completed' : 'Pass one learning quest or lesson', go: 'openClaimLearn()' });
-            }
+            checks.push({ met: antiBotMet, label: 'Watch Timechain TV', detail: antiBotMet ? (tctvReqMet ? ('✓ ' + CLAIM_TCTV_SECONDS + ' seconds watched') : '✓ Lesson or quiz completed') : ('Watch at least ' + CLAIM_TCTV_SECONDS + ' seconds of Timechain TV'), go: 'openClaimTv()' });
         }
         checks.forEach(function(c) {
             html += '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.05);">';
@@ -10493,6 +10670,8 @@ function accountDeleteRowHtml(user) {
             '<div style="color:var(--text-muted);font-size:14px;margin-bottom:12px;line-height:1.5;">Choose how much you see. Open What\'s included before you pick. Your XP stays either way.</div>' +
             '<div id="experienceModePicker"></div>' +
             '<button type="button" onclick="if(window.showOnboardingIntro)window.showOnboardingIntro({force:true})" style="width:100%;margin-top:8px;padding:12px;min-height:44px;background:var(--card-bg);border:1px solid var(--border);border-radius:10px;color:var(--heading);font-size:16px;font-weight:700;cursor:pointer;font-family:inherit;">Replay welcome tour</button>' +
+            '<button type="button" id="settingsShowAround" onclick="if(window.bqReplayGuidedTour)window.bqReplayGuidedTour()" style="width:100%;margin-top:8px;padding:12px;min-height:44px;background:var(--card-bg);border:1px solid var(--border);border-radius:10px;color:var(--heading);font-size:16px;font-weight:700;cursor:pointer;font-family:inherit;">Show me around again</button>' +
+            '<button type="button" id="settingsNeedHelp" onclick="if(window.bqOpenNeedHelp)window.bqOpenNeedHelp()" style="width:100%;margin-top:8px;padding:12px;min-height:44px;background:var(--card-bg);border:1px solid var(--border);border-radius:10px;color:var(--heading);font-size:16px;font-weight:700;cursor:pointer;font-family:inherit;">Need help?</button>' +
             '</div>';
 
         var _privOpted = (window.bqAds && typeof window.bqAds.isPrivacyShareOptedOut === 'function') ? window.bqAds.isPrivacyShareOptedOut() : false;
@@ -10879,8 +11058,8 @@ function accountDeleteRowHtml(user) {
 
         html += '<div style="text-align:center;margin-bottom:16px;">' +
             '<div style="font-size:2rem;margin-bottom:4px;">' + lvl.emoji + '</div>' +
-            '<div style="color:var(--heading);font-weight:700;font-size:1.3rem;">' + pts.toLocaleString() + ' XP</div>' +
-            '<div style="color:var(--text-muted);font-size:0.85rem;">' + lvl.name + '</div></div>';
+            '<div id="settingsDataXp" style="color:var(--heading);font-weight:700;font-size:1.3rem;">' + pts.toLocaleString() + ' XP</div>' +
+            '<div id="settingsDataLevel" style="color:var(--text-muted);font-size:0.85rem;">' + lvl.name + '</div></div>';
 
         html += '<div style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px;">' +
             '<div style="font-size:0.75rem;color:var(--text-faint);text-transform:uppercase;letter-spacing:1px;margin-bottom:12px;">Your Stats</div>';
@@ -10968,7 +11147,9 @@ function accountDeleteRowHtml(user) {
 
         // Tips given/received
         var _tipsSent = parseInt(localStorage.getItem('btc_tips_sent') || '0');
-        var _tipsReceived = parseInt(localStorage.getItem('btc_tips_received') || '0');
+        var _tipsReceived = (typeof tipsReceivedCount === 'function')
+            ? tipsReceivedCount()
+            : (parseInt((typeof currentUser !== 'undefined' && currentUser && currentUser.tipsReceived) || '0') || 0);
         var _tipsSatsSent = parseInt(localStorage.getItem('btc_tips_total_sats') || '0');
         if (_tipsSent > 0 || _tipsReceived > 0) {
             html += statRow('Tips Given', _tipsSent + (_tipsSatsSent > 0 ? ' (' + _tipsSatsSent.toLocaleString() + ' sats)' : ''), '⚡');
@@ -11236,7 +11417,7 @@ function accountDeleteRowHtml(user) {
                 return;
             }
             var s = document.createElement('script');
-            s.src = 'notifications.js?v=20261105_v2497';
+            s.src = 'notifications.js?v=20261209_v2801';
             s.onload = fill;
             document.body.appendChild(s);
         }, 0);
@@ -12229,7 +12410,7 @@ window.publishAuthDisplay = publishAuthDisplay;
 window.clearAuthDisplay = clearAuthDisplay;
 
 function clearUserLocalStorage(opts) {
-    var preserve = ['btc_theme_oled', 'btc_font_size', 'btc_volume', 'btc_lang', 'btc_haptic', 'btc_soundscape', 'btc_ticker_enabled', 'btc_ios_a2hs_dismissed', 'btc_pwa_dismissed', 'btc_swipe_hint_shown', 'btc_last_auth_uid', 'btc_signin_email', 'btc_skip_email_link', 'btc_pending_email', 'btc_pending_username', 'btc_pending_ln_address', 'btc_pending_faction', 'btc_pending_country', 'btc_mode_card_dismissed',
+    var preserve = ['btc_theme_oled', 'btc_font_size', 'btc_volume', 'btc_lang', 'btc_haptic', 'btc_soundscape', 'btc_ticker_enabled', 'btc_ios_a2hs_dismissed', 'btc_pwa_dismissed', 'btc_swipe_hint_shown', 'btc_last_auth_uid', 'btc_signin_email', 'btc_skip_email_link', 'btc_pending_email', 'btc_pending_username', 'btc_pending_ln_address', 'btc_pending_faction', 'btc_pending_country', 'btc_pending_device_revoke', 'btc_mode_card_dismissed',
         // Badge cache — preserve on sign-out so the next sign-in doesn't trigger
         // a cold-start race where checkBadges() fires before Firestore restores
         // visibleBadges, causing duplicate toast/celebration modals.
@@ -12589,6 +12770,195 @@ function goToSignInMethods() {
 }
 window.goToSignInMethods = goToSignInMethods;
 
+var PENDING_DEVICE_REVOKE_KEY = 'btc_pending_device_revoke';
+var PENDING_DEVICE_REVOKE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+function readPendingDeviceRevokeState() {
+    try {
+        var raw = localStorage.getItem(PENDING_DEVICE_REVOKE_KEY);
+        if (!raw) return { v: 1, items: [] };
+        var parsed = JSON.parse(raw);
+        if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.items)) return { v: 1, items: [] };
+        var nowMs = Date.now();
+        parsed.items = parsed.items.filter(function (it) {
+            if (!it || !it.uid) return false;
+            if (!it.deviceTokenHash && !it.deviceToken) return false;
+            var at = Number(it.at);
+            if (!isFinite(at) || nowMs - at > PENDING_DEVICE_REVOKE_MAX_AGE_MS) return false;
+            return true;
+        });
+        return parsed;
+    } catch (e) {
+        return { v: 1, items: [] };
+    }
+}
+
+function savePendingDeviceRevokeState(state) {
+    try {
+        if (!state || !state.items || !state.items.length) {
+            localStorage.removeItem(PENDING_DEVICE_REVOKE_KEY);
+            return;
+        }
+        localStorage.setItem(PENDING_DEVICE_REVOKE_KEY, JSON.stringify({ v: 1, items: state.items }));
+    } catch (e) {}
+}
+
+function queuePendingDeviceRevoke(uid, deviceToken, deviceTokenHash) {
+    if (!uid) return;
+    var state = readPendingDeviceRevokeState();
+    var prev = null;
+    state.items = state.items.filter(function (it) {
+        if (it && it.uid === uid) { prev = it; return false; }
+        return true;
+    });
+    var item = { uid: uid, at: (prev && prev.at) || Date.now() };
+    if (deviceTokenHash && /^[0-9a-f]{64}$/i.test(deviceTokenHash)) {
+        item.deviceTokenHash = String(deviceTokenHash).toLowerCase();
+    } else if (deviceToken && /^[0-9a-f]{64}$/i.test(deviceToken)) {
+        item.deviceToken = String(deviceToken).toLowerCase();
+    } else if (prev && prev.deviceTokenHash) {
+        item.deviceTokenHash = prev.deviceTokenHash;
+    } else if (prev && prev.deviceToken) {
+        item.deviceToken = prev.deviceToken;
+    } else {
+        return;
+    }
+    state.items.push(item);
+    savePendingDeviceRevokeState(state);
+}
+
+function removePendingDeviceRevoke(uid, item) {
+    if (!uid) return;
+    var state = readPendingDeviceRevokeState();
+    state.items = state.items.filter(function (it) {
+        if (!it || it.uid !== uid) return true;
+        if (item && item.deviceTokenHash && it.deviceTokenHash === item.deviceTokenHash) return false;
+        if (item && item.deviceToken && it.deviceToken === item.deviceToken) return false;
+        if (!item) return false;
+        return !(it.deviceTokenHash || it.deviceToken);
+    });
+    savePendingDeviceRevokeState(state);
+}
+
+function pendingDeviceRevokesForUser(uid) {
+    if (!uid) return [];
+    return readPendingDeviceRevokeState().items.filter(function (it) { return it.uid === uid; });
+}
+
+function hashMfaDeviceToken(token) {
+    if (!token || !/^[0-9a-f]{64}$/i.test(token)) return Promise.resolve('');
+    var hex = String(token).toLowerCase();
+    if (typeof crypto === 'undefined' || !crypto.subtle || !crypto.subtle.digest) {
+        return Promise.resolve('');
+    }
+    var bytes = new Uint8Array(32);
+    for (var i = 0; i < 32; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return crypto.subtle.digest('SHA-256', bytes).then(function (buf) {
+        var v = new Uint8Array(buf);
+        var out = '';
+        for (var j = 0; j < v.length; j++) out += ('0' + v[j].toString(16)).slice(-2);
+        return out;
+    }).catch(function () { return ''; });
+}
+
+function collectSignOutAuthTokens() {
+    var idToken = '';
+    var appCheckToken = '';
+    var jobs = [];
+    try {
+        var user = (typeof auth !== 'undefined' && auth && auth.currentUser) ? auth.currentUser : null;
+        if (user && typeof user.getIdToken === 'function') {
+            jobs.push(Promise.resolve(user.getIdToken()).then(function (t) { idToken = t || ''; }).catch(function () {}));
+        }
+    } catch (e) {}
+    try {
+        if (typeof window !== 'undefined' && typeof window._btcAppCheckForClaim === 'function') {
+            jobs.push(window._btcAppCheckForClaim(2000).then(function (t) {
+                if (t && t !== 'skip') appCheckToken = t;
+            }).catch(function () {}));
+        }
+    } catch (e) {}
+    if (!jobs.length) return Promise.resolve({ idToken: '', appCheckToken: '' });
+    return Promise.all(jobs).then(function () {
+        return { idToken: idToken, appCheckToken: appCheckToken };
+    });
+}
+
+function signOutRevokeKeepalive(deviceToken, deviceTokenHash, tokens) {
+    try {
+        if (typeof fetch !== 'function') return Promise.resolve();
+        var projectId = '';
+        try { projectId = (firebase.app() && firebase.app().options && firebase.app().options.projectId) || ''; } catch (e) {}
+        if (!projectId || !tokens || !tokens.idToken) return Promise.resolve();
+        var data = {};
+        if (deviceTokenHash && /^[0-9a-f]{64}$/i.test(deviceTokenHash)) data.deviceTokenHash = String(deviceTokenHash).toLowerCase();
+        else if (deviceToken && /^[0-9a-f]{64}$/i.test(deviceToken)) data.deviceToken = String(deviceToken).toLowerCase();
+        if (!data.deviceToken && !data.deviceTokenHash) return Promise.resolve();
+        var headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tokens.idToken };
+        if (tokens.appCheckToken) headers['X-Firebase-AppCheck'] = tokens.appCheckToken;
+        return fetch('https://us-central1-' + projectId + '.cloudfunctions.net/totpRevokeDevice', {
+            method: 'POST',
+            headers: headers,
+            body: JSON.stringify({ data: data }),
+            keepalive: true,
+            credentials: 'omit'
+        }).catch(function () {});
+    } catch (e) {
+        return Promise.resolve();
+    }
+}
+
+function pendingDeviceRevokePayload(item) {
+    var payload = {};
+    if (!item) return payload;
+    if (item.deviceTokenHash && /^[0-9a-f]{64}$/i.test(item.deviceTokenHash)) {
+        payload.deviceTokenHash = String(item.deviceTokenHash).toLowerCase();
+    } else if (item.deviceToken && /^[0-9a-f]{64}$/i.test(item.deviceToken)) {
+        payload.deviceToken = String(item.deviceToken).toLowerCase();
+    }
+    return payload;
+}
+
+function flushPendingDeviceRevokes(user) {
+    if (!user || user.isAnonymous || !user.uid) return Promise.resolve();
+    if (window._btcFlushingDeviceRevoke) return window._btcFlushingDeviceRevoke;
+    var items = pendingDeviceRevokesForUser(user.uid);
+    if (!items.length) return Promise.resolve();
+    if (typeof firebase === 'undefined' || !firebase.functions) return Promise.resolve();
+    window._btcFlushingDeviceRevoke = items.reduce(function (chain, item) {
+        return chain.then(function () {
+            var payload = pendingDeviceRevokePayload(item);
+            if (!payload.deviceToken && !payload.deviceTokenHash) {
+                removePendingDeviceRevoke(user.uid, item);
+                return;
+            }
+            return firebase.functions().httpsCallable('totpRevokeDevice')(payload).then(function () {
+                removePendingDeviceRevoke(user.uid, item);
+            }).catch(function (err) {
+                var code = String((err && err.code) || '');
+                var msg = String((err && err.message) || '');
+                if (code.indexOf('permission-denied') !== -1 || code.indexOf('invalid-argument') !== -1 ||
+                    msg.indexOf('Device is not trusted') !== -1) {
+                    removePendingDeviceRevoke(user.uid, item);
+                }
+            });
+        });
+    }, Promise.resolve()).then(function () {
+        window._btcFlushingDeviceRevoke = null;
+    }, function () {
+        window._btcFlushingDeviceRevoke = null;
+    });
+    return window._btcFlushingDeviceRevoke;
+}
+
+function raceSignOutStep(promise, ms) {
+    ms = (typeof ms === 'number' && isFinite(ms) && ms >= 0) ? ms : 1500;
+    return Promise.race([
+        Promise.resolve(promise).catch(function () {}),
+        new Promise(function (resolve) { setTimeout(resolve, ms); })
+    ]);
+}
+
 async function signOutUser(force) {
     if (force !== true) {
         var warning = signOutWarningForAccount(
@@ -12602,43 +12972,74 @@ async function signOutUser(force) {
     }
     var warnEl = document.getElementById('signOutLinkWarning');
     if (warnEl) warnEl.remove();
-    // Drop this device's push token before the session ends. Otherwise the
-    // next person on a shared phone keeps receiving the previous account's
-    // notifications, including DM previews.
+    // Capture tokens before storage is cleared. These requests need the
+    // current session, so they start now and must not block the UI.
     var pushUid = (typeof auth !== 'undefined' && auth.currentUser) ? auth.currentUser.uid : '';
     var pushDevice = '';
     try { pushDevice = localStorage.getItem('btc_push_device') || ''; } catch (e) {}
+    var mfaDeviceToken = '';
+    try { if (pushUid) mfaDeviceToken = localStorage.getItem('btc_mfa_device_' + pushUid) || ''; } catch (e) {}
+    var revokeAuthTokensP = collectSignOutAuthTokens();
+    var cleanupJobs = [];
     try {
         if (pushUid && /^[A-Za-z0-9_-]{8,64}$/.test(pushDevice) && typeof db !== 'undefined') {
-            await db.collection('push_tokens').doc(pushUid).collection('devices').doc(pushDevice).delete();
+            cleanupJobs.push(db.collection('push_tokens').doc(pushUid).collection('devices').doc(pushDevice).delete());
         }
     } catch (e) {}
     try {
         if (typeof firebase !== 'undefined' && firebase.messaging) {
-            await firebase.messaging().deleteToken();
+            cleanupJobs.push(firebase.messaging().deleteToken());
         }
     } catch (e) {}
-    var mfaDeviceToken = '';
-    try { if (pushUid) mfaDeviceToken = localStorage.getItem('btc_mfa_device_' + pushUid) || ''; } catch (e) {}
     if (mfaDeviceToken && typeof firebase !== 'undefined' && firebase.functions) {
         try {
-            await firebase.functions().httpsCallable('totpRevokeDevice')({ deviceToken: mfaDeviceToken });
+            cleanupJobs.push(firebase.functions().httpsCallable('totpRevokeDevice')({ deviceToken: mfaDeviceToken }));
         } catch (e) {}
     }
-    // [AUDIT FIX M5] Clear caches on sign-out for shared device security
-    if ('caches' in window) {
-        try { var keys = await caches.keys(); keys.forEach(function(k) { caches.delete(k); }); } catch(e) {}
-    }
+    // Sign the profile out of the UI immediately. Local account data is
+    // cleared now so a shared device does not keep the previous profile.
     clearTotpHold();
     clearTotpVerified();
     clearAuthDisplay();
     clearUserLocalStorage();
     try { localStorage.setItem('btc_last_signed_in', '0'); } catch (eSignOut) {}
+    // Write the pending-revoke marker after local account data is cleared so
+    // a 1.5s cap or a lost callable cannot leave this device remembered. The
+    // marker is preserved across account switches and only flushed for the
+    // matching signed-in uid. The server still derives the owner from auth.
+    if (mfaDeviceToken && pushUid) {
+        queuePendingDeviceRevoke(pushUid, mfaDeviceToken, '');
+        cleanupJobs.push(hashMfaDeviceToken(mfaDeviceToken).then(function (hash) {
+            if (hash) queuePendingDeviceRevoke(pushUid, '', hash);
+        }).then(function () {
+            return revokeAuthTokensP;
+        }).then(function (tokens) {
+            var mine = pendingDeviceRevokesForUser(pushUid)[0] || {};
+            return signOutRevokeKeepalive(mfaDeviceToken, mine.deviceTokenHash || '', tokens);
+        }));
+    }
     if (window.btcAuthDisplay && window.btcAuthDisplay.hideSigningShell) {
         try { window.btcAuthDisplay.hideSigningShell(); } catch (eShellOut) {}
     }
     if (typeof window.bqClearTopicDrafts === 'function') window.bqClearTopicDrafts();
-    await auth.signOut();
+    try {
+        var settingsModal = document.getElementById('usernameModal');
+        if (settingsModal) {
+            settingsModal.classList.remove('open');
+            settingsModal.style.zIndex = '';
+        }
+    } catch (eCloseSettings) {}
+    // Network cleanup is capped at 1.5s so a slow connection cannot leave
+    // the player waiting on the Sign Out button. The app and image caches
+    // stay in place so the reload is not a cold download of the app shell.
+    var cleanup = Promise.all(cleanupJobs.map(function (job) {
+        return Promise.resolve(job).catch(function () {});
+    }));
+    await raceSignOutStep(cleanup, 1500);
+    var signedOut = (typeof auth !== 'undefined' && auth && auth.signOut)
+        ? auth.signOut()
+        : Promise.resolve();
+    await raceSignOutStep(signedOut, 1500);
     location.reload();
 }
 
@@ -13252,7 +13653,7 @@ window.togglePushNotifications = function() {
     };
     if (typeof window.enablePushFromTap === 'function') { run(); return; }
     var s = document.createElement('script');
-    s.src = 'notifications.js?v=20261105_v2497';
+    s.src = 'notifications.js?v=20261209_v2801';
     s.onload = run;
     document.body.appendChild(s);
 };

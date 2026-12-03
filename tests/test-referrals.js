@@ -531,8 +531,8 @@ test('home invite card is top-right and reads counts the user may see', () => {
     const tickets = fs.readFileSync(path.join(__dirname, '..', 'tickets.js'), 'utf8');
     const rules = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
     assert.ok(html.includes('id="inviteCard"'));
-    assert.ok(html.includes("When a friend you invite reaches 2,140 XP (Scholar exam points don't count), both of you see it right away. The 50 Orange Tickets unlock once their account is 7 days old and passes the usual checks."));
-    assert.ok(html.includes("Share your link. Your friend signs up with it. When they reach 2,140 XP (Scholar exam points don't count), the tracker updates for both of you. Tickets unlock after their account is 7 days old and passes the usual checks."));
+    assert.ok(html.includes("When a friend you invite reaches 2,140 XP (Scholar exam points don't count), you both get 50 Orange Tickets once their account is 7 days old and passes the usual checks."));
+    assert.ok(html.includes("Share your link. Your friend signs up with it and plays. You'll both see their progress here."));
     assert.ok(html.includes('reached 2,140'));
     assert.ok(!html.includes('reaches Maxi rank, you both get 50 orange tickets.'));
     assert.ok(html.includes('How it works'));
@@ -558,7 +558,7 @@ test('home invite card is top-right and reads counts the user may see', () => {
     assert.ok(tickets.includes('INVITE_STATS_MS'));
     assert.ok(html.includes('fetch(\'/sw.js\''));
     assert.ok(html.includes('.invite-card { right: 72px; }'));
-    assert.ok(tickets.includes('linkEl.textContent = getReferralLink()'));
+    assert.ok(tickets.includes("linkEl.textContent = inviteTaggedUrl('invite-card')"));
     assert.ok(tickets.includes('el.textContent = _inviteCountLine(stats)'));
     const copyBody = tickets.slice(tickets.indexOf('function copyInviteLink'), tickets.indexOf('function shareInviteLink'));
     assert.ok(copyBody.indexOf('_copyTextNow(text)') !== -1);

@@ -321,7 +321,7 @@ test('rules deny client writes and the page reads one doc per tab', () => {
     assert.strictEqual(fn.includes('quest_lb_stats'), false);
     assert.strictEqual(fn.includes('Show all'), false);
     assert.strictEqual(fn.includes('expandLeaderboard'), false);
-    assert.ok(fn.includes("_lbMoreButton(_lbStashMore(questSplit.rest), questSplit.total, 'questers')"));
+    assert.ok(fn.includes("_lbRestMarker('questLeaderboardList', questSplit, questRender)"));
     assert.ok(fn.includes(' · '));
     assert.ok(fn.includes('%'));
     const indexes = read('firestore.indexes.json');

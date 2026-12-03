@@ -222,9 +222,15 @@
             : (stats && typeof stats.maxiReached === 'number' ? stats.maxiReached : 0);
         var qualifies = stats && typeof stats.qualifies === 'number' ? stats.qualifies : 0;
         var joinedBefore = stats && typeof stats.joinedBefore === 'number' ? stats.joinedBefore : 0;
-        if (!invited && !reached && !qualifies && !joinedBefore) return 'No invites yet.';
-        var invitedLabel = invited === 1 ? '1 friend invited' : invited + ' friends invited';
-        return invitedLabel + ' · ' + reachedRewardLabel(reached, qualifies, joinedBefore);
+        if (!invited && !reached && !qualifies && !joinedBefore) return 'No invites yet. Share your link to start.';
+        var invitedLabel = invited === 1 ? '1 friend joined' : invited + ' friends joined';
+        var reachedLabel = reached === 1 ? '1 reached 2,140 XP' : reached + ' reached 2,140 XP';
+        var ticketsLabel = qualifies === 1 ? '1 got tickets' : qualifies + ' got tickets';
+        var line = invitedLabel + ' · ' + reachedLabel + ' · ' + ticketsLabel;
+        if (joinedBefore > 0) {
+            line += ' (' + (joinedBefore === 1 ? '1 joined before using your code' : joinedBefore + ' joined before using your code') + ')';
+        }
+        return line;
     }
 
     function badgeTiers() {

@@ -111,6 +111,13 @@ test('certificate, invite, badge celebration, Nacho, channel, beats, and PVP pos
     assert.strictEqual(linkCount(inviteOn.text + '\n' + inviteOn.url), 1);
     assert.strictEqual(inviteOn.url, 'https://bitcoineducation.quest/?ref=abc12345');
     assert.strictEqual('url' in inviteOn && inviteOn.text.includes('http'), false);
+    assert.strictEqual(inviteOn.title, 'Bitcoin Quest');
+    assert.strictEqual(inviteOn.text, 'Come play Bitcoin Quest with me. Free quests, a few minutes a day.');
+    assert.strictEqual(inviteOff.title, 'Bitcoin Quest');
+    assert.strictEqual(inviteOff.text, inviteOn.text);
+    assert.ok(!inviteOn.text.includes('ticket'));
+    assert.ok(!inviteOn.text.includes('2,140'));
+    assert.ok(!inviteOn.text.includes('XP'));
 
     const badges = loadFns(read('badges.js'), ['badgeShareLink', 'badgeShareLead', 'badgeShareText', 'badgeShareCopy'], {
         shareHomeUrl: function () { return 'https://bitcoineducation.quest/?ref=abc12345'; }

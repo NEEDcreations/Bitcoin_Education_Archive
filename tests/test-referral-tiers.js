@@ -249,15 +249,19 @@ test('reachedRewardLabel names qualifies and late joins', () => {
     assert.strictEqual(tiers.reachedRewardLabel(0, 0, 0), '0 reached 2,140 XP, 0 qualify');
 });
 
-test('inviteCountLine uses the qualifies copy', () => {
-    assert.strictEqual(tiers.inviteCountLine({ invited: 0, reached: 0, qualifies: 0, joinedBefore: 0 }), 'No invites yet.');
+test('inviteCountLine uses the friends-joined copy', () => {
+    assert.strictEqual(tiers.inviteCountLine({ invited: 0, reached: 0, qualifies: 0, joinedBefore: 0 }), 'No invites yet. Share your link to start.');
     assert.strictEqual(
         tiers.inviteCountLine({ invited: 15, reached: 3, qualifies: 1, joinedBefore: 2 }),
-        '15 friends invited · 3 reached 2,140 XP, 1 qualifies (2 joined before using your code)'
+        '15 friends joined · 3 reached 2,140 XP · 1 got tickets (2 joined before using your code)'
     );
     assert.strictEqual(
         tiers.inviteCountLine({ invited: 1, reached: 1, qualifies: 1, joinedBefore: 0 }),
-        '1 friend invited · 1 reached 2,140 XP, 1 qualifies'
+        '1 friend joined · 1 reached 2,140 XP · 1 got tickets'
+    );
+    assert.strictEqual(
+        tiers.inviteCountLine({ invited: 3, reached: 1, qualifies: 1, joinedBefore: 0 }),
+        '3 friends joined · 1 reached 2,140 XP · 1 got tickets'
     );
 });
 

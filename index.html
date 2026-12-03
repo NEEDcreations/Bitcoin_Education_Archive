@@ -118,7 +118,7 @@
     <link rel="preload" href="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js" as="script" integrity="sha384-HTm9DHQcJ0avSI5BWVmeKtm3+YULHbl/wgtLQaMGgYEZLQ8cINY+UF+ZsliUaBvK" crossorigin="anonymous">
     <link rel="preload" href="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js" as="script" integrity="sha384-xD1t9dGSVKobUztxDkv6xUI0H4AnFz0NxwlgDJJ7FDlblG9xxr1Z9iauCZuJYj6p" crossorigin="anonymous">
 
-    <link rel="preload" href="/bundle.min.js?v=20261202_v2756" as="script">
+    <link rel="preload" href="/bundle.min.js?v=20261209_v2801" as="script">
 
     <link rel="preload" href="https://assets.bitcoineducation.quest/images/btc-grad-logo-sm.jpg" as="image" referrerpolicy="no-referrer">
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js" defer integrity="sha384-ajMUFBUFMCyjh8uxJg6bkGcKe9RTolyjwbxB3yES0QQMenP3Oztj/W9vA2SJPcIh" crossorigin="anonymous"></script>
@@ -126,7 +126,8 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js" defer integrity="sha384-xD1t9dGSVKobUztxDkv6xUI0H4AnFz0NxwlgDJJ7FDlblG9xxr1Z9iauCZuJYj6p" crossorigin="anonymous"></script>
     <script src="/firebase-config.js?v=20261027_v2394" defer></script>
     <script src="/app-check-boot.js?v=20261029_v2426" defer></script>
-    <script src="/auth-boot.js?v=20261027_v2394" defer></script>
+    <script src="/auth-anon-guard.js?v=20261209_v2801" defer></script>
+    <script src="/auth-boot.js?v=20261209_v2801" defer></script>
     <meta name="description" content="Free Bitcoin lessons, quizzes, and an AI tutor in your browser. Education stays free. Optional small Lightning sats are for adults 18+ only, with published caps.">
     <meta name="keywords" content="Bitcoin, Bitcoin education, learn Bitcoin, Bitcoin archive, Bitcoin guide, cryptocurrency education, Bitcoin for beginners, Bitcoin quiz, Lightning Network, Bitcoin knowledge, Nacho, sats, proof of work, Bitcoin channels, free Bitcoin education">
     <meta name="author" content="603BTC LLC">
@@ -502,6 +503,13 @@
 
         /* Leaderboard */
         #leaderboard { display: none; position: fixed; right: 20px; bottom: 20px; width: 340px; max-height: 70vh; background: var(--bg-side); border: 1px solid var(--border); border-radius: 16px; z-index: 300000; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.5); transition: 0.3s; }
+        /* Tier sheet must sit above #leaderboard (z-index 300000) so the
+           loading card and Share button cannot cover Diamond / Platinum. */
+        #badgeTierModal { z-index: 310000 !important; }
+        body.bq-tier-modal-open #leaderboard { visibility: hidden !important; pointer-events: none !important; }
+        /* Silver medal color stays #c0c7d1 on the icon; label text is darkened
+           on light cards to at least 4.5:1. Dark theme keeps the medal colour. */
+        [data-theme="light"] #badgeTierModal .btm-row:nth-child(2) .btm-name { color: #4b5563; }
         #leaderboard.open { display: block; animation: fadeSlideIn 0.3s ease-out; }
         #leaderboard.minimized { max-height: 48px; overflow: hidden; border-radius: 24px; width: auto; cursor: pointer; }
         .lb-min-bar { display: none; padding: 12px 18px; font-size: 0.85rem; font-weight: 700; color: var(--accent); text-align: center; }
@@ -734,7 +742,7 @@
         .badge-name { font-size: 0.65rem; color: var(--text-dim); font-weight: 600; }
         /* Badge tooltip — rendered via JS, one at a time */
         .badge-tooltip { display: none !important; } /* inline tooltips hidden; JS handles it */
-        #badgeFloatTip { position:fixed; background:#1a1a2e; border:1px solid var(--accent,#f7931a); color:var(--text); padding:10px 14px; border-radius:10px; font-size:0.78rem; white-space:normal; min-width:180px; max-width:260px; z-index:400000; box-shadow:0 8px 32px rgba(0,0,0,0.85); pointer-events:none; text-align:center; line-height:1.5; display:none; backdrop-filter:none; -webkit-backdrop-filter:none; }
+        #badgeFloatTip { position:fixed; background:#1a1a2e; border:1px solid var(--accent,#f7931a); color:var(--text); padding:10px 14px; border-radius:10px; font-size:0.78rem; white-space:normal; min-width:180px; max-width:min(336px, calc(100vw - 24px)); box-sizing:border-box; z-index:400000; box-shadow:0 8px 32px rgba(0,0,0,0.85); pointer-events:none; text-align:left; line-height:1.45; display:none; backdrop-filter:none; -webkit-backdrop-filter:none; }
         .badge-item.tapped { border-color:var(--accent) !important; }
         /* TCTV home button: dark purple text for light mode, light purple for dark */
         .tctv-home-btn { color: #6b21a8 !important; }
@@ -1271,12 +1279,17 @@
     .mobile-bar .bq-brand-logo { width:30px; height:30px; }
     [data-theme="dark"] .bq-brand-logo, body:not([data-theme]) .bq-brand-logo, .oled-theme .bq-brand-logo { filter:drop-shadow(0 0 1px rgba(255,255,255,0.22)) drop-shadow(0 0 3px rgba(255,255,255,0.12)); }
     [data-theme="light"] .bq-brand-logo { filter:none; }
-    .mobile-bar .mobile-brand-home { font-size:0.55rem; font-weight:800; letter-spacing:0.14em; color:var(--text-muted); line-height:1; margin-top:2px; }
+    .mobile-bar .mobile-brand-home { font-size:12px; font-weight:800; letter-spacing:0.14em; color:var(--text-muted); line-height:1; margin-top:2px; }
     .mobile-bar .mobile-tools { flex:0 0 auto; display:flex; flex-direction:column; align-items:flex-end; gap:3px; min-width:0; }
+    .mobile-bar .mobile-tools button { min-width:44px; min-height:44px; box-sizing:border-box; }
+    .mobile-bar #mobileThemeBtn { width:44px; height:44px; }
     .mobile-bar h2 { letter-spacing:0; font-size:clamp(11px, 3.1vw, 0.85rem); line-height:1.05; }
     .mobile-bar h2 span { display:block; }
     @media (max-width: 380px) { .mobile-bar h2 { font-size:clamp(10px, 3.2vw, 0.72rem); letter-spacing:0; } }
-    #homeWalletStrip { display:none; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.15fr); gap:8px; margin:0 0 12px; text-align:left; }
+    /* Guided tour players: the tour replaced the Your Quest Begins card. FAQ and Need help? stay. */
+    html.bq-tour-player #questGuideFull > div:first-child, html.bq-tour-player #questGuideMini { display:none !important; }
+    html.bq-tour-player #questGuideFull { justify-content:center; }
+    #homeWalletStrip { display:none; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1fr); gap:8px; margin:0 0 12px; text-align:left; }
     .home-invites-tile { position:relative; min-width:0; padding:8px 6px 6px; }
     .home-invites-open { display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:100%; min-width:0; margin:0; padding:0; background:none; border:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
     #homeInvitesTile .home-tile-kicker { font-size:0.58rem; letter-spacing:0.02em; white-space:nowrap; padding-right:16px; }
@@ -1539,9 +1552,9 @@
         <div class="mobile-tools">
             <span id="mobileUserInfo" style="font-size:0.65rem;color:var(--text-muted);cursor:pointer;display:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;"><span id="mobileUserLabel"></span></span>
             <div style="display:flex;align-items:center;gap:4px;">
-                <button onclick="toggleMenu()" style="background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:8px;font-size:0.8rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;touch-action:manipulation;">☰ Topics</button>
+                <button onclick="toggleMenu()" style="background:var(--accent);color:#fff;border:none;padding:8px 12px;min-width:44px;min-height:44px;box-sizing:border-box;border-radius:8px;font-size:0.8rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;touch-action:manipulation;">☰ Topics</button>
                 <button id="headerSearchBtn" type="button" aria-label="Search" onclick="var _so=document.getElementById('searchOverlay');_so.setAttribute('data-open','1');_so.style.display='flex';document.getElementById('searchOverlayInput').focus();" style="background:none;border:1px solid var(--border);color:var(--text-dim);width:44px;height:44px;min-width:44px;min-height:44px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.1rem;cursor:pointer;flex-shrink:0;">🔍</button>
-                <button onclick="toggleTheme()" id="mobileThemeBtn" style="background:none;border:1px solid var(--border);color:var(--text-dim);width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.1rem;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;flex-shrink:0;" title="Light/Dark mode"><script>document.write(localStorage.getItem('theme')==='light'?'☀️':'🌙')</script></button>
+                <button onclick="toggleTheme()" id="mobileThemeBtn" style="background:none;border:1px solid var(--border);color:var(--text-dim);width:44px;height:44px;min-width:44px;min-height:44px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.1rem;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;flex-shrink:0;" title="Light/Dark mode"><script>document.write(localStorage.getItem('theme')==='light'?'☀️':'🌙')</script></button>
             </div>
         </div>
     </div>
@@ -1817,6 +1830,11 @@
                         <span class="home-tile-value" id="homeSatsValue">—</span>
                         <span class="home-tile-note">claimable</span>
                     </button>
+                    <button type="button" class="home-tile home-tile-claim" id="homeWithdrawTile" onclick="openHomeWithdraw()">
+                        <span class="home-tile-kicker" id="homeWithdrawKicker">WITHDRAW</span>
+                        <span class="home-tile-value" id="homeWithdrawValue">—</span>
+                        <span class="home-tile-note" id="homeWithdrawNote">—</span>
+                    </button>
                     <div class="home-tile home-invites-tile" id="homeInvitesTile">
                         <button type="button" class="home-invites-open" id="homeInvitesOpen" aria-describedby="homeInvitesInfoText" onclick="openHomeInvites(event)">
                             <span class="home-tile-kicker">👥 INVITES</span>
@@ -1825,13 +1843,8 @@
                             <span id="homeInvitesProgress" data-tier-ladder="1"></span>
                         </button>
                         <button type="button" id="homeInvitesInfo" aria-expanded="false" aria-controls="homeInvitesInfoText" aria-describedby="homeInvitesInfoText" aria-label="About the invite reward">i</button>
+                        <p id="homeInvitesInfoText" role="tooltip"></p>
                     </div>
-                    <p id="homeInvitesInfoText" role="tooltip"></p>
-                    <button type="button" class="home-tile home-tile-claim" id="homeWithdrawTile" onclick="openHomeWithdraw()">
-                        <span class="home-tile-kicker" id="homeWithdrawKicker">WITHDRAW</span>
-                        <span class="home-tile-value" id="homeWithdrawValue">—</span>
-                        <span class="home-tile-note" id="homeWithdrawNote">—</span>
-                    </button>
                 </div>
                 <div id="referralTierLadder" class="referral-tier-ladder" hidden role="dialog" aria-modal="true" aria-labelledby="referralTierLadderTitle">
                     <div class="referral-tier-ladder-card">
@@ -2064,6 +2077,10 @@
                             <span style="font-size:1.3rem;">❓</span>
                             <span style="font-size:0.6rem;font-weight:800;color:var(--accent);letter-spacing:0.5px;">FAQ</span>
                         </button>
+                        <button type="button" id="bqNeedHelpBtn" onclick="if(window.bqOpenNeedHelp)window.bqOpenNeedHelp()" style="flex-shrink:0;width:72px;min-height:56px;background:linear-gradient(135deg,rgba(247,147,26,0.1),rgba(234,179,8,0.06));border:1px solid rgba(247,147,26,0.3);border-radius:16px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;transition:all 0.2s;touch-action:manipulation;" title="Need help? Search, ask Nacho, or ask the chat">
+                            <span style="font-size:1.3rem;" aria-hidden="true">🙋</span>
+                            <span style="font-size:0.6rem;font-weight:800;color:var(--accent);letter-spacing:0.5px;">Need help?</span>
+                        </button>
                     </div>
                     <div id="questGuideMini" onclick="if(typeof showGuide==='function')showGuide()" style="display:none;align-items:center;gap:10px;padding:10px 14px;background:rgba(99,102,241,0.06);border:1px solid rgba(99,102,241,0.15);border-radius:12px;cursor:pointer;transition:0.2s;" onmouseover="this.style.borderColor='rgba(99,102,241,0.4)'" onmouseout="this.style.borderColor='rgba(99,102,241,0.15)'">
                         <span style="font-size:1.1rem;">📜</span>
@@ -2103,7 +2120,7 @@
                         <div id="em-quick-actions" role="group" aria-label="Daily checklist">
                             <button type="button" id="todayTrifectaBtn" class="today-tile" aria-expanded="false" aria-controls="todayTrifectaChooser" aria-label="Daily Trifecta, 0 of 3 done. Opens Quiz, Trivia, and Poll." onclick="if(window.toggleTodayTrifecta)window.toggleTodayTrifecta()" style="padding:12px 4px;background:var(--card-bg);border:1px solid var(--border);border-radius:12px;color:var(--text);font-size:0.8rem;font-weight:600;cursor:pointer;font-family:inherit;touch-action:manipulation;-webkit-tap-highlight-color:rgba(247,147,26,0.2);"><span class="today-ring" aria-hidden="true"><svg viewBox="0 0 36 36"><circle class="today-ring-track" cx="18" cy="18" r="15"></circle><circle class="today-ring-val" cx="18" cy="18" r="15" stroke-dasharray="0 94.248"></circle></svg><span class="today-ring-icon">🎯</span></span><span>Daily Trifecta</span><span id="todayTrifectaCount">0/3</span></button>
                             <button id="nqSpinBtn" class="today-tile" type="button" onclick="if(typeof showSpinWheel==='function')showSpinWheel()" aria-label="Daily Spin" style="padding:12px 4px;background:var(--card-bg);border:1px solid var(--border);border-radius:12px;color:var(--text);font-size:0.8rem;font-weight:600;cursor:pointer;font-family:inherit;touch-action:manipulation;-webkit-tap-highlight-color:rgba(247,147,26,0.2);"><span style="font-size:1.3rem;display:block;margin-bottom:2px;">🎡</span>Daily Spin<span id="nqSpinSub" style="display:block;font-size:0.65rem;color:var(--text-faint);font-weight:500;margin-top:2px;"></span></button>
-                            <button id="tctvWatchBtn" class="today-tile" type="button" hidden onclick="if(typeof startTctvDailyWatch==='function')startTctvDailyWatch()" aria-label="Watch 10 minutes of Bitcoin Quest Originals today to earn 100 XP and 1 OrangeTix. Only Bitcoin Quest Original videos count; other videos on Timechain TV are just for watching." style="padding:12px 4px;background:var(--card-bg);border:1px solid var(--border);border-radius:12px;color:var(--text);font-size:0.8rem;font-weight:600;cursor:pointer;font-family:inherit;touch-action:manipulation;-webkit-tap-highlight-color:rgba(247,147,26,0.2);"><span id="tctvWatchEmoji" style="font-size:1.3rem;display:block;margin-bottom:2px;">📺</span><span id="tctvWatchLabel">Watch TV</span><span id="tctvWatchSub" style="display:block;font-size:0.65rem;color:var(--text-faint);font-weight:500;margin-top:2px;">0/10 min</span></button>
+                            <button id="tctvWatchBtn" class="today-tile" type="button" onclick="if(typeof startTctvDailyWatch==='function')startTctvDailyWatch()" aria-label="Watch 10 minutes of Timechain TV today to earn 100 XP and 1 OrangeTix. YouTube videos and Bitcoin Quest Originals both count." style="padding:12px 4px;background:var(--card-bg);border:1px solid var(--border);border-radius:12px;color:var(--text);font-size:0.8rem;font-weight:600;cursor:pointer;font-family:inherit;touch-action:manipulation;-webkit-tap-highlight-color:rgba(247,147,26,0.2);"><span id="tctvWatchEmoji" style="font-size:1.3rem;display:block;margin-bottom:2px;">📺</span><span id="tctvWatchLabel">Watch TV</span><span id="tctvWatchSub" style="display:block;font-size:0.65rem;color:var(--text-faint);font-weight:500;margin-top:2px;">0/10 min</span></button>
                             <button id="todayPredictBtn" class="today-tile" type="button" onclick="if(typeof showPricePrediction==='function')showPricePrediction()" aria-label="Predict Price" style="padding:12px 4px;background:var(--card-bg);border:1px solid var(--border);border-radius:12px;color:var(--text);font-size:0.8rem;font-weight:600;cursor:pointer;font-family:inherit;touch-action:manipulation;-webkit-tap-highlight-color:rgba(247,147,26,0.2);"><span style="font-size:1.3rem;display:block;margin-bottom:2px;">📈</span>Predict Price<span id="predAccuracyLabel" style="display:block;font-size:0.65rem;color:var(--text-faint);font-weight:500;margin-top:2px;"></span></button>
                             <button id="sayHiBtn" class="today-tile" type="button" onclick="if(typeof openSayHi==='function')openSayHi();else{window._pendingSayHi=true;if(window._loadDeferred)window._loadDeferred();}" aria-label="Say hi!" style="padding:12px 4px;background:var(--card-bg);border:1px solid var(--border);border-radius:12px;color:var(--text);font-size:0.8rem;font-weight:600;cursor:pointer;font-family:inherit;touch-action:manipulation;-webkit-tap-highlight-color:rgba(247,147,26,0.2);"><span id="sayHiBtnEmoji" style="font-size:1.3rem;display:block;margin-bottom:2px;">👋</span><span id="sayHiBtnLabel">Say hi!</span><span id="sayHiBtnSub" style="display:block;font-size:0.65rem;color:var(--text-faint);font-weight:500;margin-top:2px;">to the community</span></button>
                             <button id="todayFlexBtn" class="today-tile" type="button" onclick="if(window.openTodayQuest)window.openTodayQuest('flex')" aria-label="Flex, 0 of 5" style="padding:12px 4px;background:var(--card-bg);border:1px solid var(--border);border-radius:12px;color:var(--text);font-size:0.8rem;font-weight:600;cursor:pointer;font-family:inherit;touch-action:manipulation;-webkit-tap-highlight-color:rgba(247,147,26,0.2);"><span style="font-size:1.3rem;display:block;margin-bottom:2px;">🏆</span><span id="todayFlexLabel">Flex</span><span id="todayFlexSub" style="display:block;font-size:0.65rem;color:var(--text-faint);font-weight:500;margin-top:2px;">0/5</span></button>
@@ -2532,29 +2549,29 @@
     <!-- ranking.js: defer (not async) so it executes in document order after Firebase SDKs, before bundle -->
     <script src="/push-prefs.js?v=20261022_v2322" defer></script>
     <script src="/reset-reminders.js?v=20261109_v2535" defer></script>
-    <script src="/reset-reminder-ui.js?v=20261109_v2535" defer></script>
+    <script src="/reset-reminder-ui.js?v=20261209_v2801" defer></script>
     <script src="/username-repick.js?v=20261104_v2476" defer></script>
     <script src="/earn-xp-guide.js?v=20261026_v2382" defer></script>
-    <script src="/referral-tiers.js?v=20261128_v2744" defer></script>
+    <script src="/referral-tiers.js?v=20261209_v2801" defer></script>
     <script src="/popup-stack.js?v=20261128_v2744" defer></script>
     <script src="/sitewide-cap-card.js?v=20261128_v2744" defer></script>
     <script src="/age-confirm.js?v=20261128_v2746" defer></script>
 
     <script src="/kill-switch.js?v=20261128_v2744" defer></script>
     <script src="/survey.js?v=20261128_v2744" defer></script>
-    <script src="/ranking.js?v=20261202_v2756" defer></script>    <!-- Critical: needed for initial page render -->
-    <script src="/bundle.min.js?v=20261202_v2756" defer fetchpriority="high"></script>
+    <script src="/ranking.js?v=20261209_v2801" defer></script>    <!-- Critical: needed for initial page render -->
+    <script src="/bundle.min.js?v=20261209_v2801" defer fetchpriority="high"></script>
 
     <script src="/bundle-ready.js?v=20261027_v2394" defer></script>
-    <script src="/features.registry.js?v=20261202_v2756" defer></script>
+    <script src="/features.registry.js?v=20261209_v2801" defer></script>
     <script src="/favorites.js?v=20261105_v2501" defer></script>
-    <script src="/tctv-originals.js?v=20261128_v2744" defer></script>
+    <script src="/tctv-originals.js?v=20261209_v2801" defer></script>
     <script src="/tctv-originals-player.js?v=20261128_v2744" defer></script>
     <script src="/tctv-chrome.js?v=20261128_v2744" defer></script>
-    <script src="/tctv-watch.js?v=20261128_v2744" defer></script>
+    <script src="/tctv-watch.js?v=20261209_v2801" defer></script>
     <script src="/tctv-drip.js?v=20261128_v2744" defer></script>
 
-    <script src="/today-card.js?v=20261128_v2744" defer></script>
+    <script src="/today-card.js?v=20261209_v2801" defer></script>
     <script src="/citadel-spark.js?v=20261128_v2744" defer></script>
     <script src="/achievement-share.js?v=20261109_v2536" defer></script>
 
@@ -2563,10 +2580,10 @@
     
     <script src="/miniapp-share.js?v=20261128_v2744" defer></script>
     <script src="/pvp-lobby-alert.js?v=20261118_v2605" defer></script>
-    <script src="/patches.js?v=20261202_v2756" defer></script>
-    <script src="/onboarding.js?v=20261128_v2744" defer></script>
+    <script src="/patches.js?v=20261209_v2801" defer></script>
+    <script src="/onboarding.js?v=20261209_v2801" defer></script>
     <script src="/learning-quests.js?v=20261026_v2377" defer></script>
-    <script src="/ads.js?v=20261128_v2748" defer></script>
+    <script src="/ads.js?v=20261209_v2801" defer></script>
     <!-- timechain-tv.js is lazy-loaded on demand (282KB saved on non-TCTV page loads) -->
     <!-- Beats censor runs before chat, notifications, and Bitcoin Beats draw titles. -->
     <script src="/beats-censor.js?v=20261022_v2322"></script>
@@ -2576,21 +2593,21 @@
         // Priority scripts: load immediately for returning users, first in batch for new users
         var _priorityScripts = [
             'beats-censor.js?v=20261022_v2322',
-            'global-chat.js?v=20261128_v2746',
+            'global-chat.js?v=20261209_v2801',
             'satoshi-favor.js?v=20261128_v2744'
         ];
         var _lazyScripts = [
-            'quests.js?v=20261128_v2746',
+            'quests.js?v=20261209_v2801',
             'hot-topics.js?v=20261128_v2744',
             'pvp.js?v=20261118_v2605','pvp-enhance.js?v=20261022_v2285','nacho-qa.js?v=20261128_v2744',
             'scholar.js?v=20261105_v2490','beats.js?v=20261128_v2744',
             'lightning.js?v=20261128_v2744','lightning-tips.js?v=20261128_v2744',
-            'notifications.js?v=20261106_v2512','gifting.js?v=20261128_v2746','guide.js?v=20261128_v2744','modules.js?v=20261106_v2512',
+            'notifications.js?v=20261209_v2801','gifting.js?v=20261128_v2746','guide.js?v=20261128_v2744','modules.js?v=20261106_v2512',
             'first-purchase.js?v=20260411','shareable-certs.js?v=20261028_v2410',
             'sats-vs-bits.js?v=20261030_v2440','tips-integrations.js?v=20260307','wallet-router.js?v=20261104_v2482',
             'lightning-prompt.js?v=20260307','irl-sync.js?v=20261128_v2744',
             'meetup-builder.js?v=20260713','meetup-box.js?v=20260401','bitcoin-buddy.js?v=20261128_v2744',
-            'timechain-tv.js?v=20261128_v2745',
+            'timechain-tv.js?v=20261209_v2801',
             'learning-quests.js?v=20261026_v2377',
             'proof-of-walk.js?v=20260527_strava_comply','proof-of-play.js?v=20261119_v2682'
         ];
@@ -2845,10 +2862,10 @@
         }
         // Map hash prefixes → script files that must be loaded to render them
         var _hashScripts = {
-            'bitcoin-beats': ['beats-censor.js?v=20261022_v2322', 'beats.js?v=20261128_v2744', 'global-chat.js?v=20261128_v2746'],
-            'beats':         ['beats-censor.js?v=20261022_v2322', 'beats.js?v=20261128_v2744', 'global-chat.js?v=20261128_v2746'],
-            'chat':          ['beats-censor.js?v=20261022_v2322', 'global-chat.js?v=20261128_v2746'],
-            'dms':           ['beats-censor.js?v=20261022_v2322', 'global-chat.js?v=20261128_v2746'],
+            'bitcoin-beats': ['beats-censor.js?v=20261022_v2322', 'beats.js?v=20261128_v2744', 'global-chat.js?v=20261209_v2801'],
+            'beats':         ['beats-censor.js?v=20261022_v2322', 'beats.js?v=20261128_v2744', 'global-chat.js?v=20261209_v2801'],
+            'chat':          ['beats-censor.js?v=20261022_v2322', 'global-chat.js?v=20261209_v2801'],
+            'dms':           ['beats-censor.js?v=20261022_v2322', 'global-chat.js?v=20261209_v2801'],
             'irl-sync':      ['irl-sync.js?v=20261128_v2744'],
             'lightning':     ['lightning.js?v=20261128_v2744', 'lightning-tips.js?v=20261128_v2744'],
             'pvp':           ['pvp.js?v=20261118_v2605'],
@@ -2856,11 +2873,11 @@
             'proof-of-walk': ['proof-of-walk.js?v=20260527_strava_comply'],
             'trails':        ['modules.js?v=20261106_v2512'],
             'learning-quests': ['learning-quests.js?v=20261026_v2377'],
-            'quests':        ['quests.js?v=20261128_v2746'],
-            'questhub':      ['quests.js?v=20261128_v2746'],
-            'app':           ['quests.js?v=20261128_v2746'],
-            'timechain-tv':  ['timechain-tv.js?v=20261128_v2745'],
-            'tv':            ['timechain-tv.js?v=20261128_v2745'],
+            'quests':        ['quests.js?v=20261209_v2801'],
+            'questhub':      ['quests.js?v=20261209_v2801'],
+            'app':           ['quests.js?v=20261209_v2801'],
+            'timechain-tv':  ['timechain-tv.js?v=20261209_v2801'],
+            'tv':            ['timechain-tv.js?v=20261209_v2801'],
             'cert':          ['shareable-certs.js?v=20261028_v2410']
         };
         var scripts = _hashScripts[hash];
@@ -3017,7 +3034,7 @@ if ('serviceWorker' in navigator) {
                 <button type="button" id="inviteDismissBtn" onclick="dismissInviteCard()" aria-label="Dismiss invite card">✕</button>
             </div>
         </div>
-        <p class="invite-earn" id="inviteEarn">When a friend you invite reaches 2,140 XP (Scholar exam points don't count), both of you see it right away. The 50 Orange Tickets unlock once their account is 7 days old and passes the usual checks.</p>
+        <p class="invite-earn" id="inviteEarn">When a friend you invite reaches 2,140 XP (Scholar exam points don't count), you both get 50 Orange Tickets once their account is 7 days old and passes the usual checks.</p>
         <p class="invite-link" id="inviteLink"></p>
         <div class="invite-actions">
             <button type="button" id="inviteCopy" onclick="copyInviteLink()">Copy</button>
@@ -3026,7 +3043,7 @@ if ('serviceWorker' in navigator) {
         <p class="invite-counts" id="inviteCounts"></p>
         <button type="button" class="invite-how-btn" id="inviteHowBtn" onclick="toggleInviteHow()" aria-expanded="false" aria-controls="inviteHow">How it works</button>
         <div id="inviteHow" class="invite-how" hidden>
-            <p id="inviteHowText">Share your link. Your friend signs up with it. When they reach 2,140 XP (Scholar exam points don't count), the tracker updates for both of you. Tickets unlock after their account is 7 days old and passes the usual checks.</p>
+            <p id="inviteHowText">Share your link. Your friend signs up with it and plays. You'll both see their progress here.</p>
         </div>
     </div>
     <button type="button" class="invite-pill" id="invitePill" aria-label="Invite friends" onclick="expandInviteCard()">🎟️ Invite</button>

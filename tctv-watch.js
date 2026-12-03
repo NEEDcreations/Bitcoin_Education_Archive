@@ -1,12 +1,13 @@
-// Daily challenge: watch 10 minutes of Bitcoin Quest Originals.
-// The button opens Timechain TV. Only Cloudflare Stream Originals count.
-// YouTube embeds stay playable and never credit the timer, bar, streak,
-// badge, or pot. While eligible Originals playback is in the foreground,
-// unmuted, at 1x, and a signed-in user is on TV, this sends
-// tctvWatchHeartbeat about every 60 seconds. The first heartbeat while the
-// server clock is not running is sent immediately so the clock can start.
-// Viewer counts stay on the existing tctv_presence heartbeat inside
-// timechain-tv.js. This file does not write presence, watch time, XP, or tickets.
+// Daily challenge: watch 10 minutes of Timechain TV.
+// The button opens Timechain TV. YouTube videos and Bitcoin Quest
+// Originals both count toward the timer, bar, streak, and badges. The
+// pot, when enabled, stays Originals-only. While eligible playback is in
+// the foreground, unmuted, at 1x, and a signed-in user is on TV, this
+// sends tctvWatchHeartbeat about every 60 seconds. The first heartbeat
+// while the server clock is not running is sent immediately so the clock
+// can start. Viewer counts stay on the existing tctv_presence heartbeat
+// inside timechain-tv.js. This file does not write presence, watch time,
+// XP, or tickets.
 //
 // The minute label and the chip bar are display-only. They advance once a
 // second from the last server total while the player is PLAYING, then snap
@@ -21,8 +22,8 @@
     var PENDING_CAP_SECONDS = 60;
     var GOAL_SECONDS = 600;
     var KICK_GAP_MS = 20000;
-    var TOAST_TEXT = '📺 +100 XP and +1 🎟️ orange ticket for watching Bitcoin Quest Originals!';
-    var TASK_CARD = 'Watch 10 minutes of Bitcoin Quest Originals today to earn 100 XP and 1 OrangeTix. Only Bitcoin Quest Original videos count; other videos on Timechain TV are just for watching.';
+    var TOAST_TEXT = '📺 +100 XP and +1 🎟️ orange ticket for watching Timechain TV!';
+    var TASK_CARD = 'Watch 10 minutes of Timechain TV today to earn 100 XP and 1 OrangeTix. YouTube videos and Bitcoin Quest Originals both count.';
     var timer = null;
     var inflight = false;
     var lifeCapped = false;
@@ -92,9 +93,16 @@
         return etDayKey(Date.now());
     }
 
-    function taskEnabled() {
+    // The daily task is always on. YouTube can fulfill it even when the
+    // Originals library is empty. originals.dailyTaskEnabled() is pot-only.
+    function dailyTaskEnabled() {
+        return true;
+    }
+
+    function isYoutubeId(videoId) {
         var api = window._tctvOriginals;
-        return !!(api && typeof api.taskEnabled === 'function' && api.taskEnabled());
+        if (api && typeof api.isYoutubeVideoId === 'function') return !!api.isYoutubeVideoId(videoId);
+        return typeof videoId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(videoId);
     }
 
     function playbackFlags() {
@@ -105,14 +113,26 @@
             else if (window._tctvYtPlayer) source = 'youtube';
         }
         var videoId = typeof window._tctvCurrentVideoId === 'string' ? window._tctvCurrentVideoId : '';
+        if (source === 'youtube' && window._tctvYtPlayer) {
+            try {
+                var ytData = typeof window._tctvYtPlayer.getVideoData === 'function'
+                    ? window._tctvYtPlayer.getVideoData()
+                    : null;
+                if (ytData && typeof ytData.video_id === 'string' && ytData.video_id) {
+                    videoId = ytData.video_id;
+                }
+            } catch (e) {}
+        }
         var api = window._tctvOriginals;
         var originalOk = !!(api && typeof api.isOriginal === 'function' && source === 'stream' && api.isOriginal(videoId));
+        var youtubeOk = source === 'youtube' && isYoutubeId(videoId);
+        var creditOk = originalOk || youtubeOk;
         var paused = true;
         var muted = true;
         var rate = 0;
         var playing = false;
-        var player = window._tctvStreamPlayer;
-        if (player && source === 'stream') {
+        if (source === 'stream' && window._tctvStreamPlayer) {
+            var player = window._tctvStreamPlayer;
             try {
                 if (typeof player.paused === 'boolean') paused = player.paused;
                 else if (typeof player.isPaused === 'function') paused = !!player.isPaused();
@@ -128,11 +148,28 @@
             } catch (e) { rate = 0; }
             if (!isFinite(rate) || rate <= 0) rate = 0;
             playing = !paused;
+        } else if (source === 'youtube' && window._tctvYtPlayer) {
+            var yt = window._tctvYtPlayer;
+            try {
+                var state = typeof yt.getPlayerState === 'function' ? yt.getPlayerState() : null;
+                var playingState = (window.YT && window.YT.PlayerState) ? window.YT.PlayerState.PLAYING : 1;
+                playing = state === playingState;
+                paused = !playing;
+            } catch (e) { paused = true; playing = false; }
+            try {
+                muted = typeof yt.isMuted === 'function' ? !!yt.isMuted() : true;
+            } catch (e) { muted = true; }
+            try {
+                rate = typeof yt.getPlaybackRate === 'function' ? Number(yt.getPlaybackRate()) : 0;
+            } catch (e) { rate = 0; }
+            if (!isFinite(rate) || rate <= 0) rate = 0;
         }
         return {
             source: source,
             videoId: videoId,
             originalOk: originalOk,
+            youtubeOk: youtubeOk,
+            creditOk: creditOk,
             visible: visible,
             muted: muted,
             paused: paused,
@@ -142,10 +179,10 @@
     }
 
     function isEligiblePlayback() {
-        if (!taskEnabled()) return false;
+        if (!dailyTaskEnabled()) return false;
         if (!onTv() || !watchUser()) return false;
         var f = playbackFlags();
-        if (!f.originalOk || !f.visible || f.muted || f.paused || !f.playing) return false;
+        if (!f.creditOk || !f.visible || f.muted || f.paused || !f.playing) return false;
         if (!(f.playbackRate > 0) || f.playbackRate > 1) return false;
         return true;
     }
@@ -240,7 +277,7 @@
         if (label) label.textContent = 'Watch TV';
         if (sub) sub.textContent = subText;
         if (btn) {
-            if (!taskEnabled()) {
+            if (!dailyTaskEnabled()) {
                 btn.hidden = true;
                 btn.setAttribute('hidden', '');
                 btn.setAttribute('data-em-hidden', 'tctv-originals');
@@ -248,7 +285,7 @@
                 btn.hidden = false;
                 btn.removeAttribute('hidden');
                 btn.removeAttribute('data-em-hidden');
-                btn.setAttribute('aria-label', done ? 'Watch Bitcoin Quest Originals, completed' : TASK_CARD);
+                btn.setAttribute('aria-label', done ? 'Watch Timechain TV, completed' : TASK_CARD);
                 btn.setAttribute('title', TASK_CARD);
             }
         }
@@ -258,7 +295,7 @@
     function placeChip(seconds, done, subText) {
         var host = document.getElementById('tctv-video-container');
         var existing = document.getElementById('tctvWatchChip');
-        if (!host || !onTv() || !watchUser() || !taskEnabled()) {
+        if (!host || !onTv() || !watchUser() || !dailyTaskEnabled()) {
             if (existing) existing.remove();
             return;
         }
@@ -493,13 +530,19 @@
     }
 
     function nudgePlay() {
-        if (!taskEnabled()) return;
+        if (!dailyTaskEnabled()) return;
         var tries = 0;
         var nudge = setInterval(function () {
             tries += 1;
-            var player = window._tctvStreamPlayer;
-            if (player && typeof player.play === 'function') {
-                try { player.play(); } catch (e) {}
+            var stream = window._tctvStreamPlayer;
+            if (stream && typeof stream.play === 'function') {
+                try { stream.play(); } catch (e) {}
+                clearInterval(nudge);
+                return;
+            }
+            var yt = window._tctvYtPlayer;
+            if (yt && typeof yt.playVideo === 'function') {
+                try { yt.playVideo(); } catch (e) {}
                 clearInterval(nudge);
                 return;
             }
@@ -509,8 +552,8 @@
 
     function startTctvDailyWatch() {
         window._tctvWatchAutostart = true;
-        if (taskEnabled() && !watchUser() && typeof window.showToast === 'function') {
-            window.showToast('Sign in to earn XP and orange tickets for watching Bitcoin Quest Originals.');
+        if (dailyTaskEnabled() && !watchUser() && typeof window.showToast === 'function') {
+            window.showToast('Sign in to earn XP and orange tickets for watching Timechain TV.');
         }
         if (typeof window.go === 'function') window.go('timechain-tv');
         else if (typeof location !== 'undefined') location.hash = '#timechain-tv';

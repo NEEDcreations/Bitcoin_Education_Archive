@@ -665,10 +665,10 @@ async function test(name, fn) {
         }
     });
 
-    await test('rules sha256 is unchanged at 998d7570', async function () {
+    await test('rules sha256 is pinned at 104f8444 (998d7570 plus #427 streak restore rules, rankTag/shownTag, pvpBestStreak lock)', async function () {
         const crypto = require('crypto');
         const sha = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, 'firestore.rules'))).digest('hex');
-        assert.strictEqual(sha, '998d757031fa9215f28e586bca2f31ada99b162e845788a3370cae88c9675fb8');
+        assert.strictEqual(sha, '104f84442c5349f022f859b49be8bd6dbf966e3f130772042040db24a85a55ff');
     });
 
     await test('refusal text: linked accounts are told the 7 days count from the link; others keep the old text', async function () {

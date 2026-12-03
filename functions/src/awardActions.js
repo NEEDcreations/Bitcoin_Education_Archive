@@ -605,7 +605,6 @@ function applyAward(mem, uid, data, opts) {
         };
         if (awardedU > 0) {
             user.points = (user.points || 0) + awardedU;
-            user.unclaimableXp = (user.unclaimableXp || 0) + awardedU;
             user.weeklyXP = (user.weeklyXP || 0) + awardedU;
             user.monthlyXP = (user.monthlyXP || 0) + awardedU;
             daily.unverified = usedU + awardedU;

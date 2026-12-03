@@ -203,7 +203,10 @@ service cloud.firestore {
         'explorationMilestone_75', 'explorationMilestone_100',
         'pendingLeaderboardReward',
         'experienceMode', 'pvpAlertsMuted', 'pvpPushEnabled', 'pvpPushShard',
-        'shareCardsShown'
+        'shareCardsShown',
+        // Which earned tag shows next to the name. Value shape checked in
+        // profileShapeOk; syncPublicProfile mirrors it only while it is held.
+        'shownTag'
       ];
     }
 
@@ -221,7 +224,7 @@ service cloud.firestore {
         'lastTriviaDate', 'lastPollDate', 'lastQuestDate', 'triviaStreak',
         'purpleTickets', 'blueTickets', 'pollDays',
         'chatCount', 'dmCount', 'beatsUploads', 'articlesPublished',
-        'pvpPlayed', 'ciphersSolved', 'sfHashes', 'sfBlockSolver', 'sfContributions',
+        'pvpPlayed', 'pvpBestStreak', 'ciphersSolved', 'sfHashes', 'sfBlockSolver', 'sfContributions',
         'questDays', 'plebTalkSessions', 'tctvWatchDays', 'tctvLifetimeSeconds', 'sparkCitizenCount', 'giftsSent', 'onboardingComplete',
         'lastShoutoutAt', 'predCorrect', 'predTotal', 'predLastResult',
         'flexTotals', 'flexAllDays', 'triviaCorrect', 'triviaStreakDay',
@@ -248,11 +251,15 @@ service cloud.firestore {
         'bipBreakthroughBipId', 'bipBreakthroughClaimedWeek', 'bipBreakthroughClaimedAt',
         'bipBreakthroughClaimedBipId', 'bipBadges',
         'coreContributorUntil', 'coreContributorTitle',
+        // Leaderboard rank tag (top10/top25/top50). refreshXpAllPvpRaidBoards only.
+        'rankTag',
         // Faction race end prizes (server-only; onFactionTotalsWritten awards)
         'factionRaceBadges', 'factionChampionUntil', 'factionChampionFlair',
         // Age confirmation. confirmAge18 / confirmAgeUnder18 callables only.
         'over18', 'over18ConfirmedAt', 'ageConfirmed18', 'ageConfirmed18At',
-        'ageConfirmBlocked', 'ageUnder18', 'ageUnder18At', 'guardianOk', 'guardianOkAt'
+        'ageConfirmBlocked', 'ageUnder18', 'ageUnder18At', 'guardianOk', 'guardianOkAt',
+        // One-time daily-streak restore flag (server only; RLDA-92).
+        'outageStreakRestoredAt'
       ];
     }
 
@@ -395,7 +402,7 @@ service cloud.firestore {
                         // Daily quest gating (CF)
                         'dailyAllThreeDate', 'dailyQuizDone', 'dailyTriviaDone', 'dailyPollDone',
                         // Admin / anti-fraud fields — NEVER writable by clients
-                        'isAdmin', 'role', 'admin',
+                        'isAdmin', 'role', 'admin', 'rankTag',
                         'banned', 'ban_reason', 'flagged', 'flag_reason',
                         'withdrawals_disabled', 'satsDisabled',
                         'known_ips', 'fingerprint', 'fraudScore',
@@ -465,6 +472,9 @@ service cloud.firestore {
       function profileShapeOk() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
         return changed.hasOnly(profileClientFields())
+          && (!changed.hasAny(['shownTag'])
+            || !('shownTag' in request.resource.data)
+            || request.resource.data.shownTag in ['id', 'rank', 'core', 'none'])
           && (!changed.hasAny(['username'])
             || !('username' in request.resource.data)
             || (request.resource.data.username is string
@@ -3214,6 +3224,12 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /kill_switch_rate/{docId} {
+      allow read, write: if false;
+    }
+
+    // One-time server list for the Dec 2026 daily-streak restore (RLDA-92).
+    // Admin SDK only. Clients cannot read or write. Docs expire after Dec 31.
+    match /streak_restore_qualifiers/{uid} {
       allow read, write: if false;
     }
 

@@ -367,3 +367,293 @@ function censorText(text) {
         try { _log.apply(console, arguments); } catch (e) {}
     };
 })();
+
+// ---- ID badges (server-set role chips for chat and profiles) ----
+// Source of truth: users.role / users.isAdmin / users.admin / users.coreContributorUntil.
+// Those fields are not client-writable (firestore.rules profileUpdateBlocked /
+// userProfileServerOnlyKeys). Chat and other-user views read the public_profiles
+// mirror (Admin SDK only). Never trust displayBadge, equippedBadge, artistProfile,
+// activeTitle, or client-set message fields. hasCoreContributor on a global_chat
+// message is an allowed fallback because create rules re-check coreContributorUntil.
+var ID_BADGE_CHIP_BASE = 'display:inline-block;margin-left:4px;padding:1px 6px;border-radius:8px;font-size:0.62rem;font-weight:700;vertical-align:middle;line-height:1.3;white-space:nowrap;';
+var ID_BADGE_ROLE_MAP = {
+    admin: { id: 'admin', label: 'ADMIN', title: 'Admin', style: 'background:rgba(239,68,68,0.18);border:1px solid rgba(239,68,68,0.4);color:#f87171;' },
+    administrator: { id: 'admin', label: 'ADMIN', title: 'Admin', style: 'background:rgba(239,68,68,0.18);border:1px solid rgba(239,68,68,0.4);color:#f87171;' },
+    support: { id: 'support', label: 'SUPPORT', title: 'Support', style: 'background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.4);color:#38bdf8;' },
+    staff: { id: 'staff', label: 'STAFF', title: 'Staff', style: 'background:rgba(129,140,248,0.16);border:1px solid rgba(129,140,248,0.4);color:#818cf8;' },
+    moderator: { id: 'mod', label: 'MOD', title: 'Moderator', style: 'background:rgba(45,212,191,0.16);border:1px solid rgba(45,212,191,0.4);color:#2dd4bf;' },
+    mod: { id: 'mod', label: 'MOD', title: 'Moderator', style: 'background:rgba(45,212,191,0.16);border:1px solid rgba(45,212,191,0.4);color:#2dd4bf;' },
+    artist: { id: 'artist', label: 'ARTIST', title: 'Artist', style: 'background:rgba(232,121,249,0.16);border:1px solid rgba(232,121,249,0.4);color:#e879f9;' },
+    core_contributor: { id: 'core', label: '🔧 Core Contributor', title: 'Core Contributor — BIP Breakthrough', style: 'background:rgba(247,147,26,0.18);border:1px solid rgba(247,147,26,0.35);color:#f97316;' },
+    'core contributor': { id: 'core', label: '🔧 Core Contributor', title: 'Core Contributor — BIP Breakthrough', style: 'background:rgba(247,147,26,0.18);border:1px solid rgba(247,147,26,0.35);color:#f97316;' }
+};
+var ID_BADGE_CORE = ID_BADGE_ROLE_MAP.core_contributor;
+var ID_BADGE_ADMIN = ID_BADGE_ROLE_MAP.admin;
+var ID_BADGE_ORDER = ['admin', 'support', 'staff', 'mod', 'artist', 'core', 'rank10', 'rank25', 'rank50'];
+// Leaderboard rank tags. users.rankTag is server-set from the all-time XP snapshot
+// (refreshXpAllPvpRaidBoards), mirrored to public_profiles. Never read from a client field.
+var ID_BADGE_RANK_MAP = {
+    top10: { id: 'rank10', kind: 'rank', label: 'TOP 10', title: 'Top 10 on the all-time XP leaderboard', style: 'background:rgba(250,204,21,0.18);border:1px solid rgba(250,204,21,0.5);color:#facc15;' },
+    top25: { id: 'rank25', kind: 'rank', label: 'TOP 25', title: 'Top 25 on the all-time XP leaderboard', style: 'background:rgba(203,213,225,0.16);border:1px solid rgba(203,213,225,0.45);color:#cbd5e1;' },
+    top50: { id: 'rank50', kind: 'rank', label: 'TOP 50', title: 'Top 50 on the all-time XP leaderboard', style: 'background:rgba(205,127,50,0.18);border:1px solid rgba(205,127,50,0.45);color:#e0a060;' }
+};
+var SHOWN_TAG_VALUES = ['id', 'rank', 'core', 'none'];
+
+function _idBadgeEsc(s) {
+    if (typeof escapeHtml === 'function') return escapeHtml(s);
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function _idBadgeUntilMs(until) {
+    if (until == null || until === false) return 0;
+    if (typeof until === 'number' && isFinite(until)) return until < 1e12 ? until * 1000 : until;
+    if (typeof until.toMillis === 'function') {
+        try { return until.toMillis(); } catch (e) { return 0; }
+    }
+    if (typeof until.seconds === 'number') return until.seconds * 1000;
+    var n = Date.parse(until);
+    return isNaN(n) ? 0 : n;
+}
+
+function _idBadgeRoleKeys(role) {
+    var keys = [];
+    if (role == null || role === '') return keys;
+    var list = Array.isArray(role) ? role : String(role).split(/[,|]/);
+    for (var i = 0; i < list.length; i++) {
+        var key = String(list[i] || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+        if (key === 'corecontributor') key = 'core_contributor';
+        if (key && keys.indexOf(key) === -1) keys.push(key);
+    }
+    return keys;
+}
+
+function _idBadgePickProfile(src) {
+    var out = {};
+    if (!src || typeof src !== 'object') return out;
+    if (src.role != null) out.role = src.role;
+    if (src.isAdmin != null) out.isAdmin = src.isAdmin;
+    if (src.admin != null) out.admin = src.admin;
+    if (src.coreContributorUntil != null) out.coreContributorUntil = src.coreContributorUntil;
+    if (src.rankTag != null) out.rankTag = src.rankTag;
+    if (src.shownTag != null) out.shownTag = src.shownTag;
+    return out;
+}
+
+window._idBadgesFromProfile = function(profile, extras) {
+    var src = profile || {};
+    var extra = extras || {};
+    var seen = {};
+    var badges = [];
+    function add(def) {
+        if (!def || seen[def.id]) return;
+        seen[def.id] = true;
+        badges.push(def);
+    }
+    var adminFlag = src.isAdmin === true || src.admin === true || extra.isAdminClaim === true;
+    if (adminFlag) add(ID_BADGE_ADMIN);
+    var keys = _idBadgeRoleKeys(src.role);
+    for (var i = 0; i < keys.length; i++) {
+        var def = Object.prototype.hasOwnProperty.call(ID_BADGE_ROLE_MAP, keys[i]) ? ID_BADGE_ROLE_MAP[keys[i]] : (Object.prototype.hasOwnProperty.call(ID_BADGE_ROLE_MAP, keys[i].replace(/_/g, ' ')) ? ID_BADGE_ROLE_MAP[keys[i].replace(/_/g, ' ')] : null);
+        if (def) add(def);
+    }
+    var now = typeof extra.now === 'number' ? extra.now : Date.now();
+    if (_idBadgeUntilMs(src.coreContributorUntil) > now || extra.hasCoreContributor === true) add(ID_BADGE_CORE);
+    var rank = Object.prototype.hasOwnProperty.call(ID_BADGE_RANK_MAP, src.rankTag) ? ID_BADGE_RANK_MAP[src.rankTag] : null;
+    if (rank) add(rank);
+    badges.sort(function(a, b) {
+        return ID_BADGE_ORDER.indexOf(a.id) - ID_BADGE_ORDER.indexOf(b.id);
+    });
+    return window._idBadgesApplyShown(badges, src.shownTag);
+};
+
+// shownTag is the player's pick among the tags they hold. Missing = show all they hold.
+// none hides every tag. id = role badges only. rank = the Top N tag. core = Core Contributor.
+window._idBadgesApplyShown = function(badges, shownTag) {
+    var pick = shownTag;
+    if (pick == null || pick === '') return badges;
+    if (SHOWN_TAG_VALUES.indexOf(pick) === -1 || pick === 'none') return [];
+    return badges.filter(function(b) {
+        if (pick === 'rank') return b.kind === 'rank';
+        if (pick === 'core') return b.id === 'core';
+        return b.kind !== 'rank' && b.id !== 'core';
+    });
+};
+
+window._idBadgeChipsHtml = function(badges) {
+    var list = badges || [];
+    if (!list.length) return '';
+    var html = '';
+    for (var i = 0; i < list.length; i++) {
+        var b = list[i];
+        html += '<span title="' + _idBadgeEsc(b.title || b.label) + '" style="' + ID_BADGE_CHIP_BASE + b.style + '">' + _idBadgeEsc(b.label) + '</span>';
+    }
+    return html;
+};
+
+window._idBadgeCache = window._idBadgeCache || Object.create(null);
+window._idBadgeInflight = window._idBadgeInflight || Object.create(null);
+
+window._idBadgeSeedSelf = function(uid) {
+    var picked = {};
+    try {
+        if (typeof auth !== 'undefined' && auth && auth.currentUser && auth.currentUser.uid === uid && typeof currentUser !== 'undefined' && currentUser) {
+            picked = _idBadgePickProfile(currentUser);
+        }
+        if (typeof auth !== 'undefined' && auth && auth.currentUser && auth.currentUser.uid === uid && window._isAdminClaim) {
+            picked.isAdmin = true;
+        }
+    } catch (e) {}
+    return picked;
+};
+
+window._idBadgeSlotHtml = function(uid, extras) {
+    var id = String(uid || '');
+    if (!id || id === 'nacho-bot' || id === 'system') return '';
+    var extra = extras || {};
+    var profile = window._idBadgeCache[id] || window._idBadgeSeedSelf(id);
+    if (profile && (profile.role || profile.isAdmin || profile.admin || profile.coreContributorUntil || profile.rankTag || profile.shownTag) && !window._idBadgeCache[id]) {
+        window._idBadgeCache[id] = profile;
+    }
+    var chips = window._idBadgeChipsHtml(window._idBadgesFromProfile(profile, extra));
+    var coreAttr = extra.hasCoreContributor ? ' data-id-badges-core="1"' : '';
+    return ' <span class="bq-id-badges" data-id-badges-uid="' + _idBadgeEsc(id) + '"' + coreAttr + ' style="display:inline-flex;flex-wrap:wrap;align-items:center;max-width:100%;vertical-align:middle;">' + chips + '</span>';
+};
+
+window._idBadgePaint = function(root, uid, profile, extras) {
+    if (!root || !root.querySelectorAll || !uid) return;
+    var html = window._idBadgeChipsHtml(window._idBadgesFromProfile(profile, extras));
+    var nodes = root.querySelectorAll('[data-id-badges-uid="' + String(uid).replace(/"/g, '') + '"]');
+    for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        var localExtra = Object.assign({}, extras || {});
+        if (el.getAttribute('data-id-badges-core') === '1') localExtra.hasCoreContributor = true;
+        nodes[i].innerHTML = window._idBadgeChipsHtml(window._idBadgesFromProfile(profile, localExtra));
+    }
+    return html;
+};
+
+window._idBadgeFill = function(root) {
+    if (typeof document === 'undefined') return;
+    var scope = (root && root.querySelectorAll) ? root : document;
+    var nodes = scope.querySelectorAll('[data-id-badges-uid]');
+    if (!nodes.length) return;
+    var need = [];
+    var seen = Object.create(null);
+    for (var i = 0; i < nodes.length; i++) {
+        var uid = nodes[i].getAttribute('data-id-badges-uid') || '';
+        if (!uid || uid === 'nacho-bot' || uid === 'system' || seen[uid]) continue;
+        seen[uid] = true;
+        var cached = window._idBadgeCache[uid] || window._idBadgeSeedSelf(uid);
+        if (cached && (cached === window._idBadgeCache[uid] || cached.role || cached.isAdmin || cached.admin || cached.coreContributorUntil || cached.rankTag || cached.shownTag || window._isAdminClaim)) {
+            if (!window._idBadgeCache[uid]) window._idBadgeCache[uid] = cached;
+            window._idBadgePaint(scope, uid, window._idBadgeCache[uid], {});
+            // Still refresh from public_profiles when we only have a self-seed? Skip if cached from a fetch (marked).
+            if (window._idBadgeCache[uid] && window._idBadgeCache[uid]._fromPublic) continue;
+        }
+        need.push(uid);
+    }
+    if (!need.length || typeof db === 'undefined' || !db) return;
+    need.forEach(function(uid) {
+        if (window._idBadgeInflight[uid]) return;
+        window._idBadgeInflight[uid] = true;
+        var go = function() {
+            return db.collection('public_profiles').doc(uid).get({ source: 'cache' })
+                .then(function(doc) { return (doc && doc.exists) ? doc : db.collection('public_profiles').doc(uid).get(); })
+                .catch(function() { return db.collection('public_profiles').doc(uid).get(); });
+        };
+        go().then(function(doc) {
+            window._idBadgeInflight[uid] = false;
+            var data = _idBadgePickProfile((doc && doc.exists) ? doc.data() : {});
+            data._fromPublic = true;
+            var prev = window._idBadgeCache[uid] || {};
+            window._idBadgeCache[uid] = {
+                role: data.role != null ? data.role : prev.role,
+                isAdmin: data.isAdmin === true || data.admin === true || prev.isAdmin === true || prev.admin === true,
+                admin: data.admin === true || prev.admin === true,
+                coreContributorUntil: data.coreContributorUntil != null ? data.coreContributorUntil : prev.coreContributorUntil,
+                // rankTag and shownTag come straight from the public mirror: a lost tag must clear.
+                rankTag: (doc && doc.exists) ? data.rankTag : prev.rankTag,
+                shownTag: (doc && doc.exists) ? data.shownTag : prev.shownTag,
+                _fromPublic: true
+            };
+            var scopeNow = document;
+            window._idBadgePaint(scopeNow, uid, window._idBadgeCache[uid], {});
+        }).catch(function() {
+            window._idBadgeInflight[uid] = false;
+        });
+    });
+};
+
+// ---- Tag picker (profile settings) ----
+// The player picks which earned tag shows next to their name. Options list only the
+// tags they hold. The pick is stored as users.shownTag (rules check the value shape;
+// syncPublicProfile mirrors it only while the tag is still held).
+window._shownTagOptions = function(profile, extras) {
+    var src = Object.assign({}, profile || {});
+    delete src.shownTag;
+    var held = window._idBadgesFromProfile(src, extras);
+    var ids = held.filter(function(b) { return b.kind !== 'rank' && b.id !== 'core'; });
+    var rank = held.filter(function(b) { return b.kind === 'rank'; })[0];
+    var core = held.filter(function(b) { return b.id === 'core'; })[0];
+    var out = [];
+    if (ids.length) out.push({ value: 'id', label: ids.map(function(b) { return b.label; }).join(' + '), hint: 'ID badge', badges: ids });
+    if (rank) out.push({ value: 'rank', label: rank.label, hint: 'Leaderboard rank', badges: [rank] });
+    if (core) out.push({ value: 'core', label: core.label, hint: 'Core Contributor', badges: [core] });
+    return out;
+};
+
+window._shownTagSettingsHtml = function(user) {
+    var u = user || {};
+    var opts = window._shownTagOptions(u, { isAdminClaim: window._isAdminClaim === true });
+    var cur = SHOWN_TAG_VALUES.indexOf(u.shownTag) !== -1 ? u.shownTag : 'all';
+    var wrap = 'id="shownTagCard" style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px;max-width:100%;box-sizing:border-box;"';
+    var head = '<div style="font-size:0.75rem;color:var(--text-faint);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">🏷️ Name Tag</div>';
+    if (!opts.length) {
+        return '<div ' + wrap + '>' + head + '<div style="color:var(--text-muted);font-size:0.8rem;line-height:1.45;">Earn a tag to show next to your name. Reach the Top 50 on the all-time XP leaderboard for a rank tag.</div></div>';
+    }
+    function btn(value, inner, sub) {
+        var on = cur === value;
+        return '<button type="button" data-shown-tag="' + value + '" aria-pressed="' + (on ? 'true' : 'false') + '" onclick="window.setShownTag(\'' + value + '\')" style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:8px 12px;box-sizing:border-box;text-align:left;font-family:inherit;font-size:0.85rem;color:var(--text);cursor:pointer;border-radius:10px;background:' + (on ? 'rgba(247,147,26,0.12)' : 'rgba(255,255,255,0.02)') + ';border:1px solid ' + (on ? 'var(--accent)' : 'var(--border)') + ';">' +
+            '<span style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;">' + inner + (sub ? '<span style="color:var(--text-muted);font-size:0.72rem;">' + _idBadgeEsc(sub) + '</span>' : '') + '</span>' +
+            '<span style="flex-shrink:0;color:var(--accent);font-weight:800;">' + (on ? '✓' : '') + '</span></button>';
+    }
+    var html = '<div ' + wrap + '>' + head +
+        '<div style="color:var(--text-muted);font-size:0.8rem;margin-bottom:10px;line-height:1.45;">Pick which tag shows next to your name in chat and on your profile.</div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px;">';
+    html += btn('all', '<span>Everything I have earned</span>', '');
+    opts.forEach(function(o) {
+        html += btn(o.value, window._idBadgeChipsHtml(o.badges).replace(/margin-left:4px;/g, ''), o.hint);
+    });
+    html += btn('none', '<span>No tag</span>', '');
+    html += '</div></div>';
+    return html;
+};
+
+window.setShownTag = function(value) {
+    var uid = (typeof auth !== 'undefined' && auth && auth.currentUser) ? auth.currentUser.uid : '';
+    if (!uid || auth.currentUser.isAnonymous || typeof currentUser === 'undefined' || !currentUser) return Promise.resolve(false);
+    var allowed = value === 'all' || value === 'none' || window._shownTagOptions(currentUser, { isAdminClaim: window._isAdminClaim === true }).some(function(o) { return o.value === value; });
+    if (!allowed) return Promise.resolve(false);
+    var patch = {};
+    if (value === 'all') patch.shownTag = firebase.firestore.FieldValue.delete();
+    else patch.shownTag = value;
+    var before = currentUser.shownTag;
+    if (value === 'all') delete currentUser.shownTag; else currentUser.shownTag = value;
+    function repaint() {
+        delete window._idBadgeCache[uid];
+        var card = document.getElementById('shownTagCard');
+        if (card) card.outerHTML = window._shownTagSettingsHtml(currentUser);
+        if (typeof window._idBadgeFill === 'function') window._idBadgeFill(document);
+    }
+    repaint();
+    return db.collection('users').doc(uid).update(patch).then(function() {
+        if (typeof showToast === 'function') showToast(value === 'none' ? 'Tag hidden' : 'Name tag updated');
+        return true;
+    }).catch(function() {
+        if (before == null) delete currentUser.shownTag; else currentUser.shownTag = before;
+        repaint();
+        if (typeof showToast === 'function') showToast('Could not save your tag. Try again.');
+        return false;
+    });
+};
+// ---- end ID badges ----

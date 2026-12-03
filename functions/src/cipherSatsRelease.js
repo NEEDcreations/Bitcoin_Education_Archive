@@ -14,6 +14,7 @@
 
 const faucetGuard = require('./faucetGuard');
 const payFailGuard = require('./payFailGuard');
+const monthlyBudget = require('./monthlySatsBudget');
 const { lockOwnedByClaim } = require('./cipherSatsClaim');
 
 async function failCipherClaim(deps, reserved, kind) {
@@ -36,6 +37,8 @@ async function failCipherClaim(deps, reserved, kind) {
         const addrRateSnap = await t.get(addrRateRef);
         const audit = auditSnap.exists ? (auditSnap.data() || {}) : {};
         const lock = lockSnap.exists ? (lockSnap.data() || {}) : null;
+        const monthKey = String(audit.sharedBudgetMonth || reserved.budgetMonth || '');
+        const budgetSnap = monthKey ? await t.get(monthlyBudget.budgetRef(db, monthKey)) : null;
         if (String(audit.status || '') !== 'paying') return;
         if (!lockOwnedByClaim(lock, reserved.claimId)) return;
         const nowMs = Date.now();
@@ -64,6 +67,7 @@ async function failCipherClaim(deps, reserved, kind) {
             failKind: String(kind || ''),
         }, { merge: true });
         t.delete(lockRef);
+        if (monthKey && budgetSnap) monthlyBudget.releaseIn(t, db, monthKey, budgetSnap, reserved.amount);
         // Server-only audit row (collection is denied to clients by the catch-all rule).
         const entry = payFailGuard.auditEntry({
             path: 'cipher',
@@ -85,4 +89,41 @@ async function failCipherClaim(deps, reserved, kind) {
     return result;
 }
 
-module.exports = { failCipherClaim: failCipherClaim };
+// Definite no-send restore for a reserved or paying claim (invoice failed,
+// beginCipherPay missed, or finishCipherClaim('restore')). Gives the balance,
+// the day's limit, and the monthly reservation back. No-ops if the row is
+// already paid, restored, or unknown.
+async function restoreCipherClaim(deps, reserved) {
+    const db = deps.db;
+    const admin = deps.admin;
+    const FieldValue = admin.firestore.FieldValue;
+    const lockRef = db.collection('cipher_sats_locks').doc(reserved.lockId);
+    const auditRef = db.collection('cipher_sats_payouts').doc(reserved.claimId);
+    const userRef = db.collection('users').doc(reserved.uid);
+    const playerRef = db.collection('cipher_sats_player_daily').doc(reserved.playerDayId);
+    const siteRef = db.collection('cipher_sats_site_daily').doc(reserved.day);
+    let applied = false;
+    await db.runTransaction(async (t) => {
+        applied = false;
+        const auditSnap = await t.get(auditRef);
+        const lockSnap = await t.get(lockRef);
+        const audit = auditSnap.exists ? (auditSnap.data() || {}) : {};
+        const status = String(audit.status || '');
+        const monthKey = String(audit.sharedBudgetMonth || reserved.budgetMonth || '');
+        const budgetSnap = monthKey ? await t.get(monthlyBudget.budgetRef(db, monthKey)) : null;
+        if (status === 'paid' || status === 'restored' || status === 'unknown') return;
+        if (status !== 'reserved' && status !== 'paying') return;
+        const lock = lockSnap.exists ? (lockSnap.data() || {}) : null;
+        const owns = lockOwnedByClaim(lock, reserved.claimId);
+        t.update(userRef, { cipherSatsBalance: FieldValue.increment(reserved.amount) });
+        t.set(playerRef, { amount: FieldValue.increment(-reserved.amount) }, { merge: true });
+        t.set(siteRef, { amount: FieldValue.increment(-reserved.amount) }, { merge: true });
+        t.set(auditRef, { status: 'restored', restoredAt: FieldValue.serverTimestamp() }, { merge: true });
+        if (owns) t.delete(lockRef);
+        if (monthKey && budgetSnap) monthlyBudget.releaseIn(t, db, monthKey, budgetSnap, reserved.amount);
+        applied = true;
+    });
+    return { applied: applied };
+}
+
+module.exports = { failCipherClaim: failCipherClaim, restoreCipherClaim: restoreCipherClaim };

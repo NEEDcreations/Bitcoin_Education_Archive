@@ -108,9 +108,9 @@ test('firebase config is one literal shared by both boot paths', () => {
     assert.ok(boot.indexOf('window.FIREBASE_CONFIG') !== -1);
     assert.ok(ranking.indexOf('window.FIREBASE_CONFIG') !== -1);
     assert.ok(html.indexOf('firebase-config.js?v=20261027_v2394') !== -1);
-    assert.ok(html.indexOf('firebase-config.js?v=20261027_v2394') < html.indexOf('auth-boot.js?v=20261027_v2394'));
+    assert.ok(html.indexOf('firebase-config.js?v=20261027_v2394') < html.indexOf('auth-boot.js?v=20261209_v2801'));
     assert.ok(html.indexOf('firebase-config.js?v=20261027_v2394') < html.indexOf('app-check-boot.js?v=20261029_v2426'));
-    assert.ok(html.indexOf('app-check-boot.js?v=20261029_v2426') < html.indexOf('auth-boot.js?v=20261027_v2394'));
+    assert.ok(html.indexOf('app-check-boot.js?v=20261029_v2426') < html.indexOf('auth-boot.js?v=20261209_v2801'));
     assert.ok(html.indexOf('firebase-app-check-compat.js') < html.indexOf('firebase-auth-compat.js'));
     const appCheck = fs.readFileSync(path.join(root, 'app-check-boot.js'), 'utf8');
     assert.ok(appCheck.indexOf('6Le37votAAAAAD3n0_u1uPxgcvm4XtmOEeK1Ti9j') !== -1);
@@ -127,14 +127,14 @@ test('firebase config is one literal shared by both boot paths', () => {
 });
 
 test('bundle preload is restored and the ready signal follows the bundle', () => {
-    assert.strictEqual((html.match(/bundle\.min\.js\?v=20261202_v2756/g) || []).length, 2);
+    assert.strictEqual((html.match(/bundle.min.js\?v=20261209_v2801/g) || []).length, 2);
     assert.ok(!html.includes('bundle.min.js?v=20261119_v2656'));
     assert.ok(!html.includes('bundle.min.js?v=20261119_v2635'));
     assert.ok(!html.includes('bundle.min.js?v=20261101_v2455'));
     assert.ok(!html.includes('bundle.min.js?v=20261029_v2429'));
-    assert.ok(html.indexOf('rel="preload" href="/bundle.min.js?v=20261202_v2756" as="script"') !== -1);
-    assert.ok(html.indexOf('src="/bundle.min.js?v=20261202_v2756" defer fetchpriority="high"') !== -1);
-    assert.ok(html.indexOf('bundle.min.js?v=20261202_v2756" defer') < html.indexOf('bundle-ready.js?v=20261027_v2394'));
+    assert.ok(html.indexOf('rel="preload" href="/bundle.min.js?v=20261209_v2801" as="script"') !== -1);
+    assert.ok(html.indexOf('src="/bundle.min.js?v=20261209_v2801" defer fetchpriority="high"') !== -1);
+    assert.ok(html.indexOf('bundle.min.js?v=20261209_v2801" defer') < html.indexOf('bundle-ready.js?v=20261027_v2394'));
     const ready = fs.readFileSync(path.join(root, 'bundle-ready.js'), 'utf8');
     assert.ok(ready.indexOf('_btcBundleReady = true') !== -1);
     assert.ok(ready.indexOf('btc-bundle-ready') !== -1);
