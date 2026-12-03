@@ -651,7 +651,7 @@
         var watched = watchDone();
         var watchBtn = document.getElementById('tctvWatchBtn');
         var originalsOn = window._tctvOriginals && typeof window._tctvOriginals.taskEnabled === 'function' && window._tctvOriginals.taskEnabled();
-        var taskCard = (window._tctvOriginals && window._tctvOriginals.TASK_CARD) || 'Watch 10 minutes of Bitcoin Quest Originals today to earn 100 XP and 1 OrangeTix. Only Bitcoin Quest Original videos count; other videos on Timechain TV are just for watching.';
+        var taskCard = (window._tctvOriginals && window._tctvOriginals.TASK_CARD) || 'Watch 10 minutes of Timechain TV today to earn 100 XP and 1 OrangeTix. YouTube videos and Bitcoin Quest Originals both count.';
         if (watchBtn) {
             if (!originalsOn) {
                 watchBtn.hidden = true;

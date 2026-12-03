@@ -10191,7 +10191,6 @@ function accountDeleteRowHtml(user) {
         var learnReqMet = Math.floor(progressCount(currentUser && currentUser.questsPassed)) >= 1
             || Math.floor(progressCount(currentUser && currentUser.lqPassed)) >= 1;
         var antiBotMet = tctvReqMet || learnReqMet;
-        var originalsOn = !!(window._tctvOriginals && typeof window._tctvOriginals.taskEnabled === 'function' && window._tctvOriginals.taskEnabled());
         var holdRaw = currentUser ? currentUser.satsHold : 0;
         var holdUntil = 0;
         if (holdRaw && typeof holdRaw.seconds === 'number') holdUntil = holdRaw.seconds * 1000;
@@ -10301,14 +10300,10 @@ function accountDeleteRowHtml(user) {
         var CLAIM_TCTV_SECONDS = 60;
         if (claimExempt) {
             checks.push({ na: true, met: true, label: 'Send 1 message in Chat', detail: 'N/A · account before Nov 5' });
-            checks.push({ na: true, met: true, label: originalsOn ? 'Watch Bitcoin Quest Originals' : 'Complete 1 lesson or quiz', detail: 'N/A · account before Nov 5' });
+            checks.push({ na: true, met: true, label: 'Watch Timechain TV', detail: 'N/A · account before Nov 5' });
         } else {
             checks.push({ met: chatReqMet, label: 'Send 1 message in Chat', detail: chatReqMet ? '✓ Message sent' : 'Send a short real message in Chat', go: 'openClaimChat()' });
-            if (originalsOn) {
-                checks.push({ met: antiBotMet, label: 'Watch Bitcoin Quest Originals', detail: antiBotMet ? (tctvReqMet ? ('✓ ' + CLAIM_TCTV_SECONDS + ' seconds watched') : '✓ Lesson or quiz completed') : ('Watch at least ' + CLAIM_TCTV_SECONDS + ' seconds of a Bitcoin Quest Original'), go: 'openClaimTv()' });
-            } else {
-                checks.push({ met: antiBotMet, label: 'Complete 1 lesson or quiz', detail: antiBotMet ? '✓ Lesson or quest completed' : 'Pass one learning quest or lesson', go: 'openClaimLearn()' });
-            }
+            checks.push({ met: antiBotMet, label: 'Watch Timechain TV', detail: antiBotMet ? (tctvReqMet ? ('✓ ' + CLAIM_TCTV_SECONDS + ' seconds watched') : '✓ Lesson or quiz completed') : ('Watch at least ' + CLAIM_TCTV_SECONDS + ' seconds of Timechain TV'), go: 'openClaimTv()' });
         }
         checks.forEach(function(c) {
             html += '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.05);">';
