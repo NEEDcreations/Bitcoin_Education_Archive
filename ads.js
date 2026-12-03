@@ -20,6 +20,24 @@
  * Holdout vs ads is recorded as aggregate daily-active and next-day-return
  * counts only (ads_holdout_stats/{YYYY-MM-DD}). No per-user export.
  *
+ * Weekly ad levels (Phil, Nov 25 plan; Dec 2, 7:35 PM ET: "increase our ad
+ * level"). ADS_LEVEL is the highest level that may serve.
+ *   Level 1: A-ADS Home banner (+ AdSense banners on Learn quests / arcade).
+ *   Level 2: one Google full-screen break after a finished quest, once every
+ *            third quest, never on the results screen itself.
+ * Level 2 uses exactly the same gates as every other ad (signed-in, 18+,
+ * not Kids / Classroom / Premium, not Timechain TV, not in the holdout,
+ * not geo-blocked, not on a claim / wallet / admin surface). A page can
+ * only lower the level with window.BQ_ADS_LEVEL, never raise it.
+ *
+ * Auto ads (account-level, once adsbygoogle.js?client= is injected): hide
+ * Google overlay / auto-placed nodes while chat, Learn/Apps menus, or the
+ * quest modal are open, and restore them after. hideAllSlots also removes
+ * #google_vignette, .google-auto-placed, anchor and vignette containers,
+ * and sets adsbygoogle.pauseAdRequests=1. If the signed-in account becomes
+ * Kids, Classroom, Premium, or a guest after that script has loaded, reload
+ * the page so Auto ads JS is not left running in memory.
+ *
  * Privacy choices (feat/ads-privacy-choices-1126): honor Global Privacy
  * Control and a "Your Privacy Choices" opt-out. Opted-out users get
  * AdSense non-personalized ads (requestNonPersonalizedAds=1 / npa=1) and
@@ -35,6 +53,15 @@
     'use strict';
 
     var HOLDOUT_PCT = 20;
+    // Highest weekly ad level that may serve. Level 2 = after-quest break.
+    var ADS_LEVEL = 2;
+    var AFTER_QUEST_LEVEL = 2;
+    var AFTER_QUEST_EVERY = 3;
+    var AFTER_QUEST_MIN_GAP_MS = 5 * 60 * 1000;
+    var AFTER_QUEST_DAILY_CAP = 3;
+    var AFTER_QUEST_DELAY_MS = 900;
+    var AFTER_QUEST_PENDING_MS = 10 * 60 * 1000;
+    var AFTER_QUEST_KEY = 'bq_ads_after_quest';
     var AADS_UNIT = '2463147';
     var AADS_SRC = 'https://acceptable.a-ads.com/2463147/?size=Adaptive';
     var ADSENSE_CLIENT = 'ca-pub-7244515226002177';
@@ -47,6 +74,11 @@
         'learning-quests': true,
         'proof-of-play': true,
         arcade: true
+    };
+    // Full-screen break surfaces, each with the weekly level that turns it on.
+    // Not in ALLOWED_SURFACES: no slot is ever drawn for them.
+    var BREAK_SURFACES = {
+        'after-quest': AFTER_QUEST_LEVEL
     };
     var ADSENSE_SURFACES = {
         'learning-quests': true,
@@ -182,6 +214,9 @@
     }
 
     var personalizedAdsLive = false;
+    var adsenseScriptInjected = false;
+    var AUTO_ADS_OVERLAY_SELECTOR = '#google_vignette, .google-auto-placed, ins.adsbygoogle[data-anchor-status], [data-vignette-loaded]';
+    var RESTRICTED_RELOAD_REASONS = { kids: true, classroom: true, premium: true, guest: true };
     var lastSeenGpc = false;
 
     var pendingPrivacyReload = false;
@@ -776,15 +811,50 @@
         return false;
     }
 
-    function sensitiveUiOpen() {
+    function elementLooksOpen(el) {
+        if (!el || el.hidden) return false;
+        if (el.classList && el.classList.contains('hidden')) return false;
+        if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) return false;
+        return true;
+    }
+
+    function moneySensitiveUiOpen() {
         if (typeof document === 'undefined') return false;
         var ids = ['claimModal', 'withdrawModal', 'walletModal', 'nwcModal', 'adminPanel', 'admin-panel', 'loginModal', 'usernamePrompt', 'btcClaimSessionPopup'];
         var i, el;
         for (i = 0; i < ids.length; i++) {
             el = document.getElementById(ids[i]);
-            if (el && !el.hidden && !el.classList.contains('hidden')) return true;
+            if (elementLooksOpen(el) && !(el.classList && el.classList.contains('hidden'))) return true;
         }
         return !!(document.querySelector('.bq-claim-modal:not(.hidden), .bq-wallet-modal:not(.hidden), .bq-admin-panel:not(.hidden)'));
+    }
+
+    // Chat, Learn/Apps menus, and the quiz modal. Used to hide Auto ads
+    // overlays. Reserved in-flow slots and the level-2 after-quest break
+    // still use moneySensitiveUiOpen only, so opening chat does not swap
+    // a Learn banner to A-ADS or skip the controlled break.
+    function overlaySensitiveUiOpen() {
+        if (typeof document === 'undefined') return false;
+        if (document.body && document.body.classList && document.body.classList.contains('chat-panel-open')) return true;
+        var chat = document.getElementById('chatOverlay');
+        if (chat && chat.classList && chat.classList.contains('chat-panel-open')) return true;
+        var quest = document.getElementById('questModal');
+        if (quest && elementLooksOpen(quest) && (quest.classList && quest.classList.contains('open') || (quest.style && (quest.style.display === 'flex' || quest.style.display === 'block')))) return true;
+        var createdWhenOpen = { mobileLearnMenu: true, appsMenu: true };
+        var menuIds = ['homeLearnMenu', 'mobileLearnMenu', 'homeAppsMenu', 'appsMenu'];
+        var i, menu, display;
+        for (i = 0; i < menuIds.length; i++) {
+            menu = document.getElementById(menuIds[i]);
+            if (!menu) continue;
+            if (createdWhenOpen[menuIds[i]]) return true;
+            display = menu.style && menu.style.display;
+            if (display === 'flex' || display === 'grid' || display === 'block') return true;
+        }
+        return false;
+    }
+
+    function sensitiveUiOpen() {
+        return moneySensitiveUiOpen() || overlaySensitiveUiOpen();
     }
 
     function isUserUnknown(input) {
@@ -841,6 +911,19 @@
         return !!ALLOWED_SURFACES[surface];
     }
 
+    function adsLevel() {
+        var lvl = ADS_LEVEL;
+        try {
+            var o = root && root.BQ_ADS_LEVEL;
+            if (typeof o === 'number' && isFinite(o) && o < lvl) lvl = Math.max(0, Math.floor(o));
+        } catch (e) {}
+        return lvl;
+    }
+
+    function isBreakSurface(surface) {
+        return Object.prototype.hasOwnProperty.call(BREAK_SURFACES, surface) && adsLevel() >= BREAK_SURFACES[surface];
+    }
+
     /**
      * Decide whether ads may show, and which experiment group (if any)
      * this daily-active belongs to. Guests, users without a known adult
@@ -891,7 +974,7 @@
         } else if (holdout) {
             reason = 'holdout';
             experimentGroup = 'holdout';
-        } else if (!isAllowedSurface(surface)) {
+        } else if (!isAllowedSurface(surface) && !isBreakSurface(surface)) {
             reason = 'surface';
         } else {
             show = true;
@@ -940,7 +1023,7 @@
     function adsenseAllowed(decision, input) {
         if (!decision || decision.show !== true) return false;
         if (!ADSENSE_SURFACES[decision.surface]) return false;
-        if (isSensitiveSurface(input) || sensitiveUiOpen()) return false;
+        if (isSensitiveSurface(input) || moneySensitiveUiOpen()) return false;
         input = input || {};
         var user = userForAge(input);
         if (!hasKnownAdultAge(user)) return false;
@@ -952,7 +1035,7 @@
     // AdSense fallback Learn and the arcade already use.
     function npaFallbackAllowed(decision, input) {
         if (!decision || decision.show !== true) return false;
-        if (isSensitiveSurface(input) || sensitiveUiOpen()) return false;
+        if (isSensitiveSurface(input) || moneySensitiveUiOpen()) return false;
         input = input || {};
         var user = userForAge(input);
         if (!hasKnownAdultAge(user)) return false;
@@ -1115,17 +1198,109 @@
         s.src = wanted;
         s.crossOrigin = 'anonymous';
         s.setAttribute('data-bq-adsense', '1');
+        // Needed by Google's adBreak (level 2 after-quest break). The
+        // ?client= query already names the same publisher.
+        s.setAttribute('data-ad-client', ADSENSE_CLIENT);
+        s.setAttribute('data-ad-frequency-hint', '180s');
         if (npa) s.setAttribute('data-npa', '1');
         else personalizedAdsLive = true;
+        adsenseScriptInjected = true;
         (document.head || document.documentElement).appendChild(s);
+    }
+
+    function pauseAdRequests(paused) {
+        try {
+            root.adsbygoogle = root.adsbygoogle || [];
+            root.adsbygoogle.pauseAdRequests = paused ? 1 : 0;
+        } catch (e) {}
+    }
+
+    function isRemovableAdNode(el) {
+        if (!el || !el.parentNode) return false;
+        var tag = (el.tagName || '').toLowerCase();
+        if (tag === 'html' || tag === 'body' || tag === 'head') return false;
+        return true;
+    }
+
+    function autoAdsOverlayNodes() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) return [];
+        var nodes = document.querySelectorAll(
+            AUTO_ADS_OVERLAY_SELECTOR + ', ins.adsbygoogle, iframe[src*="googlesyndication"], iframe[src*="doubleclick"], [id^="google_ads_"], [id^="aswift_"]'
+        );
+        var out = [];
+        var i;
+        for (i = 0; i < nodes.length; i++) {
+            if (isRemovableAdNode(nodes[i])) out.push(nodes[i]);
+        }
+        return out;
+    }
+
+    function hideAutoPlacedOverlays() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) return;
+        pauseAdRequests(true);
+        var nodes = document.querySelectorAll(AUTO_ADS_OVERLAY_SELECTOR);
+        var i, el;
+        for (i = 0; i < nodes.length; i++) {
+            el = nodes[i];
+            if (!isRemovableAdNode(el)) continue;
+            if (el.getAttribute && el.getAttribute('data-bq-ads-overlay-hidden') === '1') continue;
+            if (el.setAttribute) {
+                el.setAttribute('data-bq-ads-overlay-hidden', '1');
+                el.setAttribute('data-bq-ads-overlay-display', (el.style && el.style.display) || '');
+            }
+            if (el.style) el.style.display = 'none';
+        }
+    }
+
+    function restoreAutoPlacedOverlays() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) return;
+        var nodes = document.querySelectorAll('[data-bq-ads-overlay-hidden="1"]');
+        var i, el, prev;
+        for (i = 0; i < nodes.length; i++) {
+            el = nodes[i];
+            if (!el) continue;
+            prev = el.getAttribute ? el.getAttribute('data-bq-ads-overlay-display') : '';
+            if (el.style) el.style.display = prev || '';
+            if (el.removeAttribute) {
+                el.removeAttribute('data-bq-ads-overlay-hidden');
+                el.removeAttribute('data-bq-ads-overlay-display');
+            }
+        }
+        if (shouldShowAds() && !fillsBlocked()) pauseAdRequests(false);
+        else pauseAdRequests(true);
+    }
+
+    function syncOverlayAds() {
+        if (sensitiveUiOpen()) hideAutoPlacedOverlays();
+        else restoreAutoPlacedOverlays();
+    }
+
+    function adsenseLibraryLive() {
+        return !!(adsenseScriptInjected || adsenseScriptPresent() || personalizedAdsLive);
+    }
+
+    // Auto ads JS stays in memory after the script tag is removed. Reload
+    // once so Kids / Classroom / Premium / guest sessions start clean.
+    function maybeReloadForRestrictedAccount(decision) {
+        if (!decision || !RESTRICTED_RELOAD_REASONS[decision.reason]) return false;
+        if (!adsenseLibraryLive()) return false;
+        if (root && root._bqAdsRestrictedReload) return false;
+        if (typeof location === 'undefined' || !location || typeof location.reload !== 'function') return false;
+        if (root) root._bqAdsRestrictedReload = true;
+        adsenseScriptInjected = false;
+        personalizedAdsLive = false;
+        pauseAdRequests(true);
+        removeAdsenseArtifacts();
+        try { location.reload(); } catch (e) {}
+        return true;
     }
 
     function removeAdsenseArtifacts() {
         if (typeof document === 'undefined') return;
-        var nodes = document.querySelectorAll(
-            'ins.adsbygoogle, iframe[src*="googlesyndication"], iframe[src*="doubleclick"], [id^="google_ads_"], [id^="aswift_"]'
-        );
-        for (var i = 0; i < nodes.length; i++) {
+        pauseAdRequests(true);
+        var nodes = autoAdsOverlayNodes();
+        var i;
+        for (i = 0; i < nodes.length; i++) {
             if (nodes[i].parentNode) nodes[i].parentNode.removeChild(nodes[i]);
         }
         var scripts = document.querySelectorAll('script[data-bq-adsense="1"]');
@@ -1281,6 +1456,7 @@
         var decision = decide(input);
         recordDailyAggregate(decision, input && input.now, input && input.firestore);
         if (!decision.show) {
+            if (maybeReloadForRestrictedAccount(decision)) return decision;
             hideAllSlots();
             return decision;
         }
@@ -1312,7 +1488,121 @@
         } else {
             hideAllSlots();
         }
+        syncOverlayAds();
         return decision;
+    }
+
+    // ---- Level 2: one full-screen break after a finished quest ----------
+    // Nothing is drawn by us. Google's Ad Placement API (adBreak) decides
+    // whether an ad is ready. If AdSense is not approved, the script does
+    // not load, or there is no fill, nothing happens and the player sees
+    // no change. The break runs when the player closes the quest, never on
+    // the results screen, and never on Timechain TV.
+    var afterQuestPendingAt = 0;
+    var afterQuestTimer = null;
+
+    function readAfterQuestState(now) {
+        var day = etDateKey(new Date(now));
+        var st = null;
+        try { st = JSON.parse(storageGet(AFTER_QUEST_KEY) || 'null'); } catch (e) { st = null; }
+        if (!st || typeof st !== 'object' || st.day !== day) st = { day: day, n: 0, shown: 0, last: 0 };
+        st.n = Number(st.n) || 0;
+        st.shown = Number(st.shown) || 0;
+        st.last = Number(st.last) || 0;
+        return st;
+    }
+
+    function writeAfterQuestState(st) {
+        storageSet(AFTER_QUEST_KEY, JSON.stringify(st));
+    }
+
+    // A quest was submitted (graded). Counts once per quest until the
+    // player closes it. Double submits and empty quests do not count.
+    function noteQuestFinished(input) {
+        input = input || {};
+        var now = input.now != null ? Number(input.now) : Date.now();
+        var submitted = input.submitted != null ? input.submitted === true : !!(root && root._questSubmitted === true);
+        if (!submitted) return { counted: false, reason: 'not-submitted' };
+        if (afterQuestPendingAt && now - afterQuestPendingAt < AFTER_QUEST_PENDING_MS) {
+            return { counted: false, reason: 'already-counted' };
+        }
+        var st = readAfterQuestState(now);
+        st.n += 1;
+        writeAfterQuestState(st);
+        afterQuestPendingAt = now;
+        return { counted: true, n: st.n };
+    }
+
+    function afterQuestDecision(input) {
+        input = input || {};
+        var now = input.now != null ? Number(input.now) : Date.now();
+        var out = { show: false, reason: null, level: adsLevel(), surface: 'after-quest' };
+        if (!isBreakSurface('after-quest')) { out.reason = 'level'; return out; }
+        // Judge the page the player is really on (decide() below sees the
+        // synthetic after-quest surface).
+        if (isTimechainTvSurface(input)) { out.reason = 'tctv'; return out; }
+        if (isKidsSurface(input)) { out.reason = 'kids-surface'; return out; }
+        var d = decide(Object.assign({}, input, { surface: 'after-quest' }));
+        out.decision = d;
+        out.experimentGroup = d.experimentGroup;
+        if (!d.show) { out.reason = d.reason || 'surface'; return out; }
+        if (fillsBlocked(input)) { out.reason = 'geo'; return out; }
+        if (isSensitiveSurface(input) || moneySensitiveUiOpen()) { out.reason = 'sensitive'; return out; }
+        if (isTimechainTvSurface(input)) { out.reason = 'tctv'; return out; }
+        var st = readAfterQuestState(now);
+        if (st.n < 1 || st.n % AFTER_QUEST_EVERY !== 0) { out.reason = 'cadence'; return out; }
+        if (st.shown >= AFTER_QUEST_DAILY_CAP) { out.reason = 'daily-cap'; return out; }
+        if (st.last && now - st.last < AFTER_QUEST_MIN_GAP_MS) { out.reason = 'gap'; return out; }
+        out.show = true;
+        out.npa = !!d.npa;
+        return out;
+    }
+
+    function ensureAdBreakApi() {
+        if (!root) return false;
+        root.adsbygoogle = root.adsbygoogle || [];
+        if (typeof root.adBreak !== 'function') {
+            root.adBreak = root.adConfig = function (o) { root.adsbygoogle.push(o); };
+        }
+        return true;
+    }
+
+    // Runs the break if every gate passes. Returns the decision.
+    function runAfterQuestBreak(input) {
+        input = input || {};
+        var now = input.now != null ? Number(input.now) : Date.now();
+        var res = afterQuestDecision(input);
+        if (!res.show) return res;
+        var st = readAfterQuestState(now);
+        st.shown += 1;
+        st.last = now;
+        writeAfterQuestState(st);
+        try {
+            injectAdsenseScript(!!res.npa);
+            ensureAdBreakApi();
+            if (res.npa) applyNonPersonalizedAds(true);
+            root.adBreak({ type: 'next', name: 'after-quest' });
+            res.started = true;
+        } catch (e) {
+            res.started = false;
+        }
+        return res;
+    }
+
+    function onQuestClosed(input) {
+        input = input || {};
+        var now = input.now != null ? Number(input.now) : Date.now();
+        if (!afterQuestPendingAt) return null;
+        var fresh = now - afterQuestPendingAt < AFTER_QUEST_PENDING_MS;
+        afterQuestPendingAt = 0;
+        if (!fresh) return null;
+        if (input.immediate === true || typeof setTimeout !== 'function') return runAfterQuestBreak(input);
+        if (afterQuestTimer) { try { clearTimeout(afterQuestTimer); } catch (e) {} }
+        afterQuestTimer = setTimeout(function () {
+            afterQuestTimer = null;
+            try { runAfterQuestBreak({}); } catch (e2) {}
+        }, AFTER_QUEST_DELAY_MS);
+        return { scheduled: true };
     }
 
     function hookFn(obj, name, after) {
@@ -1431,17 +1721,25 @@
         hookFn(window, 'exitProofOfPlay', function () { sync(); });
         hookFn(window, 'renderLearningQuestHub', function () { sync({ surface: 'learning-quests' }); });
         hookFn(window, 'leaveTimechainTV', function () { sync(); });
+        hookFn(window, 'submitQuest', function () { noteQuestFinished(); });
+        hookFn(window, 'closeQuest', function () { onQuestClosed(); syncOverlayAds(); });
         hookFn(window, 'renderTimechainTV', function () { hideAllSlots(); });
         hookFn(window, 'renderMarketplace', function () { sync({ surface: 'marketplace' }); });
+        hookFn(window, 'toggleChatOverlay', function () { syncOverlayAds(); });
+        hookFn(window, 'closeChatOverlay', function () { syncOverlayAds(); });
+        hookFn(window, 'toggleMobileLearnMenu', function () { syncOverlayAds(); });
+        hookFn(window, 'toggleSidebarMenu', function () { syncOverlayAds(); });
+        hookFn(window, 'openMobileExploreApps', function () { syncOverlayAds(); });
         if (!window._bqAdsPopstate) {
             window._bqAdsPopstate = true;
             window.addEventListener('popstate', function () { sync(); });
         }
-        if (typeof document !== 'undefined' && document.body && !window._bqAdsMo) {
+        if (typeof document !== 'undefined' && document.body && !window._bqAdsMo && typeof MutationObserver === 'function') {
             window._bqAdsMo = new MutationObserver(function () {
                 if (document.body.classList.contains('tctv-active')) hideAllSlots();
+                syncOverlayAds();
             });
-            window._bqAdsMo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            window._bqAdsMo.observe(document.body, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
         }
     }
 
@@ -1480,6 +1778,10 @@
 
     var api = {
         HOLDOUT_PCT: HOLDOUT_PCT,
+        ADS_LEVEL: ADS_LEVEL,
+        AFTER_QUEST_EVERY: AFTER_QUEST_EVERY,
+        AFTER_QUEST_DAILY_CAP: AFTER_QUEST_DAILY_CAP,
+        AFTER_QUEST_MIN_GAP_MS: AFTER_QUEST_MIN_GAP_MS,
         AADS_UNIT: AADS_UNIT,
         AADS_SRC: AADS_SRC,
         ADSENSE_CLIENT: ADSENSE_CLIENT,
@@ -1507,12 +1809,30 @@
         currentSurface: currentSurface,
         isAllowedSurface: isAllowedSurface,
         decide: decide,
+        adsLevel: adsLevel,
+        isBreakSurface: isBreakSurface,
+        noteQuestFinished: noteQuestFinished,
+        afterQuestDecision: afterQuestDecision,
+        runAfterQuestBreak: runAfterQuestBreak,
+        onQuestClosed: onQuestClosed,
         shouldShowAds: shouldShowAds,
         aadsIframeHtml: aadsIframeHtml,
         recordDailyAggregate: recordDailyAggregate,
         incrementAggregate: incrementAggregate,
         sync: sync,
         hideAllSlots: hideAllSlots,
+        removeAdsenseArtifacts: removeAdsenseArtifacts,
+        pauseAdRequests: pauseAdRequests,
+        injectAdsenseScript: injectAdsenseScript,
+        adsenseScriptPresent: adsenseScriptPresent,
+        adsenseLibraryLive: adsenseLibraryLive,
+        sensitiveUiOpen: sensitiveUiOpen,
+        moneySensitiveUiOpen: moneySensitiveUiOpen,
+        overlaySensitiveUiOpen: overlaySensitiveUiOpen,
+        hideAutoPlacedOverlays: hideAutoPlacedOverlays,
+        restoreAutoPlacedOverlays: restoreAutoPlacedOverlays,
+        syncOverlayAds: syncOverlayAds,
+        maybeReloadForRestrictedAccount: maybeReloadForRestrictedAccount,
         hookNavigation: hookNavigation,
         boot: boot,
         OPT_OUT_KEY: OPT_OUT_KEY,
