@@ -139,6 +139,21 @@ test('search indexes FAQ questions and opens the FAQ', function () {
     assert.ok(oneTap.length && /confirm once/i.test(oneTap[0].item.a), 'one-tap tips FAQ');
     const tags = reg.searchFaq('tappable username tags');
     assert.ok(tags.length && /tappable tags/i.test(tags[0].item.a), 'username tags FAQ');
+    assert.ok(ids.indexOf('age-check') !== -1 && ids.indexOf('busy-rewards') !== -1 && ids.indexOf('tctv-pot') !== -1, 'new FAQ items');
+    const signup = reg.searchFaq('Do I need to sign up');
+    assert.ok(signup.length && /does not award XP/i.test(signup[0].item.a), 'guest XP FAQ');
+    const claim = reg.searchFaq('How do I claim sats');
+    assert.ok(claim.length && /18 or older/i.test(claim[0].item.a) && /Quick age check/i.test(claim[0].item.a), '18+ claim FAQ');
+    const tctv = reg.searchFaq('What is Timechain TV');
+    assert.ok(tctv.length && /once per Eastern day/i.test(tctv[0].item.a), 'TCTV daily task FAQ');
+    assert.ok(tctv.length && /pot of sats count hosted Bitcoin Quest Originals only/i.test(tctv[0].item.a), 'TCTV pot and badges Originals FAQ');
+    assert.ok(tctv.length && !/YouTube videos on Timechain TV do not count toward that task/i.test(tctv[0].item.a), 'daily task wording is not Originals-only');
+    const pot = reg.searchFaq('pot of sats');
+    assert.ok(pot.length && /Your Share/i.test(pot[0].item.a), 'pot FAQ');
+    const ageFaq = reg.searchFaq('Quick age check');
+    assert.ok(ageFaq.length && /I\'m 18 or older|I'm 18 or older/i.test(ageFaq[0].item.a), 'age check FAQ');
+    const busy = reg.searchFaq('Busy right now');
+    assert.ok(busy.length && /Keep exploring/i.test(busy[0].item.a), 'busy rewards FAQ');
     assert.ok(typeof reg.searchFaq === 'function');
 });
 

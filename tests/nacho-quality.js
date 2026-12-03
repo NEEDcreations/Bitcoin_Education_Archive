@@ -949,6 +949,11 @@ const CASES = [
     }
     wording('app-ln-withdraw', /15,000/, /21,000|7 days|10 topics|1,000 unclaimed/);
     wording('app-sats-claim', /7 days/, /budget|100,?000/);
+    wording('app-sats-claim', /18 or older|Quick age check/, /budget|100,?000/);
+    wording('app-tctv-what', /pot of sats/, /YouTube videos do not count toward that task/);
+    wording('app-age-check-what', /Quick age check/, null);
+    wording('app-busy-rewards-what', /Busy right now|rewards are busy/, null);
+    wording('app-tctv-pot-what', /Bitcoin Quest Originals/, null);
     wording('app-favor-exact', /epoch/, /budget/);
     wording('app-favor-rounds', /21,000/, /budget/);
     wording('app-safety-inapp', /seed phrase[\s\S]*financial, legal, or tax advice/, null);
@@ -1000,7 +1005,7 @@ const CASES = [
             if (/^What is .+ in Bitcoin Quest\?$/.test(phrase)) kbFail.push('generic what-is ' + phrase);
         });
     });
-    if ((byCat.app || 0) !== 197) kbFail.push('app count ' + byCat.app);
+    if ((byCat.app || 0) !== 203) kbFail.push('app count ' + byCat.app);
     if (logic.kbEntries().length < 1000) kbFail.push('count ' + logic.kbEntries().length);
     if ((byCat['crypto-steer'] || 0) < 50) kbFail.push('steer ' + byCat['crypto-steer']);
     if (kbFail.length) {
