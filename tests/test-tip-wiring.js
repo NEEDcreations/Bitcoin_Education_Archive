@@ -429,6 +429,8 @@ function gcCode() {
         GC.slice(GC.indexOf('function esc(s)'), GC.indexOf('\n', GC.indexOf('function esc(s)'))) + '\n' +
         GC.slice(GC.indexOf('var GC_ID_RE'), GC.indexOf('\n', GC.indexOf('var GC_ID_RE'))) + '\n' +
         GC.slice(GC.indexOf('function gcIdOk('), GC.indexOf('window._gcBindActions')) + '\n' +
+        H.sliceFunction(GC, 'function _djBarPlaceholderHtml(') + '\n' +
+        H.sliceFunction(GC, 'function _djNowPlayingSlotHtml(') + '\n' +
         H.sliceFunction(GC, 'function showDJBar(') + '\n' +
         H.sliceFunction(GC, 'function hideDJBar(') + '\n';
     const a = GC.indexOf(HOOK_HEAD);

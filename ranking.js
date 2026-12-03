@@ -6724,7 +6724,7 @@ var LbPrefix = (function () {
         DEBOUNCE_MS: 150,
         FETCH: 12,
         SHOW: 8,
-        VISIBLE: 10,
+        VISIBLE: 25,
         CAP: 50,
         normalizePrefix: normalizePrefix,
         prefixOk: prefixOk,
@@ -6735,7 +6735,7 @@ var LbPrefix = (function () {
 })();
 window.LbPrefix = LbPrefix;
 
-// Top 10 paint now. Ranks 11–50 stay as HTML until the expand control runs.
+// Top 25 paint now. Ranks 26–50 append in idle/timeout batches so first paint stays short.
 var _lbMoreHtml = {};
 var _lbMoreSeq = 0;
 
@@ -6775,14 +6775,74 @@ window._lbExpand = function (btn) {
 function _lbSplitRows(rows, render) {
     var capped = _lbCapRows(rows);
     var head = '';
-    var rest = '';
+    var restRows = [];
     for (var i = 0; i < capped.length; i++) {
-        var piece = render(capped[i], i);
-        if (i < LbPrefix.VISIBLE) head += piece;
-        else rest += piece;
+        if (i < LbPrefix.VISIBLE) head += render(capped[i], i);
+        else restRows.push({ row: capped[i], index: i });
     }
-    return { html: head, rest: rest, total: capped.length };
+    return { html: head, rest: '', restRows: restRows, total: capped.length };
 }
+
+var _lbRestQueue = [];
+var _lbRestKick = null;
+
+function _lbEnqueueRest(listId, restRows, render) {
+    if (!listId || !restRows || !restRows.length || typeof render !== 'function') return;
+    _lbRestQueue = _lbRestQueue.filter(function (job) { return job.listId !== listId; });
+    _lbRestQueue.push({ listId: listId, restRows: restRows, render: render, i: 0 });
+}
+
+function _lbRestMarker(listId, split, render) {
+    if (!split || !split.restRows || !split.restRows.length) return '';
+    _lbEnqueueRest(listId, split.restRows, render);
+    return '<div data-lb-rest-end="' + listId + '"></div>';
+}
+
+function _lbIdle(fn) {
+    if (typeof requestIdleCallback === 'function') {
+        return requestIdleCallback(fn, { timeout: 200 });
+    }
+    return setTimeout(function () { fn({ timeRemaining: function () { return 0; } }); }, 0);
+}
+
+function _lbKickRestPaint() {
+    if (_lbRestKick || !_lbRestQueue.length) return;
+    _lbRestKick = _lbIdle(function (deadline) {
+        _lbRestKick = null;
+        var batch = 10;
+        var loops = 0;
+        while (_lbRestQueue.length && loops < 8) {
+            loops++;
+            var job = _lbRestQueue[0];
+            var list = document.getElementById(job.listId);
+            if (!list) { _lbRestQueue.shift(); continue; }
+            var anchor = list.querySelector('[data-lb-rest-end="' + job.listId + '"]');
+            var html = '';
+            var n = 0;
+            while (job.i < job.restRows.length && n < batch) {
+                var item = job.restRows[job.i++];
+                html += job.render(item.row, item.index);
+                n++;
+            }
+            if (html) {
+                var holder = document.createElement('div');
+                holder.innerHTML = html;
+                var parent = anchor && anchor.parentNode ? anchor.parentNode : list;
+                while (holder.firstChild) {
+                    if (anchor) parent.insertBefore(holder.firstChild, anchor);
+                    else parent.appendChild(holder.firstChild);
+                }
+            }
+            if (job.i >= job.restRows.length) {
+                if (anchor && anchor.parentNode) anchor.parentNode.removeChild(anchor);
+                _lbRestQueue.shift();
+            }
+            if (deadline && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() < 6) break;
+        }
+        if (_lbRestQueue.length) _lbKickRestPaint();
+    });
+}
+window._lbKickRestPaint = _lbKickRestPaint;
 
 // Exact rank on one board. One callable, never a full board read.
 // The fourth board in this panel is Daily Streaks (All-Time / Current).
@@ -7870,15 +7930,31 @@ function _lbXpRowHtml(d, period, index) {
 function _lbXpRowsHtml(allUsers, period) {
     var ranked = [];
     (allUsers || []).forEach(function (d) { if (d && !d._you) ranked.push(d); });
-    var split = _lbSplitRows(ranked, function (d, i) { return _lbXpRowHtml(d, period, i); });
+    var _xpRender = function (d, i) { return _lbXpRowHtml(d, period, i); };
+    var split = _lbSplitRows(ranked, _xpRender);
     var html = split.html;
-    if (split.rest) html += _lbMoreButton(_lbStashMore(split.rest), split.total, 'players');
+    html += _lbRestMarker('lbXpList', split, _xpRender);
     var you = _lbYouOutside(ranked, period);
     if (you) html += _lbXpRowHtml(you, period, ranked.length);
     if (!ranked.length && !you) {
         html += '<div style="padding:12px;text-align:center;color:var(--text-faint);font-size:0.85rem;">No rankings yet.</div>';
     }
     return html;
+}
+
+function _lbBadgeShellHtml() {
+    // Public catalog / skeleton must paint even when auth or the snapshot is
+    // still waiting. Ranks fill in later when getBadgeHTML has earned data.
+    var inner = '';
+    if (typeof getBadgeHTML === 'function') {
+        try { inner = getBadgeHTML() || ''; } catch (e) { inner = ''; }
+    }
+    if (!inner) {
+        var sk = '';
+        for (var i = 0; i < 12; i++) sk += '<div class="badge-skel" style="height:72px;border-radius:10px;background:var(--border,#333);opacity:0.35;"></div>';
+        inner = '<div class="badges-grid" style="min-height:120px;display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px;">' + sk + '</div>';
+    }
+    return '<div class="lb-levels" id="lbBadgesSlot"><h4>Your Badges</h4>' + inner + '</div>';
 }
 
 async function toggleLeaderboard() {
@@ -7916,9 +7992,10 @@ async function toggleLeaderboard() {
     var _lbEarlyPeriod = window._lbPeriod || 'alltime';
     var _lbEarlyDoc = _lbSnapRead(_lbBoardSpec(_lbEarlyPeriod).docId);
     if (_lbEarlyDoc) {
-        lb.innerHTML = '<div class="lb-header"><h3>🏆 Leaderboard</h3></div><div class="lb-list" id="lbXpList">' + _lbXpRowsHtml(_lbUsersFromSnap(_lbEarlyDoc, _lbEarlyPeriod), _lbEarlyPeriod) + '</div>';
+        lb.innerHTML = '<div class="lb-header"><h3>🏆 Leaderboard</h3></div><div class="lb-list" id="lbXpList">' + _lbXpRowsHtml(_lbUsersFromSnap(_lbEarlyDoc, _lbEarlyPeriod), _lbEarlyPeriod) + '</div>' + _lbBadgeShellHtml();
+        _lbKickRestPaint();
     } else {
-        lb.innerHTML = '<div style="padding:20px;text-align:center;color:#475569;">Loading leaderboard...</div>';
+        lb.innerHTML = '<div class="lb-header"><h3>🏆 Leaderboard</h3></div><div class="lb-list" id="lbXpList" style="padding:20px;text-align:center;color:#475569;">Loading leaderboard...</div>' + _lbBadgeShellHtml();
     }
     lb.classList.add('open');
     if (fab) fab.style.display = 'none';
@@ -7961,7 +8038,11 @@ async function toggleLeaderboard() {
         if (!_lbHasCache) {
             await _lbAuthReady(15000);
             if (!((typeof auth !== 'undefined' && auth && auth.currentUser) || (window.auth && window.auth.currentUser))) {
-                lb.innerHTML = '<div style="padding:20px;text-align:center;color:#f97316;">Sign-in is still finishing. <button type="button" onclick="toggleLeaderboard()" style="margin-left:8px;padding:6px 12px;background:var(--accent,#f7931a);color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-family:inherit;">Try again</button></div>';
+                // Keep the badge catalog visible; only the list waits on sign-in.
+                var _lbWaitList = document.getElementById('lbXpList');
+                var _lbWaitMsg = '<div style="padding:20px;text-align:center;color:#f97316;">Sign-in is still finishing. <button type="button" onclick="toggleLeaderboard()" style="margin-left:8px;padding:6px 12px;background:var(--accent,#f7931a);color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-family:inherit;">Try again</button></div>';
+                if (_lbWaitList) _lbWaitList.innerHTML = _lbWaitMsg;
+                else if (!document.getElementById('lbBadgesSlot')) lb.innerHTML = _lbWaitMsg + _lbBadgeShellHtml();
                 return;
             }
         }
@@ -7995,9 +8076,7 @@ async function toggleLeaderboard() {
         html += '</div>';
 
         // Badges section
-        if (typeof getBadgeHTML === 'function') {
-            html += '<div class="lb-levels"><h4>Your Badges</h4>' + getBadgeHTML() + '</div>';
-        }
+        html += _lbBadgeShellHtml();
 
         // Daily Streaks — directly above the Quest list. One cached stats doc.
         html += '<div id="streakBoard" class="streak-board"><div class="streak-lb-loading">Loading Daily Streaks...</div></div>';
@@ -8027,14 +8106,24 @@ async function toggleLeaderboard() {
         html += '</div>';
 
         lb.innerHTML = html;
+        _lbKickRestPaint();
 
-        // Load PVP leaderboard data asynchronously (must be after innerHTML so DOM element exists)
-        _loadStreakLeaderboard();
-        _loadQuestLeaderboard();
-        _loadPredictorLeaderboard();
-        _loadPVPLeaderboard();
-        _lbRankReplayAll();
-        _lbSharePrewarm();
+        // Secondary boards, badges, rank replay and share prewarm are below the
+        // first paint of the XP list. Run them on idle so open stays responsive.
+        var _lbAfterPaint = function () {
+            var badgeSlot = document.getElementById('lbBadgesSlot');
+            if (badgeSlot && typeof getBadgeHTML === 'function' && badgeSlot.childNodes.length <= 1) {
+                badgeSlot.innerHTML = '<h4>Your Badges</h4>' + getBadgeHTML();
+            }
+            _loadStreakLeaderboard();
+            _loadQuestLeaderboard();
+            _loadPredictorLeaderboard();
+            _loadPVPLeaderboard();
+            _lbRankReplayAll();
+            _lbSharePrewarm();
+        };
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(_lbAfterPaint, { timeout: 400 });
+        else setTimeout(_lbAfterPaint, 0);
         if (_lbCachedDoc && !_lbFresh) {
             var _lbPaintPeriod = _lbPeriod;
             _lbSnapFetch(_lbSpec.key).then(function (next) {
@@ -8044,6 +8133,7 @@ async function toggleLeaderboard() {
                 if ((window._lbPeriod || 'alltime') !== _lbPaintPeriod) return;
                 if (Number(next.updatedAt) === Number(_lbCachedDoc.updatedAt)) return;
                 list.innerHTML = _lbXpRowsHtml(_lbUsersFromSnap(next, _lbPaintPeriod), _lbPaintPeriod);
+                _lbKickRestPaint();
             }).catch(function () {});
         }
     } catch(e) {
@@ -8342,7 +8432,7 @@ function _renderPredictorBoard() {
         html += '<div style="text-align:center;color:var(--text-faint);font-size:0.8rem;padding:12px 0;">' + (predSkipped ? 'Nobody has ' + LB_PCT_MIN_ATTEMPTS + ' or more predictions yet.' : 'No Questers have qualified yet.') + '</div>';
     } else {
         var myUid = (typeof auth !== 'undefined' && auth.currentUser) ? auth.currentUser.uid : '';
-        var predSplit = _lbSplitRows(predSorted, function (entry) {
+        var predRender = function (entry, i) {
             var rank = entry.rank || 0;
             var medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : '#' + rank;
             var correctN = Number(entry.correct) || 0;
@@ -8366,12 +8456,14 @@ function _renderPredictorBoard() {
                 '<span class="lb-name">' + peerTag + '<span' + predNameAttrs + '>' + name + '</span></span>' +
                 '<span class="lb-score pred-score">' + pctN + '%<span class="pred-score-frac">' + correctN + '/' + totalN + '</span></span>' +
             '</div>';
-        });
+        };
+        var predSplit = _lbSplitRows(predSorted, predRender);
         html += predSplit.html;
-        if (predSplit.rest) html += _lbMoreButton(_lbStashMore(predSplit.rest), predSplit.total, 'predictors');
+        html += _lbRestMarker('predictorLeaderboardList', predSplit, predRender);
     }
     html += '</div><p id="predLbProgress" style="margin:8px 0 0;font-size:0.75rem;line-height:1.4;color:var(--text-muted);"></p>';
     root.innerHTML = html;
+    _lbKickRestPaint();
     if (typeof window.patchBlankProfileNames === 'function') window.patchBlankProfileNames(root);
     if (typeof _lbRankReplay === 'function') _lbRankReplay('predict');
     _predLbBindInfo();
@@ -8448,7 +8540,7 @@ function _renderStreakBoard() {
         html += '<div class="streak-lb-empty">' + (period === 'current' ? 'No streaks still going.' : 'No streaks yet.') + '</div>';
     } else {
         var myName = (typeof currentUser !== 'undefined' && currentUser && currentUser.username) ? String(currentUser.username).trim().toLowerCase() : '';
-        var streakSplit = _lbSplitRows(rows, function (entry) {
+        var streakRender = function (entry, i) {
             var rank = entry.rank || 0;
             var medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : '#' + rank;
             var rawName = entry.username || '';
@@ -8465,12 +8557,14 @@ function _renderStreakBoard() {
                 '<span class="lb-name">' + name + '</span>' +
                 '<span class="lb-score">🔥 ' + (Number(entry.streak) || 0) + '</span>' +
             '</div>';
-        });
+        };
+        var streakSplit = _lbSplitRows(rows, streakRender);
         html += streakSplit.html;
-        if (streakSplit.rest) html += _lbMoreButton(_lbStashMore(streakSplit.rest), streakSplit.total, 'streaks');
+        html += _lbRestMarker('streakLeaderboardList', streakSplit, streakRender);
     }
     html += '</div>';
     root.innerHTML = html;
+    _lbKickRestPaint();
     if (typeof window.patchBlankProfileNames === 'function') window.patchBlankProfileNames(root);
     if (typeof _lbRankReplay === 'function') _lbRankReplay('streak');
     if (typeof _lbSharePrewarm === 'function') _lbSharePrewarm();
@@ -8562,7 +8656,7 @@ function _renderQuestBoard() {
         html += '<div class="quest-lb-empty">Nobody has qualified yet.</div>';
     } else {
         var myName = (typeof currentUser !== 'undefined' && currentUser && currentUser.username) ? String(currentUser.username).trim().toLowerCase() : '';
-        var questSplit = _lbSplitRows(questSorted, function (entry) {
+        var questRender = function (entry, i) {
             var rank = entry.rank || 0;
             var medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : '#' + rank;
             var rawName = entry.username || '';
@@ -8585,12 +8679,14 @@ function _renderQuestBoard() {
                 '<span class="lb-name">' + name + '</span>' +
                 '<span class="lb-score" title="Pass rate">' + passes + ' · ' + pct + '%</span>' +
             '</div>';
-        });
+        };
+        var questSplit = _lbSplitRows(questSorted, questRender);
         html += questSplit.html;
-        if (questSplit.rest) html += _lbMoreButton(_lbStashMore(questSplit.rest), questSplit.total, 'questers');
+        html += _lbRestMarker('questLeaderboardList', questSplit, questRender);
     }
     html += '</div>';
     root.innerHTML = html;
+    _lbKickRestPaint();
     if (typeof window.patchBlankProfileNames === 'function') window.patchBlankProfileNames(root);
     if (typeof _lbRankReplay === 'function') _lbRankReplay('quest');
     if (typeof _lbSharePrewarm === 'function') _lbSharePrewarm();
@@ -8649,7 +8745,7 @@ function _renderPvpSnapshot(container, doc) {
     }
     var seenMe = false;
     var pvpHead = _lbSortToggleHtml('pvp', 'Wins', 'Win %') + _lbPctFilterNote('pvp', pvpMode, pvpSorted.length, pvpSkipped);
-    var pvpSplit = _lbSplitRows(pvpSorted, function (p) {
+    var pvpRender = function (p, i) {
         var rank = p.rank || 0;
         var wins = p.wins || 0;
         var losses = p.losses || 0;
@@ -8670,9 +8766,10 @@ function _renderPvpSnapshot(container, doc) {
             '<span class="lb-score">' + record + '</span>' +
             '<span data-lb-tip="1" onclick="event.stopPropagation();if(window._tipFromEl)_tipFromEl(this)" data-tip-action="' + _pvpTipData + '" style="cursor:pointer;font-size:0.75rem;color:#eab308;margin-left:6px;flex-shrink:0;" title="Tip ' + name + '">⚡</span>' +
             '</div>';
-    });
+    };
+    var pvpSplit = _lbSplitRows(pvpSorted, pvpRender);
     var pvpHtml = pvpHead + pvpSplit.html;
-    if (pvpSplit.rest) pvpHtml += _lbMoreButton(_lbStashMore(pvpSplit.rest), pvpSplit.total, 'players');
+    pvpHtml += _lbRestMarker('pvpLeaderboardList', pvpSplit, pvpRender);
     if (!seenMe && currentUser && ((currentUser.pvpWins || 0) + (currentUser.pvpLosses || 0)) > 0) {
         var mine = LbPrefix.pvpRecordText(currentUser.pvpWins, currentUser.pvpLosses);
         pvpHtml += '<div class="lb-row lb-me" style="cursor:default;">' +
@@ -8683,6 +8780,7 @@ function _renderPvpSnapshot(container, doc) {
             '</div>';
     }
     container.innerHTML = pvpHtml || '<div style="text-align:center;color:var(--text-faint);font-size:0.8rem;padding:12px 0;">No PVP battles yet!</div>';
+    _lbKickRestPaint();
     if (typeof _lbSharePrewarm === 'function') _lbSharePrewarm();
 }
 

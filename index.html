@@ -502,6 +502,13 @@
 
         /* Leaderboard */
         #leaderboard { display: none; position: fixed; right: 20px; bottom: 20px; width: 340px; max-height: 70vh; background: var(--bg-side); border: 1px solid var(--border); border-radius: 16px; z-index: 300000; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.5); transition: 0.3s; }
+        /* Tier sheet must sit above #leaderboard (z-index 300000) so the
+           loading card and Share button cannot cover Diamond / Platinum. */
+        #badgeTierModal { z-index: 310000 !important; }
+        body.bq-tier-modal-open #leaderboard { visibility: hidden !important; pointer-events: none !important; }
+        /* Silver medal color stays #c0c7d1 on the icon; label text is darkened
+           on light cards to at least 4.5:1. Dark theme keeps the medal colour. */
+        [data-theme="light"] #badgeTierModal .btm-row:nth-child(2) .btm-name { color: #4b5563; }
         #leaderboard.open { display: block; animation: fadeSlideIn 0.3s ease-out; }
         #leaderboard.minimized { max-height: 48px; overflow: hidden; border-radius: 24px; width: auto; cursor: pointer; }
         .lb-min-bar { display: none; padding: 12px 18px; font-size: 0.85rem; font-weight: 700; color: var(--accent); text-align: center; }
@@ -1271,8 +1278,10 @@
     .mobile-bar .bq-brand-logo { width:30px; height:30px; }
     [data-theme="dark"] .bq-brand-logo, body:not([data-theme]) .bq-brand-logo, .oled-theme .bq-brand-logo { filter:drop-shadow(0 0 1px rgba(255,255,255,0.22)) drop-shadow(0 0 3px rgba(255,255,255,0.12)); }
     [data-theme="light"] .bq-brand-logo { filter:none; }
-    .mobile-bar .mobile-brand-home { font-size:0.55rem; font-weight:800; letter-spacing:0.14em; color:var(--text-muted); line-height:1; margin-top:2px; }
+    .mobile-bar .mobile-brand-home { font-size:12px; font-weight:800; letter-spacing:0.14em; color:var(--text-muted); line-height:1; margin-top:2px; }
     .mobile-bar .mobile-tools { flex:0 0 auto; display:flex; flex-direction:column; align-items:flex-end; gap:3px; min-width:0; }
+    .mobile-bar .mobile-tools button { min-width:44px; min-height:44px; box-sizing:border-box; }
+    .mobile-bar #mobileThemeBtn { width:44px; height:44px; }
     .mobile-bar h2 { letter-spacing:0; font-size:clamp(11px, 3.1vw, 0.85rem); line-height:1.05; }
     .mobile-bar h2 span { display:block; }
     @media (max-width: 380px) { .mobile-bar h2 { font-size:clamp(10px, 3.2vw, 0.72rem); letter-spacing:0; } }
@@ -1550,9 +1559,9 @@
         <div class="mobile-tools">
             <span id="mobileUserInfo" style="font-size:0.65rem;color:var(--text-muted);cursor:pointer;display:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;"><span id="mobileUserLabel"></span></span>
             <div style="display:flex;align-items:center;gap:4px;">
-                <button onclick="toggleMenu()" style="background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:8px;font-size:0.8rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;touch-action:manipulation;">☰ Topics</button>
+                <button onclick="toggleMenu()" style="background:var(--accent);color:#fff;border:none;padding:8px 12px;min-width:44px;min-height:44px;box-sizing:border-box;border-radius:8px;font-size:0.8rem;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;touch-action:manipulation;">☰ Topics</button>
                 <button id="headerSearchBtn" type="button" aria-label="Search" onclick="var _so=document.getElementById('searchOverlay');_so.setAttribute('data-open','1');_so.style.display='flex';document.getElementById('searchOverlayInput').focus();" style="background:none;border:1px solid var(--border);color:var(--text-dim);width:44px;height:44px;min-width:44px;min-height:44px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.1rem;cursor:pointer;flex-shrink:0;">🔍</button>
-                <button onclick="toggleTheme()" id="mobileThemeBtn" style="background:none;border:1px solid var(--border);color:var(--text-dim);width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.1rem;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;flex-shrink:0;" title="Light/Dark mode"><script>document.write(localStorage.getItem('theme')==='light'?'☀️':'🌙')</script></button>
+                <button onclick="toggleTheme()" id="mobileThemeBtn" style="background:none;border:1px solid var(--border);color:var(--text-dim);width:44px;height:44px;min-width:44px;min-height:44px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.1rem;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;flex-shrink:0;" title="Light/Dark mode"><script>document.write(localStorage.getItem('theme')==='light'?'☀️':'🌙')</script></button>
             </div>
         </div>
     </div>

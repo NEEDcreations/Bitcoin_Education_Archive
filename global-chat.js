@@ -495,6 +495,26 @@ window.switchChatTab = function(tab) {
 };
 
 // ---- Global Chat ----
+function _djBarPlaceholderHtml() {
+    return '<div style="height:16px;width:55%;max-width:220px;border-radius:4px;background:rgba(99,102,241,0.15);margin-bottom:8px;"></div>' +
+        '<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px;">' +
+            '<div style="width:40px;height:40px;border-radius:8px;background:rgba(99,102,241,0.2);flex-shrink:0;"></div>' +
+            '<div style="flex:1;min-width:0;">' +
+                '<div style="height:14px;width:70%;border-radius:4px;background:rgba(255,255,255,0.08);margin-bottom:6px;"></div>' +
+                '<div style="height:10px;width:40%;border-radius:4px;background:rgba(255,255,255,0.06);"></div>' +
+                '<div id="djNowPlayingTags" style="min-height:22px;"></div>' +
+            '</div>' +
+        '</div>' +
+        '<div style="min-height:32px;"></div>';
+}
+function _djNowPlayingSlotHtml() {
+    // Reserve the always-on DJ / Nacho Radio bar so #globalChatMessages does not
+    // jump when showDJBar inserts it after the first paint (chat CLS 0.124).
+    return '<div id="djNowPlaying" style="position:relative;z-index:5;background:#0a0a0f;border:1px solid rgba(99,102,241,0.3);border-radius:12px;padding:10px 14px;margin-bottom:8px;flex-shrink:0;min-height:180px;box-sizing:border-box;">' +
+        _djBarPlaceholderHtml() +
+        '</div>';
+}
+
 function renderGlobalChat() {
     var content = document.getElementById('chatContent');
     if (!content) return;
@@ -503,6 +523,7 @@ function renderGlobalChat() {
     var hasUsername = typeof currentUser !== 'undefined' && currentUser && currentUser.username;
 
     content.innerHTML =
+        _djNowPlayingSlotHtml() +
         '<div id="globalChatMessages" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 16px;display:flex;flex-direction:column;gap:6px;min-height:0;">' +
             '<div style="text-align:center;padding:20px;color:var(--text-faint);font-size:0.75rem;">Loading chat...</div>' +
         '</div>' +
@@ -2376,6 +2397,7 @@ function renderOverlayChat() {
     }
 
     body.innerHTML = tabHtml +
+        _djNowPlayingSlotHtml() +
         '<div id="globalChatMessages" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 14px;display:flex;flex-direction:column;gap:6px;min-height:0;">' +
             '<div style="text-align:center;padding:20px;color:var(--text-faint);font-size:0.75rem;">Loading chat...</div>' +
         '</div>' +
@@ -3988,12 +4010,12 @@ function showDJBar(d) {
     if (!bar) {
         bar = document.createElement('div');
         bar.id = 'djNowPlaying';
-        bar.style.cssText = 'position:relative;z-index:5;background:#0a0a0f;border:1px solid rgba(99,102,241,0.3);border-radius:12px;padding:10px 14px;margin-bottom:8px;flex-shrink:0;';
         // Insert before the messages container, not inside it
         var chatPanel = container.parentElement;
         if (chatPanel) chatPanel.insertBefore(bar, container);
         else container.insertBefore(bar, container.firstChild);
     }
+    bar.style.cssText = 'position:relative;z-index:5;background:#0a0a0f;border:1px solid rgba(99,102,241,0.3);border-radius:12px;padding:10px 14px;margin-bottom:8px;flex-shrink:0;min-height:180px;box-sizing:border-box;';
     var myUid = auth && auth.currentUser ? auth.currentUser.uid : null;
     var isDJ = d.djUid === myUid;
     var isNacho = d.djUid === 'nacho-dj' || d.isNachoDJ === true;
@@ -4039,11 +4061,11 @@ function showDJBar(d) {
             '<div style="flex:1;min-width:0;">' +
                 '<div style="font-size:0.85rem;color:var(--heading,#fff);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">♫ ' + esc(d.trackTitle) + '</div>' +
                 '<div style="font-size:0.72rem;color:var(--text-muted);">' + artistHtml + '</div>' +
-                '<div id="djNowPlayingTags"></div>' +
+                '<div id="djNowPlayingTags" style="min-height:22px;"></div>' +
             '</div>' +
         '</div>' +
         // Row 3: Action buttons
-        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:64px;">' +
             djActionBtn +
             (_trackIdOk ? '<button data-dj-tip="1"' + (_artistUidOk ? ' data-gc-action="profile" data-id="' + esc(String(d.artistUid)) + '"' : '') + ' style="padding:5px 10px;background:rgba(247,147,26,0.08);border:1px solid rgba(247,147,26,0.25);border-radius:8px;color:var(--accent);font-size:0.7rem;font-weight:700;cursor:pointer;font-family:inherit;">⚡ Tip Artist</button>' : '') +
             tipBtn +
@@ -4075,7 +4097,15 @@ if (typeof window._bqDJBarTipPending === 'function') {
 
 function hideDJBar() {
     var bar = document.getElementById('djNowPlaying');
-    if (bar) { bar.remove(); }
+    // Keep the reserved slot so hiding the bar does not collapse #globalChatMessages.
+    if (bar) {
+        bar.removeAttribute('data-audio-url');
+        bar.removeAttribute('data-playback-time');
+        bar.removeAttribute('data-is-nacho');
+        bar.removeAttribute('data-track-started-at');
+        bar.style.cssText = 'position:relative;z-index:5;background:#0a0a0f;border:1px solid rgba(99,102,241,0.3);border-radius:12px;padding:10px 14px;margin-bottom:8px;flex-shrink:0;min-height:180px;box-sizing:border-box;';
+        bar.innerHTML = _djBarPlaceholderHtml();
+    }
     _djBarLast = null;
 }
 

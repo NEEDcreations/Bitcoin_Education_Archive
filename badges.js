@@ -2722,3 +2722,47 @@ window.refreshOpenBadgeTiers = function(family) {
         console.warn('[refreshOpenBadgeTiers]', err && (err.message || err));
     });
 };
+
+
+// Stack the 5-tier sheet above #leaderboard and darken the Silver label on
+// light cards. Kept as a trailing hook so it stays mergeable with #433.
+(function () {
+    function _bqSyncTierModalStack() {
+        var open = typeof document !== 'undefined' ? document.getElementById('badgeTierModal') : null;
+        if (!document.body) return;
+        if (open) {
+            open.style.zIndex = '310000';
+            document.body.classList.add('bq-tier-modal-open');
+            var light = document.body.getAttribute('data-theme') === 'light' || document.documentElement.getAttribute('data-theme') === 'light';
+            if (light) {
+                var names = open.querySelectorAll('.btm-name');
+                for (var i = 0; i < names.length; i++) {
+                    if (String(names[i].textContent || '').replace(/^\s+|\s+$/g, '') === 'Silver') {
+                        names[i].style.color = '#4b5563';
+                    }
+                }
+            }
+        } else {
+            document.body.classList.remove('bq-tier-modal-open');
+        }
+    }
+    window._bqSyncTierModalStack = _bqSyncTierModalStack;
+    function _bqWrapShowBadgeTiers() {
+        var orig = window.showBadgeTiers;
+        if (typeof orig !== 'function' || orig._bqStackWrapped) return;
+        var wrapped = function () {
+            var result = orig.apply(this, arguments);
+            setTimeout(_bqSyncTierModalStack, 0);
+            return result;
+        };
+        wrapped._bqStackWrapped = true;
+        window.showBadgeTiers = wrapped;
+    }
+    _bqWrapShowBadgeTiers();
+    if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined' && document.documentElement) {
+        new MutationObserver(function () {
+            _bqWrapShowBadgeTiers();
+            _bqSyncTierModalStack();
+        }).observe(document.documentElement, { childList: true, subtree: true });
+    }
+})();
