@@ -1,4 +1,4 @@
-// Cache-buster pin. fix/chess-flex-overhaul-1202: SW btc-archive-v2765 (above every open branch claim through v2761). quests.js, global-chat.js and bundle.min.js are 20261202_v2765.
+// Cache-buster pin. fix/chess-flex-overhaul-1202: SW btc-archive-v2769 (above every open branch claim through v2761). quests.js, global-chat.js and bundle.min.js are 20261203_v2769.
 // Cache-buster pin. staging/combo-1126b: SW btc-archive-v2744 (fresh, above every claim: v2719 email-link age wait, v2717 Favor banner, v2716 Speed onboarding fixes, v2715 onboarding-perf combo pin, v2714 ads-l1 combo pin, v2701 hold banner, v2702 onboarding toasts, v2703 privacy text, v2704 guardian + join date, v2705/v2706 ads privacy, v2710-v2713 earlier combo-1126b heads; v2713 also on fix/ads-l1-1126). ranking.js is 20261126_v2720; patches.js, ads.js and twa-mode.js are 20261126_v2714; waitlist.js (waitlist.html) is 20261126_v2712. global-chat.js and bundle.min.js stay 20261126_v2700 (the bundle was rebuilt for chat hub, so it cannot be 20261126_v2682f, and branch v2682b pins never win). citadel-spark.js, kill-switch.js, survey.js, quests.js, today-card.js stay 20261126_v2696; kill-switch never goes back to v2551.
 // Cache-buster pin. Combined staging merge staging/combo-1126 shared re-pin is btc-archive-v2696 (ranking.js, citadel-spark.js, kill-switch.js, survey.js, ads.js, quests.js, waitlist.js, sw.js). Prior combo pins were temporary. includes #401 ads, #403 TCTV, #404 caps, #405 age confirm, #321 survey, and #402 Citadel Spark (SW temporarily v2695, bundle 20261126_v2682f). Shared re-pin is v2696+.
 // Live gh-pages was v2446. quests.js stays v2443. bundle.min.js is v2447. global-chat.js is v2448.
@@ -839,6 +839,8 @@ test('rebuilt bundle contains the marketplace save and delete payloads', () => {
     assert.ok(!read('global-chat.js').includes('quests.js?v=20261026_v2372'));
     assert.ok(!read('global-chat.js').includes('quests.js?v=20261026_v2374'));
     assert.ok(!read('global-chat.js').includes('quests.js?v=20261026_v2368'));
+    assert.ok(bundle.includes('refreshOpenBadgeTiers'), 'bundle.min.js was not rebuilt from badges.js');
+    assert.ok(bundle.includes('applyBadgeAwardResult'), 'bundle.min.js missing applyBadgeAwardResult');
     assert.ok(bundle.includes('savedBy:firebase.firestore.FieldValue.arrayUnion'), 'bundle.min.js was not rebuilt from marketplace.js');
     assert.ok(bundle.includes('savedBy:firebase.firestore.FieldValue.arrayRemove'));
     assert.ok(bundle.includes('deletedBy:auth.currentUser.uid'));

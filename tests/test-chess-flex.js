@@ -269,6 +269,29 @@ test('the board is an even 8x8 grid of tappable buttons that does not block scro
     assert.ok(!/preventDefault/.test(chess), 'no scroll-blocking touch handlers');
     assert.ok(chess.includes('\\ufe0e'), 'text-presentation glyphs');
 });
+test('phones 430px and under give the Flex overlay the full width minus 12px padding', () => {
+    assert.ok(quests.includes("var narrow = window.innerWidth <= 430"));
+    assert.ok(quests.includes("modal.id = 'questHubModal'"));
+    assert.ok(quests.includes("qhCss.id = 'questHubResponsiveCss'"));
+    assert.ok(quests.includes('@media (max-width:430px){'));
+    assert.ok(quests.includes('#questHubBody{padding:0 0 16px!important;}'));
+    assert.ok(quests.includes('#questHubOverlay{flex-direction:column!important;'));
+    assert.ok(quests.includes('padding:56px 12px 140px!important;'));
+    assert.ok(quests.includes('#questHubModal{flex:1 1 100%!important;min-width:0!important;width:100%!important;'));
+    assert.ok(quests.includes('#questHubOverlay>[data-mini-share]{position:absolute!important;'));
+    assert.ok(quests.includes("typeof window.refreshOpenBadgeTiers === 'function'"), 'quests.js must guard the badge refresh call');
+    assert.ok(quests.includes('applyBadgeAwardResult(data, { chessMate: !!(extra && extra.chessMove) })'));
+    assert.ok(read('badges.js').includes('window.refreshOpenBadgeTiers = function'));
+    assert.ok(read('badges.js').includes('window._badgeTierGen'));
+    assert.ok(read('badges.js').includes('window.applyBadgeAwardResult'));
+    assert.ok(read('badges.js').includes("console.warn('[refreshOpenBadgeTiers]'"));
+    assert.ok(read('badges.js').includes('if (gen !== window._badgeTierGen) return'));
+    assert.ok(read('badges.js').includes('return Promise.resolve()'));
+    assert.ok(quests.includes('#questHubBody .flex-card{padding-left:0;padding-right:0;}'));
+    assert.ok(quests.includes('#questHubBody .cf-wrap{width:100%;max-width:none;'));
+    assert.ok(quests.includes('@media (max-width:430px){.cf-wrap{max-width:none;}}'));
+    assert.ok(quests.includes('.cf-row .flex-btn{min-height:44px'));
+});
 test('the solve sends the move for the server to check', () => {
     assert.ok(quests.includes("var claim = { chessMove: { puzzleId: puzzle.id, from: from, to: to, promo:"));
     assert.ok(quests.includes('function _flexMarkDone(actionId, onDone, extra) {'));
@@ -341,6 +364,129 @@ test('promotion picker: choosing a mating piece solves', () => {
     assert.strictEqual(marked.length, 1);
     assert.strictEqual(marked[0].extra.chessMove.promo, 'r');
 });
+
+
+function loadBadgeRefresh() {
+    const badges = read('badges.js');
+    const start = badges.indexOf('window._badgeTierGen = 0;');
+    const end = badges.indexOf('window.refreshOpenBadgeTiers = function(family)');
+    assert.ok(start >= 0 && end > start, 'badge refresh helpers not found in badges.js');
+    const refreshStart = end;
+    const refreshEnd = badges.indexOf('\n};\n', refreshStart) + 3;
+    const src = badges.slice(start, refreshEnd);
+    const paints = [];
+    const warns = [];
+    let getImpl = null;
+    const earned = new Set();
+    const currentUser = { visibleBadges: [], badgeCounters: {} };
+    const modal = {
+        id: 'badgeTierModal',
+        family: 'chess_mate',
+        getAttribute: function (k) { return k === 'data-family' ? this.family : null; }
+    };
+    const ctx = {
+        window: {},
+        earnedBadges: earned,
+        currentUser: currentUser,
+        document: { getElementById: function (id) { return id === 'badgeTierModal' ? modal : null; } },
+        console: { warn: function () { warns.push(Array.prototype.slice.call(arguments).join(' ')); } },
+        Promise: Promise,
+        db: {
+            collection: function () {
+                return {
+                    doc: function () {
+                        return {
+                            get: function (opts) {
+                                return getImpl ? getImpl(opts) : Promise.resolve({ exists: false, data: function () { return {}; } });
+                            }
+                        };
+                    }
+                };
+            }
+        },
+        auth: { currentUser: { uid: 'test-user' } },
+        Object: Object,
+        Array: Array,
+        parseInt: parseInt,
+        isFinite: isFinite,
+        Set: Set
+    };
+    ctx.window = ctx;
+    ctx.global = ctx;
+    vm.runInNewContext(src, ctx);
+    ctx.showBadgeTiers = function (family, opts) { paints.push({ family: family, opts: opts, earned: [...earned], mates: (currentUser.badgeCounters && currentUser.badgeCounters.chessMates) || 0 }); };
+    return {
+        ctx: ctx,
+        earned: earned,
+        currentUser: currentUser,
+        paints: paints,
+        warns: warns,
+        setGet: function (fn) { getImpl = fn; },
+        modal: modal
+    };
+}
+
+test('applyBadgeAwardResult merges callable badges and paints the open modal', () => {
+    const h = loadBadgeRefresh();
+    const gen = h.ctx.applyBadgeAwardResult({
+        success: true,
+        newBadges: ['chess_mate_t1'],
+        badgeCounters: { chessMates: 1 }
+    }, { chessMate: true });
+    assert.ok(gen >= 1);
+    assert.ok(h.earned.has('chess_mate_t1'));
+    assert.ok(h.currentUser.visibleBadges.indexOf('chess_mate_t1') !== -1);
+    assert.strictEqual(h.currentUser.badgeCounters.chessMates, 1);
+    assert.strictEqual(h.paints.length, 1);
+    assert.strictEqual(h.paints[0].family, 'chess_mate');
+    assert.strictEqual(h.paints[0].opts.skipServerRefresh, true);
+    // Result already had counters, so no extra optimistic +1
+    assert.strictEqual(h.currentUser.badgeCounters.chessMates, 1);
+});
+
+test('a chess Flex claim without newBadges still unlocks Bronze locally', () => {
+    const h = loadBadgeRefresh();
+    h.ctx.applyBadgeAwardResult({ success: true, awarded: 5 }, { chessMate: true });
+    assert.ok(h.earned.has('chess_mate_t1'));
+    assert.strictEqual(h.currentUser.badgeCounters.chessMates, 1);
+    assert.strictEqual(h.paints.length, 1);
+});
+
+test('a stale in-flight get cannot overwrite a newer paint', async () => {
+    const h = loadBadgeRefresh();
+    let resolveGet;
+    h.setGet(function () {
+        return new Promise(function (resolve) { resolveGet = resolve; });
+    });
+    const pending = h.ctx.refreshOpenBadgeTiers('chess_mate');
+    assert.ok(pending && typeof pending.then === 'function');
+    // Newer award lands while the get is in flight
+    h.ctx.applyBadgeAwardResult({ newBadges: ['chess_mate_t1'], badgeCounters: { chessMates: 1 } }, { chessMate: true });
+    assert.ok(h.earned.has('chess_mate_t1'));
+    resolveGet({ exists: true, data: function () { return { visibleBadges: [], badgeCounters: { chessMates: 0 } }; } });
+    await pending;
+    assert.ok(h.earned.has('chess_mate_t1'), 'stale get dropped Bronze');
+    assert.strictEqual(h.currentUser.badgeCounters.chessMates, 1, 'stale get lowered the counter');
+});
+
+test('a backup get unions badges and does not drop local Bronze', async () => {
+    const h = loadBadgeRefresh();
+    h.ctx.applyBadgeAwardResult({ success: true, awarded: 5 }, { chessMate: true });
+    h.setGet(function () {
+        return Promise.resolve({ exists: true, data: function () { return { visibleBadges: [], badgeCounters: {} }; } });
+    });
+    await h.ctx.refreshOpenBadgeTiers();
+    assert.ok(h.earned.has('chess_mate_t1'));
+    assert.strictEqual(h.currentUser.badgeCounters.chessMates, 1);
+});
+
+test('refreshOpenBadgeTiers logs errors instead of swallowing them', async () => {
+    const h = loadBadgeRefresh();
+    h.setGet(function () { return Promise.reject(new Error('unavailable')); });
+    await h.ctx.refreshOpenBadgeTiers();
+    assert.ok(h.warns.some(function (w) { return /refreshOpenBadgeTiers/.test(w) && /unavailable/.test(w); }), h.warns.join(' | '));
+});
+
 
 console.log('\nchess flex: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

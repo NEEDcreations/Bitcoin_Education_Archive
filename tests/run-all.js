@@ -22,6 +22,7 @@ const TESTS = [
     { name: 'Lightning fee', file: 'test-ln-fee.js' },
     { name: '5-tier badges', file: 'test-badge-tiers.js' },
     { name: 'Chess Flex (mate in one)', file: 'test-chess-flex.js' },
+    { name: 'Chess Flex phone board size', file: 'test-chess-flex-layout.js' },
     { name: 'Spark Citizen badges', file: 'test-spark-citizen.js' },
     { name: 'Nov 4 batch', file: 'test-nov4-batch.js' },
     { name: 'Chat easter eggs', file: 'test-chat-easter-eggs.js' },

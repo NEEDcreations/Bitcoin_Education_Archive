@@ -3903,32 +3903,52 @@ function _ensureQuestScreen() {
 
     var overlay = document.createElement('div');
     overlay.id = 'questHubOverlay';
+    var narrow = window.innerWidth <= 430;
     var align = window.innerWidth <= 900 ? 'flex-start' : 'center';
-    var pad = window.innerWidth <= 900 ? '12px 12px 140px' : '20px';
-    overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.88);z-index:100000;display:flex;align-items:' + align + ';justify-content:center;backdrop-filter:blur(5px);padding:' + pad + ';animation:nachoPop 0.25s ease;overflow-y:auto;-webkit-overflow-scrolling:touch;';
+    var pad = narrow ? '56px 12px 140px' : (window.innerWidth <= 900 ? '12px 12px 140px' : '20px');
+    overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.88);z-index:100000;display:flex;align-items:' + align + ';justify-content:center;backdrop-filter:blur(5px);padding:' + pad + ';box-sizing:border-box;animation:nachoPop 0.25s ease;overflow-y:auto;-webkit-overflow-scrolling:touch;';
     overlay.onclick = function(e) {
         if (e.target === overlay && !window._flexJustCompleted) _closeQuestScreen();
     };
 
     var modal = document.createElement('div');
+    modal.id = 'questHubModal';
     var maxH = window.innerWidth <= 900 ? 'calc(100vh - 140px)' : '85vh';
-    modal.style.cssText = 'background:var(--bg-side,#141425);border:1px solid var(--border);width:100%;max-width:520px;max-height:' + maxH + ';border-radius:24px;overflow:hidden;display:flex;flex-direction:column;position:relative;';
+    modal.style.cssText = 'background:var(--bg-side,#141425);border:1px solid var(--border);width:100%;max-width:' + (narrow ? 'none' : '520px') + ';max-height:' + maxH + ';border-radius:24px;overflow:hidden;display:flex;flex-direction:column;position:relative;box-sizing:border-box;';
 
     var header = document.createElement('div');
     header.id = 'questHubHeader';
-    header.style.cssText = 'padding:20px 24px 0;flex-shrink:0;';
+    header.style.cssText = narrow ? 'padding:16px 12px 0;flex-shrink:0;' : 'padding:20px 24px 0;flex-shrink:0;';
     header.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:12px;">' +
         '<h2 id="questHubTitle" style="margin:0;color:var(--heading);font-size:1.3rem;">' + _questScreenTitle(window._questHubTab) + '</h2>' +
         '<button type="button" aria-label="Close" onclick="if(window._closeQuestScreen)window._closeQuestScreen()" style="background:none;border:none;color:var(--text-muted);font-size:1.5rem;cursor:pointer;padding:4px;">✕</button></div>';
 
     var body = document.createElement('div');
     body.id = 'questHubBody';
-    body.style.cssText = 'padding:0 24px 24px;overflow-y:auto;flex:1;';
+    body.style.cssText = narrow ? 'padding:0 0 16px;overflow-y:auto;flex:1;box-sizing:border-box;' : 'padding:0 24px 24px;overflow-y:auto;flex:1;box-sizing:border-box;';
 
     modal.appendChild(header);
     modal.appendChild(body);
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
+    if (!document.getElementById('questHubResponsiveCss')) {
+        var qhCss = document.createElement('style');
+        qhCss.id = 'questHubResponsiveCss';
+        qhCss.textContent =
+            '#questHubOverlay,#questHubModal,#questHubBody{box-sizing:border-box;}' +
+            '@media (max-width:430px){' +
+            '#questHubOverlay{flex-direction:column!important;align-items:stretch!important;padding:56px 12px 140px!important;box-sizing:border-box!important;}' +
+            '#questHubModal{flex:1 1 100%!important;min-width:0!important;width:100%!important;max-width:none!important;box-sizing:border-box!important;}' +
+            '#questHubOverlay>[data-mini-share]{position:absolute!important;top:8px!important;right:12px!important;z-index:2;min-width:44px;min-height:44px;flex:none;}' +
+            '#questHubHeader{padding:16px 12px 0!important;}' +
+            '#questHubBody{padding:0 0 16px!important;}' +
+            '#questHubBody .flex-card{padding-left:0;padding-right:0;}' +
+            '#questHubBody .flex-card>:not(.cf-wrap){padding-left:12px;padding-right:12px;box-sizing:border-box;}' +
+            '#questHubBody .cf-wrap{width:100%;max-width:none;margin:0 auto;}' +
+            '#questHubBody .cf-board{width:100%;}' +
+            '}';
+        document.head.appendChild(qhCss);
+    }
 
     window._qhReturnPath = window.location.pathname + (window.location.hash !== '#questhub' ? window.location.hash : '');
     if (window.location.hash !== '#questhub') {
@@ -7465,6 +7485,14 @@ function _flexMarkDone(actionId, onDone, extra) {
             if (typeof data.flexFullDays === 'number') window._flexFullDays = data.flexFullDays;
             if (data.flexDayComplete) _flexClaimDayRewards(data);
             if (typeof window._paintFlexHubGoal === 'function') window._paintFlexHubGoal();
+            // Merge badge ids/counters from the callable result (and an
+            // optimistic Checkmate increment when the result has none) so
+            // an open Arena modal updates without waiting on a server get.
+            // Keep the get as a backup; it cannot overwrite a newer paint.
+            if (typeof window.applyBadgeAwardResult === 'function') {
+                window.applyBadgeAwardResult(data, { chessMate: !!(extra && extra.chessMove) });
+            }
+            if (typeof window.refreshOpenBadgeTiers === 'function') window.refreshOpenBadgeTiers();
         }).catch(function () {});
     }
     // Persist lifetime total to Firestore so it survives localStorage wipes
@@ -9309,6 +9337,7 @@ function _chessCss() {
     st.id = 'chessFlexCss';
     st.textContent =
         '.cf-wrap{width:100%;max-width:400px;margin:0 auto;text-align:center;}' +
+        '@media (max-width:430px){.cf-wrap{max-width:none;}}' +
         '.cf-board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1/1;margin:0 auto;border:2px solid var(--border,#444);border-radius:6px;overflow:hidden;box-sizing:border-box;touch-action:manipulation;user-select:none;-webkit-user-select:none;}' +
         '.cf-sq{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;width:100%;height:100%;padding:0;margin:0;border:0;border-radius:0;font:inherit;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent;outline:none;}' +
         '.cf-sq:focus-visible{box-shadow:inset 0 0 0 3px #3b82f6;}' +
