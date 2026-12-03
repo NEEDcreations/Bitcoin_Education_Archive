@@ -97,6 +97,7 @@ const TESTS = [
     { name: 'Chat Mentions', file: 'test-chat-mentions.js' },
     { name: 'Telegram Shoutout Mirror', file: 'test-telegram-bridge.js' },
     { name: 'Chat Telegram mirror', file: 'test-chat-telegram-mirror.js' },
+    { name: 'Telegram file URL guard', file: 'test-telegram-file-guard.js' },
     { name: 'Faucet Guard', file: 'test-faucet-guard.js' },
     { name: 'Sitewide daily caps', file: 'test-sitewide-caps.js' },
     { name: 'Failed claim cooldown', file: 'test-failed-claim-cooldown.js' },
