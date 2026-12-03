@@ -192,12 +192,12 @@ test('guest linking is unchanged: post-cutoff guest XP stays locked', function (
 
 // ---- backfill ----
 test('backfill planUser: new unclaimableXp is guestUnclaimableXp or 0, and only ever goes down', function () {
-    assert.deepStrictEqual(backfill.planUser({ unclaimableXp: 120 }), { current: 120, next: 0, unlocked: 120 });
-    assert.deepStrictEqual(backfill.planUser({ unclaimableXp: 400, guestUnclaimableXp: 300 }), { current: 400, next: 300, unlocked: 100 });
-    assert.deepStrictEqual(backfill.planUser({ unclaimableXp: 300, guestUnclaimableXp: 300 }), { current: 300, next: 300, unlocked: 0 });
-    assert.deepStrictEqual(backfill.planUser({ unclaimableXp: 50, guestUnclaimableXp: 300 }), { current: 50, next: 50, unlocked: 0 }, 'never raised');
-    assert.deepStrictEqual(backfill.planUser({}), { current: 0, next: 0, unlocked: 0 });
-    assert.deepStrictEqual(backfill.planUser({ unclaimableXp: -5, guestUnclaimableXp: 'x' }), { current: 0, next: 0, unlocked: 0 });
+    assert.deepStrictEqual(backfill.planUser({ unclaimableXp: 120 }), { current: 120, next: 0, unlocked: 120, skipped: false });
+    assert.deepStrictEqual(backfill.planUser({ unclaimableXp: 400, guestUnclaimableXp: 300 }), { current: 400, next: 300, unlocked: 100, skipped: false });
+    assert.deepStrictEqual(backfill.planUser({ unclaimableXp: 300, guestUnclaimableXp: 300 }), { current: 300, next: 300, unlocked: 0, skipped: false });
+    assert.deepStrictEqual(backfill.planUser({ unclaimableXp: 50, guestUnclaimableXp: 300 }), { current: 50, next: 50, unlocked: 0, skipped: false }, 'never raised');
+    assert.deepStrictEqual(backfill.planUser({}), { current: 0, next: 0, unlocked: 0, skipped: false });
+    assert.deepStrictEqual(backfill.planUser({ unclaimableXp: -5, guestUnclaimableXp: 'x' }), { current: 0, next: 0, unlocked: 0, skipped: false });
 });
 
 test('backfill summary: counts, XP unlocked and sats (XP / 10), with no ids', function () {
@@ -214,6 +214,8 @@ test('backfill summary: counts, XP unlocked and sats (XP / 10), with no ids', fu
     assert.strictEqual(s.totalXpUnlocked, 195);
     assert.strictEqual(s.satsEquivalent, 19);
     assert.strictEqual(s.satsEquivalentPerUser, 10 + 9);
+    assert.strictEqual(s.usersSkipped, 0);
+    assert.strictEqual(s.totalXpSkipped, 0);
     assert.strictEqual(s.maxUnlockedXp, 100);
     assert.strictEqual(s.maxUnlockedSats, 10);
     assert.strictEqual(s.usersOver200Sats, 0);
@@ -234,7 +236,19 @@ function fakeUsers(users, log, hooks) {
     const h = hooks || {};
     let batchN = 0;
     return {
-        collection: function () {
+        collection: function (name) {
+            if (name === 'faucet_ledger') {
+                return {
+                    doc: function (id) {
+                        return {
+                            get: async function () {
+                                const d = h.ledger && h.ledger[id];
+                                return { id: id, exists: !!d, data: function () { return d || {}; } };
+                            },
+                        };
+                    },
+                };
+            }
             return {
                 orderBy: function () {
                     let after = null; let lim = 500;
@@ -246,7 +260,7 @@ function fakeUsers(users, log, hooks) {
                             const page = ids.filter(function (id) { return after == null || id > after; }).slice(0, lim);
                             const docs = page.map(function (id) {
                                 return { id: id, updateTime: 't1', data: function () { return users[id]; },
-                                    ref: { update: async function (p, pre) {
+                                    ref: { id: id, update: async function (p, pre) {
                                         if (h.failUpdate && h.failUpdate[id]) throw h.failUpdate[id];
                                         log.push(['update', id, p, pre]);
                                         users[id] = Object.assign({}, users[id], p);
@@ -270,7 +284,10 @@ function fakeUsers(users, log, hooks) {
                         const err = h.failBatch(batchN, ops);
                         if (err) throw (err === true ? new Error('batch failed') : err);
                     }
-                    ops.forEach(function (o) { log.push(['batch', o[1], o[2]]); });
+                    ops.forEach(function (o) {
+                        log.push(['batch', o[1], o[2]]);
+                        if (o[0] && o[0].id) users[o[0].id] = Object.assign({}, users[o[0].id], o[1]);
+                    });
                 },
             };
         },
@@ -458,6 +475,90 @@ test('backfill counts non-precondition write failures as errors, not as changed-
     assert.strictEqual(backfill.isPreconditionError(netErr), false);
 });
 
+
+
+test('backfill isHeldOrFlagged: each skip field, including ledger banned and an active satsHold', function () {
+    const now = Date.UTC(2026, 11, 3, 23, 0);
+    assert.strictEqual(backfill.isHeldOrFlagged({ unclaimableXp: 100 }, {}, now), false);
+    assert.strictEqual(backfill.isHeldOrFlagged({ satsDisabled: true }, {}, now), true);
+    assert.strictEqual(backfill.isHeldOrFlagged({}, { banned: true }, now), true);
+    assert.strictEqual(backfill.isHeldOrFlagged({ banned: true }, {}, now), true);
+    assert.strictEqual(backfill.isHeldOrFlagged({ satsHold: now + 60000 }, {}, now), true, 'active hold');
+    assert.strictEqual(backfill.isHeldOrFlagged({ satsHold: now - 60000 }, {}, now), false, 'expired hold');
+    assert.strictEqual(backfill.isHeldOrFlagged({ withdrawalsDisabled: true }, {}, now), true);
+    assert.strictEqual(backfill.isHeldOrFlagged({ withdrawals_disabled: true }, {}, now), true);
+    assert.strictEqual(backfill.isHeldOrFlagged({ ban_reason: 'cluster' }, {}, now), true);
+    assert.strictEqual(backfill.isHeldOrFlagged({}, { ban_reason: 'ledger' }, now), true);
+    assert.strictEqual(backfill.isHeldOrFlagged({ flagged: true }, {}, now), true);
+    assert.strictEqual(backfill.isHeldOrFlagged({ satsDisabled: false, flagged: false }, {}, now), false);
+    assert.strictEqual(backfill.planUser({ unclaimableXp: 500, satsDisabled: true }, null, now).skipped, true);
+    assert.strictEqual(backfill.planUser({ unclaimableXp: 500, satsDisabled: true }, null, now).unlocked, 500);
+    assert.strictEqual(backfill.planUser({ unclaimableXp: 0, satsDisabled: true }, null, now).skipped, false, 'nothing to skip');
+});
+
+test('backfill summary: skipped held accounts are not in usersChanged or unlocked totals', function () {
+    const now = Date.UTC(2026, 11, 3, 23, 0);
+    const s = backfill.summarize([
+        backfill.planUser({ unclaimableXp: 1000 }),
+        backfill.planUser({ unclaimableXp: 2124, satsDisabled: true }, null, now),
+        backfill.planUser({ unclaimableXp: 50 }),
+        backfill.planUser({}),
+    ]);
+    assert.strictEqual(s.usersScanned, 4);
+    assert.strictEqual(s.usersWithLockedXp, 3);
+    assert.strictEqual(s.usersChanged, 2);
+    assert.strictEqual(s.usersSkipped, 1);
+    assert.strictEqual(s.totalXpUnlocked, 1050);
+    assert.strictEqual(s.totalXpSkipped, 2124);
+    assert.strictEqual(s.maxUnlockedXp, 1000, 'max is among the applied set, not the skipped account');
+    assert.strictEqual(s.satsEquivalent, 105);
+});
+
+test('backfill dry run skips held and ledger-banned users and does not write them', async function () {
+    const now = Date.UTC(2026, 11, 3, 23, 0);
+    const users = {
+        a: { unclaimableXp: 100 },
+        b: { unclaimableXp: 40, satsDisabled: true, satsHold: now + 1000, withdrawalsDisabled: true },
+        c: { unclaimableXp: 25 },
+        d: { unclaimableXp: 8 },
+    };
+    const log = [];
+    const out = await backfill.run(fakeUsers(users, log, { ledger: { d: { banned: true } } }), { apply: false, FieldPath: FP, now: now });
+    assert.strictEqual(out.summary.usersChanged, 2);
+    assert.strictEqual(out.summary.usersSkipped, 2);
+    assert.strictEqual(out.summary.totalXpUnlocked, 125);
+    assert.strictEqual(out.summary.totalXpSkipped, 48);
+    assert.strictEqual(out.applied, 0);
+    assert.deepStrictEqual(log, []);
+});
+
+test('backfill apply leaves skipped accounts locked; a second dry run shows them in usersSkipped, not usersChanged', async function () {
+    const now = Date.UTC(2026, 11, 3, 23, 0);
+    const users = {
+        ok1: { unclaimableXp: 100 },
+        held: { unclaimableXp: 40, satsDisabled: true, satsHold: now + 1000 },
+        ok2: { unclaimableXp: 20 },
+        ledgerBanned: { unclaimableXp: 8 },
+    };
+    const hooks = { ledger: { ledgerBanned: { banned: true } } };
+    const log = [];
+    const first = await backfill.run(fakeUsers(users, log, hooks), { apply: true, FieldPath: FP, now: now });
+    assert.strictEqual(first.summary.usersChanged, 2);
+    assert.strictEqual(first.summary.usersSkipped, 2);
+    assert.strictEqual(first.applied, 2);
+    assert.strictEqual(users.ok1.unclaimableXp, 0);
+    assert.strictEqual(users.ok2.unclaimableXp, 0);
+    assert.strictEqual(users.held.unclaimableXp, 40, 'held account stays locked');
+    assert.strictEqual(users.ledgerBanned.unclaimableXp, 8, 'ledger-banned account stays locked');
+    const secondLog = [];
+    const second = await backfill.run(fakeUsers(users, secondLog, hooks), { apply: false, FieldPath: FP, now: now });
+    assert.strictEqual(second.summary.usersChanged, 0, 'applied rows are done');
+    assert.strictEqual(second.summary.usersSkipped, 2, 'the skipped ones still remain');
+    assert.strictEqual(second.summary.usersWithLockedXp, 2);
+    assert.strictEqual(second.summary.totalXpUnlocked, 0);
+    assert.strictEqual(second.summary.totalXpSkipped, 48);
+    assert.deepStrictEqual(secondLog, []);
+});
 
 test('planCipherPayout: a cipher win is refused at the cap; a faction pot is held, never half-paid', function () {
     const ok = budget.plan(0, 500, 0);
