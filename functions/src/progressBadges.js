@@ -7,6 +7,10 @@
 const awardActions = require('./awardActions');
 const { grantFamily, familyFor } = require('./grantBadge');
 
+// Chess Flex (mate in one) runs as the 'lightning' Flex card.
+const CHESS_FLEX_ID = 'lightning';
+const CHESS_FIELD = 'badgeCounters.chessMates';
+
 const LQ_BY_TARGET = {
     WhatisBitcoin: 'lq_what_is_bitcoin',
     MiningProofofWork: 'lq_mining',
@@ -28,12 +32,18 @@ function progressSpec(userData, matchedAction, resolved, day) {
     const user = userData || {};
     const action = resolved || {};
     if (matchedAction === 'flex_action' && action.flexId) {
-        return {
+        const spec = {
             kind: 'flex',
             flexId: action.flexId,
             day: day,
             inc: { ['flexTotals.' + action.flexId]: 1 },
         };
+        // Chess Flex: awardPoints verified the mating move before this runs.
+        if (action.flexId === CHESS_FLEX_ID && action.chessVerified === true) {
+            spec.chess = true;
+            spec.inc[CHESS_FIELD] = 1;
+        }
+        return spec;
     }
     if (matchedAction === 'trivia_correct') {
         const spec = {
@@ -105,7 +115,8 @@ async function grantProgress(db, adminSdk, uid, spec) {
         // grantFamily reads badge_awards once, skips ids already earned, tallies
         // daily_action_counts once outside a transaction, and opens awardBadge
         // only when that server tally meets the badge.
-        await grantFamily(db, adminSdk, uid, flexBadgeIds(spec.flexId));
+        const ids = flexBadgeIds(spec.flexId);
+        await grantFamily(db, adminSdk, uid, spec.chess ? ids.concat(familyFor(CHESS_FIELD)) : ids);
         return;
     }
     if (spec.kind === 'trivia') {
@@ -125,4 +136,6 @@ module.exports = {
     grantProgress: grantProgress,
     LQ_BY_TARGET: LQ_BY_TARGET,
     flexBadgeIds: flexBadgeIds,
+    CHESS_FLEX_ID: CHESS_FLEX_ID,
+    CHESS_FIELD: CHESS_FIELD,
 };

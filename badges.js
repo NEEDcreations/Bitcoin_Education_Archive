@@ -2476,9 +2476,24 @@ var BADGE_TIER_FAMILIES = {
         label: 'Spark Citizen', emoji: '🏰', field: 'sparkCitizenCount', unit: 1, unitLabel: 'days',
         how: 'Watch the in-app Citadel Spark teaser while signed in. The server credits one watch per day.',
         tiers: [[1, 10], [3, 30], [7, 100], [14, 250], [28, 500]]
+    },
+    chess_mate: {
+        label: 'Checkmate', emoji: '♟️', field: 'badgeCounters.chessMates', unit: 1, unitLabel: 'checkmates',
+        how: 'Solve the Chess Flex mate-in-one puzzle while signed in. The server checks your move is a legal checkmate and counts one solve per day.',
+        tiers: [[1, 10], [10, 50], [50, 150], [150, 400], [500, 1500]]
     }
 };
 window.BADGE_TIER_FAMILIES = BADGE_TIER_FAMILIES;
+
+// Counter value for a tier family; the field may be a map path like 'badgeCounters.chessMates'.
+function _tierFieldValue(user, field) {
+    var parts = String(field || '').split('.'), cur = user;
+    for (var i = 0; i < parts.length; i++) {
+        if (!cur || typeof cur !== 'object') return undefined;
+        cur = cur[parts[i]];
+    }
+    return cur;
+}
 window.BADGE_TIER_TICKETS = BADGE_TIER_TICKETS;
 
 window._badgeTierFamilyOf = function(id) {
@@ -2511,7 +2526,8 @@ window.showBadgeTiers = function(family) {
     var earnedSet;
     try { earnedSet = window.getEarnedBadges ? window.getEarnedBadges() : earnedBadges; } catch (e) { earnedSet = new Set(); }
     var cu = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null;
-    var raw = cu && typeof cu[fam.field] === 'number' && isFinite(cu[fam.field]) ? cu[fam.field] : null;
+    var _fv = cu ? _tierFieldValue(cu, fam.field) : null;
+    var raw = typeof _fv === 'number' && isFinite(_fv) ? _fv : null;
     var have = raw === null ? null : Math.max(0, Math.floor(raw / (fam.unit || 1)));
     var highest = 0;
     for (var i = 1; i <= 5; i++) if (earnedSet && earnedSet.has && earnedSet.has(family + '_t' + i)) highest = i;

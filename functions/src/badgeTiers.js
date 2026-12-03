@@ -54,7 +54,36 @@ const ACTIVE = {
             return 'Watched the Citadel Spark teaser on ' + n + ' day' + (n === 1 ? '' : 's') + ' (server-verified, once a day)';
         },
     },
+    // Chess Flex mate-in-one solves. awardPoints checks the claimed move on
+    // the stored puzzle (functions/src/chessFlex.js) and only then adds 1,
+    // at most once per offset day. badgeCounters is a server-only key.
+    chess_mate: {
+        label: 'Checkmate',
+        emoji: '♟️',
+        category: 'Arena',
+        field: 'badgeCounters.chessMates',
+        unit: 1,
+        unitLabel: 'checkmates',
+        // Spec (Dec 2 2026): 1 / 10 / 50 / 150 / 500 legal mates in one.
+        // XP rises by tier like the other families; values pending Phil.
+        tiers: [[1, 10], [10, 50], [50, 150], [150, 400], [500, 1500]],
+        describe: function (info) {
+            const n = info.threshold;
+            return 'Solved ' + n + ' Chess Flex mate-in-one puzzle' + (n === 1 ? '' : 's') + ' with a legal checkmate (server-verified, once a day)';
+        },
+    },
 };
+
+// Reads a counter that may live in a map (for example 'badgeCounters.chessMates').
+function fieldValue(user, field) {
+    const parts = String(field || '').split('.');
+    let cur = user || {};
+    for (let i = 0; i < parts.length; i++) {
+        if (!cur || typeof cur !== 'object') return undefined;
+        cur = cur[parts[i]];
+    }
+    return cur;
+}
 
 // Remaining plan families (thresholds I..V). Not active: their counters are
 // localStorage today or the mapping onto existing badges needs a migration.
@@ -278,7 +307,7 @@ function catalogExtras(xpCap) {
 function progress(family, user) {
     const fam = ACTIVE[family];
     if (!fam) return null;
-    const raw = Math.max(0, Math.floor(Number((user || {})[fam.field]) || 0));
+    const raw = Math.max(0, Math.floor(Number(fieldValue(user, fam.field)) || 0));
     const value = Math.floor(raw / (fam.unit || 1));
     let tier = 0;
     fam.tiers.forEach(function (row, i) { if (value >= row[0]) tier = i + 1; });
@@ -307,4 +336,5 @@ module.exports = {
     collectionMembers: collectionMembers,
     collectionInfo: collectionInfo,
     progress: progress,
+    fieldValue: fieldValue,
 };

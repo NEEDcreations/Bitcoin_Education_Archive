@@ -206,6 +206,7 @@ const { countMarketplaceMessage, countMarketplaceSale } = require('./src/marketM
 const activityCounters = require('./src/activityCounters');
 const { refreshBadgeDistribution } = require('./src/badgeDistribution');
 const progressBadges = require('./src/progressBadges');
+const chessFlex = require('./src/chessFlex');
 
 // ===== VALID CHANNEL CATALOG (server-authoritative) =====
 // Extracted from channel_index.js — used to reject fake channelId values
@@ -3549,6 +3550,15 @@ exports.awardPoints = functionsV1.https.onCall(async (data, context) => {
     });
     if (!resolved.ok) {
         return { success: false, error: resolved.error || 'Unknown action', awarded: 0, tickets: 0 };
+    }
+    // Chess Flex pays only for a legal mating move on a stored puzzle. The
+    // server replays the move; the client's "checkmate" verdict is not used.
+    if (resolved.id === 'flex_action' && resolved.flexId === progressBadges.CHESS_FLEX_ID) {
+        const chessCheck = chessFlex.verifyClaim(data.chessMove);
+        if (!chessCheck.ok) {
+            return { success: false, error: 'Chess Flex needs a checkmate move', awarded: 0, tickets: 0 };
+        }
+        resolved.chessVerified = true;
     }
     // dailySpin is the only spin reward. resolveAction rejects the old
     // 'Daily Spin' phrase above, so it never reaches the grant below.

@@ -604,7 +604,7 @@ pending.push(test('the callable name is setPrivacyShareOptOut and the default EE
     const src = fs.readFileSync(path.join(root, 'functions/index.js'), 'utf8');
     assert.ok(src.indexOf('exports.setPrivacyShareOptOut') !== -1);
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.indexOf("const CACHE_NAME = 'btc-archive-v2748'") !== -1);
+    assert.ok(sw.indexOf("const CACHE_NAME = 'btc-archive-v2765'") !== -1);
 }));
 
 pending.push(test('opt-out falls back to NPA AdSense on home, and still hides ads when the claim modal is open', async function () {
