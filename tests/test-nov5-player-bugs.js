@@ -44,7 +44,7 @@ test('chess accepts any mating move + tap UX', () => {
   assert.ok(quests.includes('function _chessIsMatingMove'));
   assert.ok(quests.includes('function _chessToggleFlip'));
   assert.ok(/tap a piece, then tap where it goes/i.test(quests));
-  assert.ok(quests.includes('_chessIsMatingMove(pieces, turn, from, to)'));
+  assert.ok(quests.includes('ChessFlex.isMatingMove(puzzle, from, to, promo)'));
 });
 
 if (!process.exitCode) console.log('all nov5 player bug tests passed');

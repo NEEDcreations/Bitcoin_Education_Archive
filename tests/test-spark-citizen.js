@@ -224,7 +224,7 @@ test('the served bundle includes all five Spark Citizen tiers and matches badges
     const source = catalogFrom(read('badges.catalog.js'));
     // Compare as JSON so vm-realm objects don't fail deepStrictEqual.
     assert.strictEqual(JSON.stringify(bundle), JSON.stringify(source));
-    assert.strictEqual(Object.keys(bundle).length, 991);
+    assert.strictEqual(Object.keys(bundle).length, 996); // 991 + five Checkmate tiers (Dec 2)
     assert.ok(bundle.still_buzzing && bundle.badger_dont_quit, 'full rebuild keeps the two faction catalog ids');
     SPARK_IDS.forEach((id) => {
         assert.ok(Object.prototype.hasOwnProperty.call(bundle, id), id);

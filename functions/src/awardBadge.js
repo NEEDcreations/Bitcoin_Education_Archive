@@ -242,6 +242,11 @@ async function awardBadge(db, adminSdk, uid, rawBadgeId, opts) {
             update.points = adminSdk.firestore.FieldValue.increment(xp);
             update.weeklyXP = adminSdk.firestore.FieldValue.increment(xp);
             update.monthlyXP = adminSdk.firestore.FieldValue.increment(xp);
+            // Default is claimable (points only). Flip CHESS_MATE_XP_CLAIMABLE
+            // to also mark this XP unclaimable.
+            if (!badgeTiers.chessMateXpClaimable(badgeId)) {
+                update.unclaimableXp = adminSdk.firestore.FieldValue.increment(xp);
+            }
         }
         if (tickets > 0) update.orangeTickets = adminSdk.firestore.FieldValue.increment(tickets);
         const awardDoc = {

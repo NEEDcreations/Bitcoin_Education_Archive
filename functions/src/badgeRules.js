@@ -533,7 +533,7 @@ function meets(rule, user, ctx) {
     const data = user || {};
     const bag = ctx || {};
     if (src.type === 'counter') {
-        let value = Number(data[src.field] || 0);
+        let value = Number(badgeTiers.fieldValue(data, src.field) || 0);
         if (src.field === 'channelsVisited' && Array.isArray(data.visitedChannelsList)) {
             value = Math.max(value, data.visitedChannelsList.length);
         }

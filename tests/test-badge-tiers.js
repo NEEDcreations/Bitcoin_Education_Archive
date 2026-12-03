@@ -188,6 +188,13 @@ test('awardBadge refuses to pay when an award doc already exists', () => {
     assert.ok(/if \(awardSnap\.exists\) \{\s*return \{ granted: false, success: false, reason: 'already', awarded: 0, xp: 0/.test(src));
 });
 
+test('Checkmate collection and claimable XP switches default to current behavior', () => {
+    assert.strictEqual(tiers.CHESS_MATE_IN_TIER_COLLECTIONS, true);
+    assert.strictEqual(tiers.CHESS_MATE_XP_CLAIMABLE, true);
+    assert.strictEqual(tiers.chessMateXpClaimable('chess_mate_t5'), true);
+    assert.ok(read('functions/src/awardBadge.js').includes('if (!badgeTiers.chessMateXpClaimable(badgeId))'));
+    assert.ok(read('functions/src/badgeTiers.js').includes('return f !== \'chess_mate\' || CHESS_MATE_IN_TIER_COLLECTIONS;'));
+});
 test('tier collections cover every ACTIVE family at Platinum / Diamond', () => {
     assert.deepStrictEqual(tiers.collectionMembers('tier_all_platinum'), Object.keys(tiers.ACTIVE).map((f) => f + '_t4'));
     assert.deepStrictEqual(tiers.collectionMembers('tier_all_diamond'), Object.keys(tiers.ACTIVE).map((f) => f + '_t5'));
