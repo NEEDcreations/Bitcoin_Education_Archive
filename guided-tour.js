@@ -8,7 +8,8 @@
 //   #15  Need help? step and the small Need help? entry that stays after the tour
 //   #16  End of the tour: Ready to start learning? / Want to earn some quick XP...
 //   #17  Daily tasks blurred behind "Reveal your daily tasks", first-screen extras
-//        hidden until the tour ends or is skipped
+//        hidden until the tour ends or is skipped. After a skip, daily tasks
+//        stay blurred until the player reveals them.
 (function (root) {
     'use strict';
 
@@ -79,6 +80,7 @@
         return true;
     };
     // Counts one start. Returns false (and retires the tour) after MAX_STARTS.
+    // A mid-tour reload keeps the screen index (i) and whether tasks were revealed (r).
     core.noteStart = function (storage, uid) {
         var s = core.stateFor(storage, uid);
         if (!s || s.s !== 'pending') return false;
@@ -87,13 +89,41 @@
             writeState(storage, { u: uid, s: 'done', how: 'retired' });
             return false;
         }
-        writeState(storage, { u: uid, s: 'pending', n: n });
+        var next = { u: uid, s: 'pending', n: n };
+        var i = parseInt(s.i, 10);
+        if (isFinite(i) && i >= 0) next.i = i;
+        if (s.r) next.r = 1;
+        writeState(storage, next);
         return true;
     };
-    core.markDone = function (storage, uid, how) {
+    core.markDone = function (storage, uid, how, flags) {
         if (!uid) return false;
-        writeState(storage, { u: uid, s: 'done', how: how || 'end' });
+        var next = { u: uid, s: 'done', how: how || 'end' };
+        if (flags && flags.r) next.r = 1;
+        writeState(storage, next);
         return true;
+    };
+    // fields.i is the flattened screen index; fields.r is 1 once daily tasks are revealed.
+    core.saveProgress = function (storage, uid, fields) {
+        var s = core.stateFor(storage, uid);
+        if (!s || s.s !== 'pending') return false;
+        var next = { u: uid, s: 'pending', n: parseInt(s.n, 10) || 0 };
+        var i = fields && Object.prototype.hasOwnProperty.call(fields, 'i') ? fields.i : s.i;
+        var iNum = parseInt(i, 10);
+        if (isFinite(iNum) && iNum >= 0) next.i = iNum;
+        var r = fields && Object.prototype.hasOwnProperty.call(fields, 'r') ? fields.r : s.r;
+        if (r) next.r = 1;
+        writeState(storage, next);
+        return true;
+    };
+    core.savedIndex = function (storage, uid) {
+        var s = core.stateFor(storage, uid);
+        var i = s ? parseInt(s.i, 10) : 0;
+        return isFinite(i) && i > 0 ? i : 0;
+    };
+    core.wasRevealed = function (storage, uid) {
+        var s = core.stateFor(storage, uid);
+        return !!(s && s.r);
     };
 
     // "How much do you know about Bitcoin?" is the first mode question.
@@ -117,12 +147,20 @@
     }
     core.joinList = joinList;
 
+    // Live Explore Apps titles, in registry order. Short notes are kept for
+    // the three apps the Nov 25 script already named.
     var APP_LABELS = {
+        nacho: 'Nacho Mode',
+        pop: 'Proof of Play',
         forum: 'Pleb Talk (the forum)',
+        market: 'Lightning Mart',
+        irl: 'IRL Sync',
+        beats: 'Bitcoin Beats (music)',
         tv: 'Timechain TV (videos)',
-        beats: 'Bitcoin Beats (music)'
+        pow: 'Proof of Walk',
+        wallet: 'Wallet'
     };
-    var APP_ORDER = ['forum', 'tv', 'beats'];
+    var APP_ORDER = ['nacho', 'pop', 'forum', 'market', 'irl', 'beats', 'tv', 'pow', 'wallet'];
 
     // appsInMode: ids of the apps Explore Apps shows in the player's mode.
     core.appsBody = function (appsInMode) {
@@ -356,13 +394,22 @@
         var el = html();
         if (!st || !u) { el.classList.remove('bq-tour-pending'); return; }
         if (core.isTourPlayer(st, u)) el.classList.add('bq-tour-player'); else el.classList.remove('bq-tour-player');
+        var s = core.stateFor(st, u);
+        if (s && s.r) revealed = true;
         if (core.isPending(st, u)) {
             ensureStyle();
             el.classList.add('bq-tour-pending');
-            applyBlur();
+            if (revealed) removeBlur();
+            else applyBlur();
         } else {
             el.classList.remove('bq-tour-pending');
-            removeBlur();
+            // After a skip the extras come back, but the blur stays until they reveal.
+            if (s && s.s === 'done' && s.how === 'skip' && !revealed) {
+                ensureStyle();
+                applyBlur();
+            } else {
+                removeBlur();
+            }
         }
     }
 
@@ -408,9 +455,19 @@
         if (btn && btn.parentNode) btn.parentNode.removeChild(btn);
     }
 
+    function persistReveal() {
+        var st = store();
+        var u = uid();
+        if (!st || !u) return;
+        var s = core.stateFor(st, u);
+        if (!s) return;
+        if (s.s === 'pending') core.saveProgress(st, u, { r: 1, i: ui ? ui.i : s.i });
+        else if (s.s === 'done') core.markDone(st, u, s.how || 'end', { r: 1 });
+    }
     function revealTasks() {
         revealed = true;
         removeBlur();
+        persistReveal();
         if (typeof root._paintTodayCard === 'function') { try { root._paintTodayCard({ tilesOnly: true }); } catch (e) {} }
         schedulePlace();
     }
@@ -759,6 +816,11 @@
         if (!running || !ui) return;
         ui.i = Math.max(0, Math.min(ui.flat.length - 1, i));
         render();
+        if (!ui.replay) {
+            var st = store();
+            var u = uid();
+            if (st && u) core.saveProgress(st, u, { i: ui.i, r: revealed ? 1 : 0 });
+        }
     }
 
     // Clicks outside the tour do nothing while it runs, so the player moves
@@ -832,11 +894,10 @@
         closeOverlays();
         var st = store();
         var u = uid();
-        if (!replay && st && u) core.markDone(st, u, how);
+        if (!replay && st && u) core.markDone(st, u, how, { r: revealed || how !== 'skip' });
         if (!replay) {
-            revealed = true;
+            if (how !== 'skip') revealed = true;
             setClasses();
-            removeBlur();
         }
         if (where === 'learn') openLearn();
         else if (where === 'xp') openDailyTrifecta();
@@ -922,9 +983,11 @@
                 setClasses();
                 return;
             }
+            if (core.wasRevealed(st, u)) revealed = true;
+            var idx = core.savedIndex(st, u);
             running = true;
             build({ replay: false });
-            go(0);
+            go(Math.min(idx, ui.flat.length - 1));
         });
         return true;
     }

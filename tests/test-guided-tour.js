@@ -85,6 +85,39 @@ test('a tour that was started but never finished is retired after three starts',
     assert.strictEqual(core.readState(st).how, 'retired');
 });
 
+test('mid-tour progress stores the screen index and whether tasks were revealed', () => {
+    const st = memStore();
+    core.markPending(st, 'acctA');
+    core.noteStart(st, 'acctA');
+    assert.strictEqual(core.savedIndex(st, 'acctA'), 0);
+    assert.strictEqual(core.wasRevealed(st, 'acctA'), false);
+    assert.strictEqual(core.saveProgress(st, 'acctA', { i: 4, r: 1 }), true);
+    assert.strictEqual(core.savedIndex(st, 'acctA'), 4);
+    assert.strictEqual(core.wasRevealed(st, 'acctA'), true);
+    assert.strictEqual(core.readState(st).n, 1, 'saving progress does not bump the start count');
+    // A later start keeps the screen and the reveal.
+    assert.strictEqual(core.noteStart(st, 'acctA'), true);
+    assert.strictEqual(core.savedIndex(st, 'acctA'), 4);
+    assert.strictEqual(core.wasRevealed(st, 'acctA'), true);
+    assert.strictEqual(core.readState(st).n, 2);
+    // Going back to a not-yet-revealed screen can clear r.
+    assert.strictEqual(core.saveProgress(st, 'acctA', { i: 1, r: 0 }), true);
+    assert.strictEqual(core.wasRevealed(st, 'acctA'), false);
+    assert.strictEqual(core.savedIndex(st, 'acctA'), 1);
+    // Done-skip without a reveal stores no r; a finish after a reveal keeps it.
+    core.markDone(st, 'acctA', 'skip');
+    assert.strictEqual(core.wasRevealed(st, 'acctA'), false);
+    const st2 = memStore();
+    core.markPending(st2, 'acctA');
+    core.saveProgress(st2, 'acctA', { i: 3, r: 1 });
+    core.markDone(st2, 'acctA', 'skip', { r: 1 });
+    assert.strictEqual(core.wasRevealed(st2, 'acctA'), true);
+    assert.strictEqual(core.isPending(st2, 'acctA'), false);
+    // Progress is not written for another account or a finished tour.
+    assert.strictEqual(core.saveProgress(st2, 'acctA', { i: 0 }), false);
+    assert.strictEqual(core.saveProgress(st2, 'acctB', { i: 2 }), false);
+});
+
 test('bad or foreign state is ignored', () => {
     const st = memStore({ btc_tour_state: '{"u":"a","s":"weird"}' });
     assert.strictEqual(core.readState(st), null);
@@ -104,7 +137,8 @@ test('the answer New to "How much do you know about Bitcoin?" is detected', () =
 // Core: steps and copy
 // ---------------------------------------------------------------------
 
-const ALL_APPS = ['forum', 'tv', 'beats', 'wallet'];
+const ALL_APPS = ['nacho', 'pop', 'forum', 'market', 'irl', 'beats', 'tv', 'pow', 'wallet'];
+const LITE_APPS = ['nacho', 'tv', 'wallet'];
 function steps(over) {
     return core.buildSteps(Object.assign({ mode: 'advanced', isNew: false, replay: false, mobile: true, apps: ALL_APPS, tiles: ['Daily Trifecta (Quiz, Trivia, and Poll)', 'Predict Price', 'Flex', 'Daily Spin'], chat: true }, over || {}));
 }
@@ -132,28 +166,34 @@ test('Learn step shows for everyone; the "if you are new" line only when the ans
     assert.ok(other.body.indexOf("Nacho's Trails") !== -1 && other.body.indexOf('Learn Bitcoin card') !== -1);
 });
 
-test('mini apps step: Balanced and Everything name all three apps and need no switch line', () => {
+test('mini apps step: Balanced and Everything name every app in those modes and need no switch line', () => {
+    const names = [
+        'Nacho Mode', 'Proof of Play', 'Pleb Talk (the forum)', 'Lightning Mart',
+        'IRL Sync', 'Bitcoin Beats (music)', 'Timechain TV (videos)', 'Proof of Walk', 'Wallet'
+    ];
     ['intermediate', 'advanced'].forEach(function (m) {
         const apps = byId(steps({ mode: m, apps: ALL_APPS }), 'apps');
-        assert.ok(apps.body.indexOf('Pleb Talk (the forum)') !== -1, m);
-        assert.ok(apps.body.indexOf('Timechain TV (videos)') !== -1, m);
-        assert.ok(apps.body.indexOf('Bitcoin Beats (music)') !== -1, m);
+        names.forEach(function (n) { assert.ok(apps.body.indexOf(n) !== -1, m + ' missing ' + n); });
         assert.ok(apps.body.indexOf('Find them in Explore Apps.') !== -1, m);
         assert.ok(apps.body.indexOf('switch modes') === -1, m);
+        assert.deepStrictEqual(apps.stops[1].union, ALL_APPS.map(function (id) { return '#appsMenu [data-app-id="' + id + '"]'; }));
     });
 });
 
 test('mini apps step: Lite and Guided show only their apps plus one line on switching modes', () => {
     ['lite', 'beginner'].forEach(function (m) {
-        const apps = byId(steps({ mode: m, apps: ['tv', 'wallet'] }), 'apps');
+        const apps = byId(steps({ mode: m, apps: LITE_APPS }), 'apps');
+        assert.ok(apps.body.indexOf('Nacho Mode') !== -1, m);
         assert.ok(apps.body.indexOf('Timechain TV (videos)') !== -1, m);
+        assert.ok(apps.body.indexOf('Wallet') !== -1, m);
         assert.ok(apps.body.indexOf('Pleb Talk') === -1, m + ' must not name Pleb Talk');
         assert.ok(apps.body.indexOf('Bitcoin Beats') === -1, m + ' must not name Bitcoin Beats');
+        assert.ok(apps.body.indexOf('Proof of Play') === -1, m);
+        assert.ok(apps.body.indexOf('Lightning Mart') === -1, m);
         assert.ok(apps.body.indexOf('switch modes at the top of Home or in Settings') !== -1, m);
         assert.strictEqual((apps.body.match(/switch modes/g) || []).length, 1, 'one switch line');
-        // The highlight points at the apps in the mode only.
         const itemStop = apps.stops[1];
-        assert.deepStrictEqual(itemStop.union, ['#appsMenu [data-app-id="tv"]']);
+        assert.deepStrictEqual(itemStop.union, LITE_APPS.map(function (id) { return '#appsMenu [data-app-id="' + id + '"]'; }));
     });
 });
 
@@ -224,7 +264,7 @@ test('copy does not promise a claim today', () => {
     const texts = [core.EARN_BODY, core.REVEAL_BODY, core.END_LEARN, core.END_XP];
     ['lite', 'beginner', 'intermediate', 'advanced'].forEach(function (m) {
         [true, false].forEach(function (isNew) {
-            steps({ mode: m, isNew: isNew, apps: m === 'lite' || m === 'beginner' ? ['tv'] : ALL_APPS }).forEach(function (s) {
+            steps({ mode: m, isNew: isNew, apps: m === 'lite' || m === 'beginner' ? LITE_APPS : ALL_APPS }).forEach(function (s) {
                 texts.push(s.title, s.body);
                 s.stops.forEach(function (st) { if (st.caption) texts.push(st.caption); });
             });
@@ -407,9 +447,8 @@ function makeEnv(opts) {
         bqModeAllows: function (f) { return f === 'chat' ? opts.mode !== 'lite' : true; },
         exploreAppsForMode: function () {
             const m = opts.mode || 'advanced';
-            const list = [{ id: 'tv' }, { id: 'wallet' }];
-            if (m === 'intermediate' || m === 'advanced') list.push({ id: 'forum' }, { id: 'beats' });
-            return list;
+            if (m === 'lite' || m === 'beginner') return [{ id: 'nacho' }, { id: 'tv' }, { id: 'wallet' }];
+            return ALL_APPS.map(function (id) { return { id: id }; });
         },
         getComputedStyle: function (el) { return { display: el.style.display || 'block', visibility: 'visible', position: 'static' }; },
         setTimeout: function (fn) { fn(); return 1; },
@@ -422,7 +461,7 @@ function makeEnv(opts) {
         dispatchEvent: function (ev) { calls.push('event:' + ev.type + ':' + ev.detail.how + ':' + (ev.detail.where || '')); },
         CustomEvent: function (type, init) { this.type = type; this.detail = init && init.detail; },
         toggleMobileLearnMenu: function () { calls.push('toggleMobileLearnMenu'); const ex = doc.getElementById('mobileLearnMenu'); if (ex) ex.parentNode.removeChild(ex); else add(doc.body, 'div', 'mobileLearnMenu'); },
-        openMobileExploreApps: function () { calls.push('openMobileExploreApps'); const ex = doc.getElementById('appsMenu'); if (ex) ex.parentNode.removeChild(ex); else { const m = add(doc.body, 'div', 'appsMenu'); ['tv', 'forum', 'beats'].forEach(function (a) { const b = add(m, 'button'); b.setAttribute('data-app-id', a); }); } },
+        openMobileExploreApps: function () { calls.push('openMobileExploreApps'); const ex = doc.getElementById('appsMenu'); if (ex) ex.parentNode.removeChild(ex); else { const m = add(doc.body, 'div', 'appsMenu'); const ids = (opts.mode === 'lite' || opts.mode === 'beginner') ? LITE_APPS : ALL_APPS; ids.forEach(function (a) { const b = add(m, 'button'); b.setAttribute('data-app-id', a); }); } },
         toggleSidebarMenu: function (id) { calls.push('toggleSidebarMenu:' + id); },
         goHome: function () { calls.push('goHome'); },
         showNachoInput: function () { calls.push('nacho'); },
@@ -542,7 +581,7 @@ test('Back goes to the previous screen, and Back to the reveal step blurs Today 
     assert.strictEqual(title(env), 'Earn XP, then bitcoin');
 });
 
-test('skip at any step ends the tour, persists it, and restores the first screen', () => {
+test('skip at any step ends the tour, shows the extras, and keeps the blur until tasks were revealed', () => {
     for (let at = 0; at < 6; at++) {
         const env = makeEnv();
         const tour = loadTour(env);
@@ -557,15 +596,44 @@ test('skip at any step ends the tour, persists it, and restores the first screen
         const s = JSON.parse(env.store.getItem('btc_tour_state'));
         assert.strictEqual(s.s, 'done');
         assert.strictEqual(s.how, 'skip');
-        assert.ok(!env.doc.documentElement.classList.contains('bq-tour-pending'), 'extras come back');
+        assert.ok(!env.doc.documentElement.classList.contains('bq-tour-pending'), 'extras come back after a skip');
         assert.ok(!env.doc.documentElement.classList.contains('bq-tour-on'));
-        assert.ok(!env.today.classList.contains('bq-tour-blur'), 'blur is removed');
+        // Screens 0 and 1 are earn and reveal, before the ways step unblurs Today.
+        if (at >= 2) {
+            assert.ok(!env.today.classList.contains('bq-tour-blur'), 'already revealed before this step');
+            assert.ok(s.r, 'revealed flag is stored');
+        } else {
+            assert.ok(env.today.classList.contains('bq-tour-blur'), 'blur stays after a skip');
+            assert.ok(env.doc.getElementById('bqTourReveal'), 'Reveal your daily tasks is still there');
+            assert.ok(!s.r, 'no reveal flag when they never revealed');
+        }
         assert.ok(env.doc.documentElement.classList.contains('bq-tour-player'), 'Your Quest Begins stays replaced');
         // It never repeats: starting again does nothing.
         assert.strictEqual(tour.start({ auto: true }), false);
         assert.strictEqual(card(env), null);
         assert.ok(env.calls.indexOf('click:todayTrifectaBtn') === -1, 'skip leaves the player on Home');
     }
+});
+
+test('after a skip, a reload keeps the blur until they reveal, then the reveal sticks', () => {
+    const env = makeEnv();
+    const tour = loadTour(env);
+    tour.markPending();
+    tour.start({ auto: true });
+    clickText(env, 'Skip');
+    const raw = env.store.getItem('btc_tour_state');
+    const later = makeEnv({ store: { btc_tour_state: raw } });
+    const tour2 = loadTour(later);
+    assert.strictEqual(tour2.isPending(), false);
+    assert.ok(!later.doc.documentElement.classList.contains('bq-tour-pending'), 'extras stay visible');
+    assert.ok(later.today.classList.contains('bq-tour-blur'), 'blur survives a reload after skip');
+    later.doc.getElementById('bqTourReveal').click();
+    assert.ok(!later.today.classList.contains('bq-tour-blur'));
+    assert.strictEqual(JSON.parse(later.store.getItem('btc_tour_state')).r, 1);
+    const after = makeEnv({ store: { btc_tour_state: later.store.getItem('btc_tour_state') } });
+    loadTour(after);
+    assert.ok(!after.today.classList.contains('bq-tour-blur'), 'a later reveal is remembered');
+    assert.ok(!after.doc.documentElement.classList.contains('bq-tour-pending'));
 });
 
 test('Escape skips the tour', () => {
@@ -623,7 +691,7 @@ test('desktop: Learn opens the inline menu and the Need help? step skips what is
     assert.ok(env.calls.indexOf('toggleMobileLearnMenu') === -1, 'no phone sheet on desktop');
 });
 
-test('Lite mode: no chat stop, apps copy lists only Timechain TV', () => {
+test('Lite mode: no chat stop, apps copy lists only Nacho Mode, Timechain TV and Wallet', () => {
     const env = makeEnv({ mode: 'lite' });
     const tour = loadTour(env);
     tour.markPending();
@@ -635,8 +703,11 @@ test('Lite mode: no chat stop, apps copy lists only Timechain TV', () => {
         clickText(env, 'Next');
     }
     const joined = bodies.join('\n');
+    assert.ok(joined.indexOf('Nacho Mode') !== -1);
     assert.ok(joined.indexOf('Timechain TV (videos)') !== -1);
+    assert.ok(joined.indexOf('Wallet') !== -1);
     assert.ok(joined.indexOf('Pleb Talk') === -1 && joined.indexOf('Bitcoin Beats') === -1);
+    assert.ok(joined.indexOf('Proof of Play') === -1);
     assert.ok(joined.indexOf('Global Chat') === -1);
     assert.ok(joined.indexOf('switch modes') !== -1);
 });
@@ -681,6 +752,31 @@ test('an interrupted tour resumes on the next visit, and is retired after three 
     assert.strictEqual(tour3.isRunning(), false, 'retired');
     assert.ok(!env3.doc.documentElement.classList.contains('bq-tour-pending'));
     assert.ok(!env3.today.classList.contains('bq-tour-blur'));
+});
+
+test('a mid-tour reload resumes on the same screen and keeps a reveal', () => {
+    const env = makeEnv();
+    const tour = loadTour(env);
+    tour.markPending();
+    tour.start({ auto: true });
+    clickText(env, 'Next');
+    clickText(env, 'Next');
+    clickText(env, 'Next');
+    assert.strictEqual(title(env), 'Start with Learn');
+    assert.ok(!env.today.classList.contains('bq-tour-blur'));
+    const saved = env.store.getItem('btc_tour_state');
+    const st = JSON.parse(saved);
+    assert.ok(st.i > 0, 'the screen index was stored');
+    assert.strictEqual(st.s, 'pending');
+    assert.ok(st.r, 'the reveal was stored');
+    const later = makeEnv({ store: { btc_tour_state: saved } });
+    const tour2 = loadTour(later);
+    tour2.resume();
+    assert.strictEqual(tour2.isRunning(), true);
+    assert.strictEqual(title(later), 'Start with Learn');
+    assert.ok(!later.today.classList.contains('bq-tour-blur'), 'already-revealed tasks stay visible');
+    assert.ok(later.doc.documentElement.classList.contains('bq-tour-pending'), 'extras stay hidden until the tour ends');
+    assert.strictEqual(JSON.parse(later.store.getItem('btc_tour_state')).n, 2);
 });
 
 test('the tour card is not a dialog sheet, so the floating buttons it points at stay visible', () => {
