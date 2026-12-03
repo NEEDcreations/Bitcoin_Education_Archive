@@ -367,6 +367,296 @@ function censorText(text) {
         try { _log.apply(console, arguments); } catch (e) {}
     };
 })();
+
+// ---- ID badges (server-set role chips for chat and profiles) ----
+// Source of truth: users.role / users.isAdmin / users.admin / users.coreContributorUntil.
+// Those fields are not client-writable (firestore.rules profileUpdateBlocked /
+// userProfileServerOnlyKeys). Chat and other-user views read the public_profiles
+// mirror (Admin SDK only). Never trust displayBadge, equippedBadge, artistProfile,
+// activeTitle, or client-set message fields. hasCoreContributor on a global_chat
+// message is an allowed fallback because create rules re-check coreContributorUntil.
+var ID_BADGE_CHIP_BASE = 'display:inline-block;margin-left:4px;padding:1px 6px;border-radius:8px;font-size:0.62rem;font-weight:700;vertical-align:middle;line-height:1.3;white-space:nowrap;';
+var ID_BADGE_ROLE_MAP = {
+    admin: { id: 'admin', label: 'ADMIN', title: 'Admin', style: 'background:rgba(239,68,68,0.18);border:1px solid rgba(239,68,68,0.4);color:#f87171;' },
+    administrator: { id: 'admin', label: 'ADMIN', title: 'Admin', style: 'background:rgba(239,68,68,0.18);border:1px solid rgba(239,68,68,0.4);color:#f87171;' },
+    support: { id: 'support', label: 'SUPPORT', title: 'Support', style: 'background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.4);color:#38bdf8;' },
+    staff: { id: 'staff', label: 'STAFF', title: 'Staff', style: 'background:rgba(129,140,248,0.16);border:1px solid rgba(129,140,248,0.4);color:#818cf8;' },
+    moderator: { id: 'mod', label: 'MOD', title: 'Moderator', style: 'background:rgba(45,212,191,0.16);border:1px solid rgba(45,212,191,0.4);color:#2dd4bf;' },
+    mod: { id: 'mod', label: 'MOD', title: 'Moderator', style: 'background:rgba(45,212,191,0.16);border:1px solid rgba(45,212,191,0.4);color:#2dd4bf;' },
+    artist: { id: 'artist', label: 'ARTIST', title: 'Artist', style: 'background:rgba(232,121,249,0.16);border:1px solid rgba(232,121,249,0.4);color:#e879f9;' },
+    core_contributor: { id: 'core', label: '🔧 Core Contributor', title: 'Core Contributor — BIP Breakthrough', style: 'background:rgba(247,147,26,0.18);border:1px solid rgba(247,147,26,0.35);color:#f97316;' },
+    'core contributor': { id: 'core', label: '🔧 Core Contributor', title: 'Core Contributor — BIP Breakthrough', style: 'background:rgba(247,147,26,0.18);border:1px solid rgba(247,147,26,0.35);color:#f97316;' }
+};
+var ID_BADGE_CORE = ID_BADGE_ROLE_MAP.core_contributor;
+var ID_BADGE_ADMIN = ID_BADGE_ROLE_MAP.admin;
+var ID_BADGE_ORDER = ['admin', 'support', 'staff', 'mod', 'artist', 'core', 'rank10', 'rank25', 'rank50'];
+// Leaderboard rank tags. users.rankTag is server-set from the all-time XP snapshot
+// (refreshXpAllPvpRaidBoards), mirrored to public_profiles. Never read from a client field.
+var ID_BADGE_RANK_MAP = {
+    top10: { id: 'rank10', kind: 'rank', label: 'TOP 10', title: 'Top 10 on the all-time XP leaderboard', style: 'background:rgba(250,204,21,0.18);border:1px solid rgba(250,204,21,0.5);color:#facc15;' },
+    top25: { id: 'rank25', kind: 'rank', label: 'TOP 25', title: 'Top 25 on the all-time XP leaderboard', style: 'background:rgba(203,213,225,0.16);border:1px solid rgba(203,213,225,0.45);color:#cbd5e1;' },
+    top50: { id: 'rank50', kind: 'rank', label: 'TOP 50', title: 'Top 50 on the all-time XP leaderboard', style: 'background:rgba(205,127,50,0.18);border:1px solid rgba(205,127,50,0.45);color:#e0a060;' }
+};
+var SHOWN_TAG_VALUES = ['id', 'rank', 'core', 'none'];
+
+function _idBadgeEsc(s) {
+    if (typeof escapeHtml === 'function') return escapeHtml(s);
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function _idBadgeUntilMs(until) {
+    if (until == null || until === false) return 0;
+    if (typeof until === 'number' && isFinite(until)) return until < 1e12 ? until * 1000 : until;
+    if (typeof until.toMillis === 'function') {
+        try { return until.toMillis(); } catch (e) { return 0; }
+    }
+    if (typeof until.seconds === 'number') return until.seconds * 1000;
+    var n = Date.parse(until);
+    return isNaN(n) ? 0 : n;
+}
+
+function _idBadgeRoleKeys(role) {
+    var keys = [];
+    if (role == null || role === '') return keys;
+    var list = Array.isArray(role) ? role : String(role).split(/[,|]/);
+    for (var i = 0; i < list.length; i++) {
+        var key = String(list[i] || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+        if (key === 'corecontributor') key = 'core_contributor';
+        if (key && keys.indexOf(key) === -1) keys.push(key);
+    }
+    return keys;
+}
+
+function _idBadgePickProfile(src) {
+    var out = {};
+    if (!src || typeof src !== 'object') return out;
+    if (src.role != null) out.role = src.role;
+    if (src.isAdmin != null) out.isAdmin = src.isAdmin;
+    if (src.admin != null) out.admin = src.admin;
+    if (src.coreContributorUntil != null) out.coreContributorUntil = src.coreContributorUntil;
+    if (src.rankTag != null) out.rankTag = src.rankTag;
+    if (src.shownTag != null) out.shownTag = src.shownTag;
+    return out;
+}
+
+window._idBadgesFromProfile = function(profile, extras) {
+    var src = profile || {};
+    var extra = extras || {};
+    var seen = {};
+    var badges = [];
+    function add(def) {
+        if (!def || seen[def.id]) return;
+        seen[def.id] = true;
+        badges.push(def);
+    }
+    var adminFlag = src.isAdmin === true || src.admin === true || extra.isAdminClaim === true;
+    if (adminFlag) add(ID_BADGE_ADMIN);
+    var keys = _idBadgeRoleKeys(src.role);
+    for (var i = 0; i < keys.length; i++) {
+        var def = Object.prototype.hasOwnProperty.call(ID_BADGE_ROLE_MAP, keys[i]) ? ID_BADGE_ROLE_MAP[keys[i]] : (Object.prototype.hasOwnProperty.call(ID_BADGE_ROLE_MAP, keys[i].replace(/_/g, ' ')) ? ID_BADGE_ROLE_MAP[keys[i].replace(/_/g, ' ')] : null);
+        if (def) add(def);
+    }
+    var now = typeof extra.now === 'number' ? extra.now : Date.now();
+    if (_idBadgeUntilMs(src.coreContributorUntil) > now || extra.hasCoreContributor === true) add(ID_BADGE_CORE);
+    var rank = Object.prototype.hasOwnProperty.call(ID_BADGE_RANK_MAP, src.rankTag) ? ID_BADGE_RANK_MAP[src.rankTag] : null;
+    if (rank) add(rank);
+    badges.sort(function(a, b) {
+        return ID_BADGE_ORDER.indexOf(a.id) - ID_BADGE_ORDER.indexOf(b.id);
+    });
+    return window._idBadgesApplyShown(badges, src.shownTag);
+};
+
+// shownTag is the player's pick among the tags they hold. Missing = show all they hold.
+// none hides every tag. id = role badges only. rank = the Top N tag. core = Core Contributor.
+window._idBadgesApplyShown = function(badges, shownTag) {
+    var pick = shownTag;
+    if (pick == null || pick === '') return badges;
+    if (SHOWN_TAG_VALUES.indexOf(pick) === -1 || pick === 'none') return [];
+    return badges.filter(function(b) {
+        if (pick === 'rank') return b.kind === 'rank';
+        if (pick === 'core') return b.id === 'core';
+        return b.kind !== 'rank' && b.id !== 'core';
+    });
+};
+
+window._idBadgeChipsHtml = function(badges) {
+    var list = badges || [];
+    if (!list.length) return '';
+    var html = '';
+    for (var i = 0; i < list.length; i++) {
+        var b = list[i];
+        html += '<span title="' + _idBadgeEsc(b.title || b.label) + '" style="' + ID_BADGE_CHIP_BASE + b.style + '">' + _idBadgeEsc(b.label) + '</span>';
+    }
+    return html;
+};
+
+window._idBadgeCache = window._idBadgeCache || Object.create(null);
+window._idBadgeInflight = window._idBadgeInflight || Object.create(null);
+
+window._idBadgeSeedSelf = function(uid) {
+    var picked = {};
+    try {
+        if (typeof auth !== 'undefined' && auth && auth.currentUser && auth.currentUser.uid === uid && typeof currentUser !== 'undefined' && currentUser) {
+            picked = _idBadgePickProfile(currentUser);
+        }
+        if (typeof auth !== 'undefined' && auth && auth.currentUser && auth.currentUser.uid === uid && window._isAdminClaim) {
+            picked.isAdmin = true;
+        }
+    } catch (e) {}
+    return picked;
+};
+
+window._idBadgeSlotHtml = function(uid, extras) {
+    var id = String(uid || '');
+    if (!id || id === 'nacho-bot' || id === 'system') return '';
+    var extra = extras || {};
+    var profile = window._idBadgeCache[id] || window._idBadgeSeedSelf(id);
+    if (profile && (profile.role || profile.isAdmin || profile.admin || profile.coreContributorUntil || profile.rankTag || profile.shownTag) && !window._idBadgeCache[id]) {
+        window._idBadgeCache[id] = profile;
+    }
+    var chips = window._idBadgeChipsHtml(window._idBadgesFromProfile(profile, extra));
+    var coreAttr = extra.hasCoreContributor ? ' data-id-badges-core="1"' : '';
+    return ' <span class="bq-id-badges" data-id-badges-uid="' + _idBadgeEsc(id) + '"' + coreAttr + ' style="display:inline-flex;flex-wrap:wrap;align-items:center;max-width:100%;vertical-align:middle;">' + chips + '</span>';
+};
+
+window._idBadgePaint = function(root, uid, profile, extras) {
+    if (!root || !root.querySelectorAll || !uid) return;
+    var html = window._idBadgeChipsHtml(window._idBadgesFromProfile(profile, extras));
+    var nodes = root.querySelectorAll('[data-id-badges-uid="' + String(uid).replace(/"/g, '') + '"]');
+    for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        var localExtra = Object.assign({}, extras || {});
+        if (el.getAttribute('data-id-badges-core') === '1') localExtra.hasCoreContributor = true;
+        nodes[i].innerHTML = window._idBadgeChipsHtml(window._idBadgesFromProfile(profile, localExtra));
+    }
+    return html;
+};
+
+window._idBadgeFill = function(root) {
+    if (typeof document === 'undefined') return;
+    var scope = (root && root.querySelectorAll) ? root : document;
+    var nodes = scope.querySelectorAll('[data-id-badges-uid]');
+    if (!nodes.length) return;
+    var need = [];
+    var seen = Object.create(null);
+    for (var i = 0; i < nodes.length; i++) {
+        var uid = nodes[i].getAttribute('data-id-badges-uid') || '';
+        if (!uid || uid === 'nacho-bot' || uid === 'system' || seen[uid]) continue;
+        seen[uid] = true;
+        var cached = window._idBadgeCache[uid] || window._idBadgeSeedSelf(uid);
+        if (cached && (cached === window._idBadgeCache[uid] || cached.role || cached.isAdmin || cached.admin || cached.coreContributorUntil || cached.rankTag || cached.shownTag || window._isAdminClaim)) {
+            if (!window._idBadgeCache[uid]) window._idBadgeCache[uid] = cached;
+            window._idBadgePaint(scope, uid, window._idBadgeCache[uid], {});
+            // Still refresh from public_profiles when we only have a self-seed? Skip if cached from a fetch (marked).
+            if (window._idBadgeCache[uid] && window._idBadgeCache[uid]._fromPublic) continue;
+        }
+        need.push(uid);
+    }
+    if (!need.length || typeof db === 'undefined' || !db) return;
+    need.forEach(function(uid) {
+        if (window._idBadgeInflight[uid]) return;
+        window._idBadgeInflight[uid] = true;
+        var go = function() {
+            return db.collection('public_profiles').doc(uid).get({ source: 'cache' })
+                .then(function(doc) { return (doc && doc.exists) ? doc : db.collection('public_profiles').doc(uid).get(); })
+                .catch(function() { return db.collection('public_profiles').doc(uid).get(); });
+        };
+        go().then(function(doc) {
+            window._idBadgeInflight[uid] = false;
+            var data = _idBadgePickProfile((doc && doc.exists) ? doc.data() : {});
+            data._fromPublic = true;
+            var prev = window._idBadgeCache[uid] || {};
+            window._idBadgeCache[uid] = {
+                role: data.role != null ? data.role : prev.role,
+                isAdmin: data.isAdmin === true || data.admin === true || prev.isAdmin === true || prev.admin === true,
+                admin: data.admin === true || prev.admin === true,
+                coreContributorUntil: data.coreContributorUntil != null ? data.coreContributorUntil : prev.coreContributorUntil,
+                // rankTag and shownTag come straight from the public mirror: a lost tag must clear.
+                rankTag: (doc && doc.exists) ? data.rankTag : prev.rankTag,
+                shownTag: (doc && doc.exists) ? data.shownTag : prev.shownTag,
+                _fromPublic: true
+            };
+            var scopeNow = document;
+            window._idBadgePaint(scopeNow, uid, window._idBadgeCache[uid], {});
+        }).catch(function() {
+            window._idBadgeInflight[uid] = false;
+        });
+    });
+};
+
+// ---- Tag picker (profile settings) ----
+// The player picks which earned tag shows next to their name. Options list only the
+// tags they hold. The pick is stored as users.shownTag (rules check the value shape;
+// syncPublicProfile mirrors it only while the tag is still held).
+window._shownTagOptions = function(profile, extras) {
+    var src = Object.assign({}, profile || {});
+    delete src.shownTag;
+    var held = window._idBadgesFromProfile(src, extras);
+    var ids = held.filter(function(b) { return b.kind !== 'rank' && b.id !== 'core'; });
+    var rank = held.filter(function(b) { return b.kind === 'rank'; })[0];
+    var core = held.filter(function(b) { return b.id === 'core'; })[0];
+    var out = [];
+    if (ids.length) out.push({ value: 'id', label: ids.map(function(b) { return b.label; }).join(' + '), hint: 'ID badge', badges: ids });
+    if (rank) out.push({ value: 'rank', label: rank.label, hint: 'Leaderboard rank', badges: [rank] });
+    if (core) out.push({ value: 'core', label: core.label, hint: 'Core Contributor', badges: [core] });
+    return out;
+};
+
+window._shownTagSettingsHtml = function(user) {
+    var u = user || {};
+    var opts = window._shownTagOptions(u, { isAdminClaim: window._isAdminClaim === true });
+    var cur = SHOWN_TAG_VALUES.indexOf(u.shownTag) !== -1 ? u.shownTag : 'all';
+    var wrap = 'id="shownTagCard" style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px;max-width:100%;box-sizing:border-box;"';
+    var head = '<div style="font-size:0.75rem;color:var(--text-faint);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">🏷️ Name Tag</div>';
+    if (!opts.length) {
+        return '<div ' + wrap + '>' + head + '<div style="color:var(--text-muted);font-size:0.8rem;line-height:1.45;">Earn a tag to show next to your name. Reach the Top 50 on the all-time XP leaderboard for a rank tag.</div></div>';
+    }
+    function btn(value, inner, sub) {
+        var on = cur === value;
+        return '<button type="button" data-shown-tag="' + value + '" aria-pressed="' + (on ? 'true' : 'false') + '" onclick="window.setShownTag(\'' + value + '\')" style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:8px 12px;box-sizing:border-box;text-align:left;font-family:inherit;font-size:0.85rem;color:var(--text);cursor:pointer;border-radius:10px;background:' + (on ? 'rgba(247,147,26,0.12)' : 'rgba(255,255,255,0.02)') + ';border:1px solid ' + (on ? 'var(--accent)' : 'var(--border)') + ';">' +
+            '<span style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;">' + inner + (sub ? '<span style="color:var(--text-muted);font-size:0.72rem;">' + _idBadgeEsc(sub) + '</span>' : '') + '</span>' +
+            '<span style="flex-shrink:0;color:var(--accent);font-weight:800;">' + (on ? '✓' : '') + '</span></button>';
+    }
+    var html = '<div ' + wrap + '>' + head +
+        '<div style="color:var(--text-muted);font-size:0.8rem;margin-bottom:10px;line-height:1.45;">Pick which tag shows next to your name in chat and on your profile.</div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px;">';
+    html += btn('all', '<span>Everything I have earned</span>', '');
+    opts.forEach(function(o) {
+        html += btn(o.value, window._idBadgeChipsHtml(o.badges).replace(/margin-left:4px;/g, ''), o.hint);
+    });
+    html += btn('none', '<span>No tag</span>', '');
+    html += '</div></div>';
+    return html;
+};
+
+window.setShownTag = function(value) {
+    var uid = (typeof auth !== 'undefined' && auth && auth.currentUser) ? auth.currentUser.uid : '';
+    if (!uid || auth.currentUser.isAnonymous || typeof currentUser === 'undefined' || !currentUser) return Promise.resolve(false);
+    var allowed = value === 'all' || value === 'none' || window._shownTagOptions(currentUser, { isAdminClaim: window._isAdminClaim === true }).some(function(o) { return o.value === value; });
+    if (!allowed) return Promise.resolve(false);
+    var patch = {};
+    if (value === 'all') patch.shownTag = firebase.firestore.FieldValue.delete();
+    else patch.shownTag = value;
+    var before = currentUser.shownTag;
+    if (value === 'all') delete currentUser.shownTag; else currentUser.shownTag = value;
+    function repaint() {
+        delete window._idBadgeCache[uid];
+        var card = document.getElementById('shownTagCard');
+        if (card) card.outerHTML = window._shownTagSettingsHtml(currentUser);
+        if (typeof window._idBadgeFill === 'function') window._idBadgeFill(document);
+    }
+    repaint();
+    return db.collection('users').doc(uid).update(patch).then(function() {
+        if (typeof showToast === 'function') showToast(value === 'none' ? 'Tag hidden' : 'Name tag updated');
+        return true;
+    }).catch(function() {
+        if (before == null) delete currentUser.shownTag; else currentUser.shownTag = before;
+        repaint();
+        if (typeof showToast === 'function') showToast('Could not save your tag. Try again.');
+        return false;
+    });
+};
+// ---- end ID badges ----
 // One display formula for raid boss health.
 // Server docs store damage dealt in `current` and max HP in `target`.
 // Every remaining-HP label and health bar uses this helper.
@@ -447,6 +737,8 @@ window.BADGE_CATALOG_VERSION=1;
 window.BADGE_COLLECTION_PAY={"col_learning":{"bonusPts":300,"legacy":[{"id":"set_scholar_complete","pts":0},{"id":"set_scholar_daily","pts":150},{"id":"set_explorer_complete","pts":150},{"id":"set_trails_complete","pts":0}]},"col_daily_habits":{"bonusPts":4150,"legacy":[{"id":"set_daily_complete","pts":0},{"id":"set_daily_five","pts":150},{"id":"set_trifecta_complete","pts":2000},{"id":"set_streak_complete","pts":2000},{"id":"set_spin_complete","pts":0}]},"col_mining":{"bonusPts":500,"legacy":[{"id":"set_miner_complete","pts":0},{"id":"set_favor","pts":500}]},"col_foresight":{"bonusPts":1000,"legacy":[{"id":"set_oracle","pts":500},{"id":"set_raffle","pts":500}]},"col_arena":{"bonusPts":1150,"legacy":[{"id":"set_pvp_complete","pts":500},{"id":"set_gladiator","pts":150},{"id":"set_codebreaker","pts":500}]},"col_chat_forum":{"bonusPts":300,"legacy":[{"id":"set_social_complete","pts":150},{"id":"set_voice","pts":150}]},"col_peers":{"bonusPts":500,"legacy":[{"id":"set_network","pts":500}]},"col_irl":{"bonusPts":0,"legacy":[{"id":"set_irl_complete","pts":0}]},"col_lightning":{"bonusPts":150,"legacy":[{"id":"set_lightning_complete","pts":0},{"id":"set_generous","pts":150}]},"col_builder":{"bonusPts":650,"legacy":[{"id":"set_builder_complete","pts":500},{"id":"set_trader","pts":150}]},"col_tctv":{"bonusPts":150,"legacy":[{"id":"set_tctv_complete","pts":0},{"id":"set_tv","pts":150}]},"col_beats":{"bonusPts":0,"legacy":[{"id":"set_beats_complete","pts":0}]},"col_profile":{"bonusPts":300,"legacy":[{"id":"set_profile_complete","pts":0},{"id":"set_newcomer","pts":150},{"id":"set_sovereign","pts":150}]},"col_fitness":{"bonusPts":0,"legacy":[{"id":"set_fun_complete","pts":0},{"id":"set_pow_complete","pts":0}]},"col_bip_s1":{"bonusPts":0,"legacy":[]},"col_proof_of_everything":{"bonusPts":0,"legacy":[]}};
 window.BADGE_COLLECTION_DEFS=[{"id":"col_learning","name":"Learning","emoji":"📚","color":"#3b82f6","kind":"core","optional":false,"badgeIds":["first_channel","explorer_5","explorer_25","explorer_all","trivia_correct_1","trivia_correct_10","trivia_correct_30","trivia_streak_7","quest_days_7","quest_days_30","cert_scholar","cert_tech","cert_double","trail_started","trail_summit"],"bonusId":"col_learning_bonus","title":{"id":"col_title_learning","title":"Satoshi Scholar","emoji":"🎓","flavor":"Finished the Learning collection"},"flair":"🎓"},{"id":"col_daily_habits","name":"Daily Habits","emoji":"🎯","color":"#f7931a","kind":"core","optional":false,"badgeIds":["streak_3","streak_7","streak_14","streak_30","daily_triple_1","daily_triple_7","daily_triple_30","spin_1","spin_7","spin_streak_7","daily_five_1","daily_five_7","say_hi_1","poll_days_7","poll_days_30"],"bonusId":"col_daily_habits_bonus","title":{"id":"col_title_daily_habits","title":"Diamond Hands","emoji":"🙌","flavor":"Finished the Daily Habits collection"},"flair":"🙌"},{"id":"col_mining","name":"Mining","emoji":"⛏️","color":"#f7931a","kind":"core","optional":false,"badgeIds":["sf_first_hash","sf_10_hashes","sf_50_hashes","sf_100_hashes","sf_1000_hashes","sf_low_hash","sf_block_solver","sf_lucky_1","sf_lucky_5","sf_lucky_10","sf_unlucky_1","sf_unlucky_5","sf_unlucky_10","sf_trifecta_10","sf_contributor_10"],"bonusId":"col_mining_bonus","title":{"id":"col_title_mining","title":"Master Miner","emoji":"⚒️","flavor":"Finished the Mining collection"},"flair":"⚒️"},{"id":"col_foresight","name":"Foresight and Luck","emoji":"🔮","color":"#a78bfa","kind":"core","optional":false,"badgeIds":["predict_1","predict_top_week","predict_top_week_5","predict_top_month","raffle_entered","raffle_10","raffle_50"],"bonusId":"col_foresight_bonus","title":{"id":"col_title_foresight","title":"The Oracle","emoji":"🔮","flavor":"Finished the Foresight and Luck collection"},"flair":"🔮"},{"id":"col_arena","name":"Arena","emoji":"⚔️","color":"#ec4899","kind":"core","optional":false,"badgeIds":["pvp_played_1","pvp_played_10","pvp_played_50","pvp_first","pvp_5","pvp_25","pvp_50","cipher_1","cipher_10","cipher_peer_key_1","cipher_full_ring","cipher_sats_1"],"bonusId":"col_arena_bonus","title":{"id":"col_title_arena","title":"Arena Champion","emoji":"⚔️","flavor":"Finished the Arena collection"},"flair":"⚔️"},{"id":"col_chat_forum","name":"Chat & Forum","emoji":"💬","color":"#8b5cf6","kind":"core","optional":false,"badgeIds":["chat_first","chat_10","chat_50","chat_100","chat_200","dm_first","dm_10","say_hi_7","reply_bonus_25","forum_reply_10","topic_comment_1","topic_channels_10"],"bonusId":"col_chat_forum_bonus","title":{"id":"col_title_chat_forum","title":"Town Crier","emoji":"📣","flavor":"Finished the Chat & Forum collection"},"flair":"📣"},{"id":"col_peers","name":"Peers & Referrals","emoji":"🤝","color":"#06b6d4","kind":"core","optional":false,"badgeIds":["peer_1","peer_3","peer_10","referral_1","referral_10","key_peers_5","key_peers_21","peer_level_2","peer_level_3","peer_level_4","peer_level_5","peer_hub_5"],"bonusId":"col_peers_bonus","title":{"id":"col_title_peers","title":"Community Pillar","emoji":"🏛️","flavor":"Finished the Peers & Referrals collection"},"flair":"🏛️"},{"id":"col_irl","name":"IRL Meetups","emoji":"🍻","color":"#f59e0b","kind":"core","optional":true,"badgeIds":["irl_host","irl_host_5","irl_host_10","irl_attend_1","irl_attend_5"],"bonusId":"col_irl_bonus","title":{"id":"col_title_irl","title":"Meetup Legend","emoji":"🍻","flavor":"Finished the optional IRL Meetups set"},"flair":"🍻"},{"id":"col_lightning","name":"Lightning and Giving","emoji":"⚡","color":"#eab308","kind":"core","optional":false,"badgeIds":["tip_first","tip_10","tip_received_1","tip_magnet","tip_received_50","sats_first","sats_1k","sats_5k","sats_10k","gift_sent_1","gift_sent_10","gift_open_1","donor_1000"],"bonusId":"col_lightning_bonus","title":{"id":"col_title_lightning","title":"Lightning Lord","emoji":"⚡","flavor":"Finished the Lightning and Giving collection"},"flair":"⚡"},{"id":"col_builder","name":"Builder and Market","emoji":"🏗️","color":"#22c55e","kind":"core","optional":false,"badgeIds":["producer_1","producer_10","forum_first","forum_10","market_listed_1","market_listed_5","market_message","first_purchase"],"bonusId":"col_builder_bonus","title":{"id":"col_title_builder","title":"Archive Builder","emoji":"🏗️","flavor":"Finished the Builder and Market collection"},"flair":"🏗️"},{"id":"col_tctv","name":"Timechain TV","emoji":"📺","color":"#a855f7","kind":"core","optional":false,"badgeIds":["tctv_tuned_in","tctv_couch_potato","tctv_binge_watcher","tctv_couch_king","tctv_channel_hopper","tctv_remote_warrior","tctv_dial_spinner","tctv_signal_seeker","tctv_antenna_wizard","tctv_timechain_surfer","tctv_daily_1","tctv_daily_7","tctv_daily_30"],"bonusId":"col_tctv_bonus","title":{"id":"col_title_tctv","title":"Timechain Veteran","emoji":"📺","flavor":"Finished the Timechain TV collection"},"flair":"📺"},{"id":"col_beats","name":"Beats & DJ","emoji":"🎵","color":"#f472b6","kind":"core","optional":false,"badgeIds":["beats_first_listen","beats_50_plays","beats_100_plays","beats_200_plays","beats_liked_10","beats_liked_50","beats_comment_1","dj_first","dj_5","dj_25","dj_songs_10","dj_songs_50"],"bonusId":"col_beats_bonus","title":{"id":"col_title_beats","title":"Beats Maestro","emoji":"🎧","flavor":"Finished the Beats & DJ collection"},"flair":"🎧"},{"id":"col_profile","name":"Profile and Setup","emoji":"👤","color":"#6366f1","kind":"core","optional":false,"badgeIds":["onboarding_complete","push_enabled","profile_complete","global_citizen","bio_author","profile_curious","profile_explorer_5","profile_explorer_10","profile_explorer_25","lightning_address_set","totp_enabled","faction_chosen"],"bonusId":"col_profile_bonus","title":{"id":"col_title_profile","title":"Sovereign Individual","emoji":"🔐","flavor":"Finished the Profile and Setup collection"},"flair":"🔐"},{"id":"col_fitness","name":"Fun and Fitness","emoji":"🚶","color":"#84cc16","kind":"core","optional":false,"badgeIds":["pow_first_step","pow_km_10","pow_km_50","pow_km_100","pow_streak_3","pow_streak_7","pow_streak_30","pow_marathoner","fun_weekend","fun_friday","fun_midnight"],"bonusId":"col_fitness_bonus","title":{"id":"col_title_fitness","title":"Distance Legend","emoji":"🚶","flavor":"Finished the Fun and Fitness collection"},"flair":"🚶"},{"id":"col_bip_s1","name":"BIP Breakthroughs · Season 1","emoji":"📜","color":"#f7931a","kind":"bip","optional":true,"badgeIds":["bip_360","bip_119","bip_347","bip_118","bip_352","bip_348","bip_349","bip_443","bip_353","bip_324","bip_85","bip_86"],"bonusId":"col_bip_s1_bonus","title":{"id":"col_title_bip_s1","title":"BIP Merger","emoji":"📜","flavor":"Merged all 12 BIPs of Season 1"},"flair":"📜"},{"id":"col_proof_of_everything","name":"Proof of Everything","emoji":"🛡️","color":"#fbbf24","kind":"meta","optional":false,"badgeIds":["col_learning_bonus","col_daily_habits_bonus","col_mining_bonus","col_foresight_bonus","col_arena_bonus","col_chat_forum_bonus","col_peers_bonus","col_lightning_bonus","col_builder_bonus","col_tctv_bonus","col_beats_bonus","col_profile_bonus","col_fitness_bonus"],"bonusId":"col_proof_of_everything_bonus","title":{"id":"col_title_proof_of_everything","title":"Unconfiscatable","emoji":"🛡️","flavor":"Completed every collection. Nothing can take it away."},"flair":"⚡🛡️"}];
 window.BADGE_LEGEND_IDS=["trivia_correct_100","trivia_streak_30","explorer_10","explorer_50","explorer_100","trail_meadow","trail_mountain","trail_all","trail_double","trail_perfectionist","trail_speed_3","trail_meadow_fast","streak_60","streak_100","streak_200","streak_365","daily_triple_90","daily_triple_365","spin_30","spin_100","spin_streak_14","spin_streak_30","spin_jackpot","spin_closet_1","spin_closet_5","sf_lucky_50","sf_lucky_100","sf_lucky_1000","sf_unlucky_50","sf_unlucky_100","sf_unlucky_1000","raffle_250","raffle_1000","raffle_winner","pvp_100","cipher_50","gift_sent_200","sats_21k","tip_sats_10k","tip_whale","market_sold_1","beats_500_plays","dj_songs_100","tctv_satellite","profile_explorer_50","profile_explorer_100","pow_km_500","pow_km_1000","pow_km_5000","fun_bitcoin_birthday","fun_whitepaper_day","fun_new_year","fun_halving_day","fun_pi_day"];
+// GENERATED by scripts/build-badge-tier-data.js from functions/src/badgeTierFamilies.js. Do not edit.
+window.BADGE_TIER_DATA={"v":1,"phase":0,"targetDays":[1,7,30,90,365],"tiers":[{"n":1,"key":"bronze","name":"Bronze","color":"#cd7f32","glow":"rgba(205,127,50,0.35)","icon":"assets/badge-tiers/bronze.svg"},{"n":2,"key":"silver","name":"Silver","color":"#c0c7d1","glow":"rgba(192,199,209,0.35)","icon":"assets/badge-tiers/silver.svg"},{"n":3,"key":"gold","name":"Gold","color":"#facc15","glow":"rgba(250,204,21,0.35)","icon":"assets/badge-tiers/gold.svg"},{"n":4,"key":"platinum","name":"Platinum","color":"#a78bfa","glow":"rgba(167,139,250,0.4)","icon":"assets/badge-tiers/platinum.svg"},{"n":5,"key":"diamond","name":"Diamond","color":"#67e8f9","glow":"rgba(103,232,249,0.45)","icon":"assets/badge-tiers/diamond.svg"}],"families":[{"id":"explorer","label":"Explorer","emoji":"🧭","cat":"🧭 Discovery","kind":"server","field":"channelsVisited","unit":"topics visited","how":"Open different topic channels in the archive.","tiers":[1,7,30,90,145],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"first_channel":1,"explorer_5":1,"explorer_10":2,"explorer_25":2,"explorer_50":3,"explorer_100":4,"explorer_all":5},"cap":145,"fieldUnit":1,"active":false},{"id":"quest","label":"Quester","emoji":"⚔️","cat":"🧠 Knowledge","kind":"server","field":"questsPassed","unit":"quiz quests passed","how":"Pass different Quiz Quests (5/5 on a topic quiz counts).","tiers":[1,4,15,50,120],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"quest_1":1,"quest_3":1,"quest_5":2,"quest_10":2,"quest_25":3,"quest_50":4,"quest_100":4,"quest_legend":4},"cap":120,"fieldUnit":1,"active":false},{"id":"quest_days","label":"Quiz Regular","emoji":"📅","cat":"💪 Daily Quest Hub","kind":"server","field":"questDays","unit":"days with a quiz","how":"Pass a quiz on different days.","tiers":[1,5,20,60,250],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"quest_days_7":2,"quest_days_30":3,"quest_days_100":4},"fieldUnit":1,"active":false},{"id":"chat","label":"Chatter","emoji":"💬","cat":"💬 Global Chat","kind":"server","field":"chatCount","unit":"chat messages","how":"Send messages in Global Chat.","tiers":[1,75,300,900,3500],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"chat_first":1,"chat_10":1,"chat_25":1,"chat_50":1,"chat_100":2,"chat_200":2,"chat_500":3,"chat_1000":4},"fieldUnit":1,"active":false},{"id":"say_hi","label":"Friendly Face","emoji":"👋","cat":"💬 Global Chat","kind":"server","field":"sayHiDays","unit":"days you said hi","how":"Say hi in Global Chat on different days.","tiers":[1,5,20,60,250],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"say_hi_1":1,"say_hi_7":2,"say_hi_30":3,"say_hi_100":4},"fieldUnit":1,"active":false},{"id":"streak","label":"Streak","emoji":"🔥","cat":"🔥 Streaks","kind":"server","field":"bestStreak","unit":"day streak","how":"Visit on consecutive days. Your best streak counts.","tiers":[3,7,30,90,365],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"streak_3":1,"streak_7":2,"streak_14":2,"streak_21":2,"streak_30":3,"streak_60":3,"streak_100":4,"streak_200":4,"streak_365":5},"fieldUnit":1,"active":false},{"id":"dm","label":"Messenger","emoji":"✉️","cat":"💬 Social","kind":"server","field":"dmCount","unit":"DMs sent","how":"Send direct messages.","tiers":[1,20,90,250,1000],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"dm_first":1,"dm_buddy":1,"dm_10":1,"dm_25":2,"dm_100":3},"fieldUnit":1,"active":false},{"id":"peer_network","label":"Peer Network","emoji":"🌐","cat":"💬 Social","kind":"server","field":"peerCount","unit":"peers","how":"Add peers.","tiers":[1,4,15,50,175],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"first_peer":1,"peer_1":1,"peer_3":1,"peer_10":2,"peer_network_10":2,"peer_25":3,"peer_network_50":4,"peer_network_100":4,"peer_network_250":5},"fieldUnit":1,"active":false},{"id":"key_peers","label":"Keymaster","emoji":"🗝️","cat":"🤝 Peers","kind":"server","field":"keyPeersDistinct","unit":"peers you shared keys with","how":"Share cipher keys with different peers.","tiers":[1,2,3,10,40],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"key_peers_5":3,"key_peers_21":4},"fieldUnit":1,"active":false},{"id":"forum","label":"Forum Poster","emoji":"🖊️","cat":"📝 Forum","kind":"server","field":"forumPosts","unit":"forum posts","how":"Start forum threads.","tiers":[1,2,7,20,75],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"forum_first":1,"first_post":1,"forum_5":2,"forum_10":3,"forum_25":4,"forum_50":4,"forum_100":5},"fieldUnit":1,"active":false},{"id":"forum_reply","label":"Forum Replier","emoji":"↩️","cat":"📝 Forum","kind":"server","field":"forumReplies","unit":"forum replies","how":"Reply to forum threads.","tiers":[1,4,15,50,175],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"forum_reply_1":1,"first_reply":1,"forum_reply_10":2},"fieldUnit":1,"active":false},{"id":"article","label":"Writer","emoji":"🗞️","cat":"📝 Forum","kind":"server","field":"articlesPublished","unit":"articles published","how":"Publish articles.","tiers":[1,2,3,5,20],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"article_1":1,"article_5":4,"article_10":4},"fieldUnit":1,"active":false},{"id":"topic_comment","label":"Topic Commenter","emoji":"💭","cat":"💬 Topics","kind":"server","field":"topicComments","unit":"topic comments","how":"Comment in topic discussions.","tiers":[1,7,30,90,350],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"topic_comment_1":1,"topic_comment_10":2,"topic_comment_50":3,"topic_comment_250":4},"fieldUnit":1,"active":false},{"id":"producer","label":"Producer","emoji":"🎹","cat":"🎵 Music","kind":"server","field":"beatsUploads","unit":"tracks uploaded","how":"Upload tracks to Bitcoin Beats.","tiers":[1,2,3,5,20],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"producer_1":1,"producer_10":4},"fieldUnit":1,"active":false},{"id":"pvp","label":"PvP Victor","emoji":"🤺","cat":"⚔️ PVP","kind":"server","field":"pvpWins","unit":"PvP wins","how":"Win PvP battles.","tiers":[1,15,60,175,750],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"pvp_first":1,"pvp_5":1,"pvp_25":2,"pvp_50":2,"pvp_100":3},"fieldUnit":1,"active":false},{"id":"pvp_played","label":"PvP Fighter","emoji":"🥊","cat":"⚔️ PVP","kind":"server","field":"pvpPlayed","unit":"PvP battles","how":"Play PvP battles.","tiers":[1,30,120,350,1500],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"pvp_played_1":1,"pvp_played_10":1,"pvp_played_50":2},"fieldUnit":1,"active":false},{"id":"pvp_win_streak","label":"Win Streak","emoji":"🏹","cat":"⚔️ PVP","kind":"server","field":"pvpBestStreak","unit":"wins in a row","how":"Win PvP battles in a row.","tiers":[2,3,5,7,10],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"pvp_win_streak_3":2,"pvp_win_streak_5":3},"skill":true,"fieldUnit":1,"active":false},{"id":"predict","label":"Predictor","emoji":"🔮","cat":"🔮 Predictions","kind":"server","field":"predTotal","unit":"predictions","how":"Make price predictions.","tiers":[1,7,30,90,350],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"predict_1":1,"predict_10":2,"predict_50":3},"fieldUnit":1,"active":false},{"id":"predict_correct","label":"Oracle","emoji":"✅","cat":"🔮 Predictions","kind":"server","field":"predCorrect","unit":"correct predictions","how":"Get predictions right.","tiers":[1,4,15,50,175],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"predict_correct_5":2,"predict_correct_25":3,"predict_correct_50":4,"predict_correct_100":4},"fieldUnit":1,"active":false},{"id":"predict_streak","label":"Hot Hand","emoji":"♨️","cat":"🔮 Predictions","kind":"server","field":"predBestStreak","unit":"correct in a row","how":"Get predictions right in a row.","tiers":[2,3,5,7,10],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"predict_streak_3":2,"predict_streak_10":5},"skill":true,"fieldUnit":1,"active":false},{"id":"predict_top","label":"Weekly Champ","emoji":"👑","cat":"🔮 Predictions","kind":"server","field":"predTopWeeks","unit":"weekly #1 finishes","how":"Finish #1 on the weekly prediction board.","tiers":[1,2,3,5,12],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"predict_top_week":1,"predict_top_week_5":4},"skill":true,"fieldUnit":1,"active":false},{"id":"trivia_correct","label":"Trivia Brain","emoji":"🧠","cat":"💪 Daily Quest Hub","kind":"server","field":"triviaCorrect","unit":"trivia answers right","how":"Answer trivia correctly.","tiers":[1,20,90,250,1000],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"trivia_first":1,"trivia_correct_1":1,"trivia_correct_10":1,"trivia_correct_30":2,"trivia_correct_100":3,"trivia_titan":5},"fieldUnit":1,"active":false},{"id":"trivia_streak","label":"Trivia Streak","emoji":"📆","cat":"💪 Daily Quest Hub","kind":"server","field":"triviaStreak","unit":"day trivia streak","how":"Get daily trivia right on consecutive days.","tiers":[3,7,30,90,365],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"trivia_streak_7":2,"trivia_streak_30":3},"fieldUnit":1,"active":false},{"id":"poll","label":"Voice of the People","emoji":"🗳️","cat":"💪 Daily Quest Hub","kind":"server","field":"pollDays","unit":"days you voted","how":"Vote in the daily poll.","tiers":[1,5,20,60,250],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"poll_first":1,"poll_days_7":2,"poll_10":2,"poll_days_30":3,"poll_50":3,"poll_100":4,"poll_days_100":4},"fieldUnit":1,"active":false},{"id":"daily_triple","label":"Trifecta","emoji":"🔱","cat":"💪 Daily Quest Hub","kind":"server","field":"trifectaDays","unit":"trifecta days","how":"Finish the daily trivia, poll and Flex on the same day.","tiers":[1,4,15,50,175],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"daily_triple_1":1,"daily_triple_7":2,"sf_trifecta_10":2,"daily_triple_30":3,"sf_trifecta_50":4,"daily_triple_90":4,"sf_trifecta_100":4,"daily_triple_365":5},"fieldUnit":1,"active":false},{"id":"daily_five","label":"Five Alive","emoji":"🖐️","cat":"💪 Daily Quest Hub","kind":"server","field":"dailyFiveDays","unit":"Daily Five days","how":"Finish the Daily Five.","tiers":[1,5,20,60,250],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"daily_five_1":1,"daily_five_7":2,"daily_five_30":3,"daily_five_100":4},"fieldUnit":1,"active":false},{"id":"flex_all","label":"Consistent Stacker","emoji":"💪","cat":"💪 Daily Quest Hub","kind":"server","field":"flexAllDays","unit":"all-Flex days","how":"Claim every Flex action on the same day.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_all_1":1,"flex_all_5":2,"flex_all_50":4,"flex_all_500":5},"fieldUnit":1,"active":false},{"id":"spin","label":"Spinner","emoji":"🎡","cat":"🎡 Spin Wheel","kind":"server","field":"spinDays","unit":"days spun","how":"Spin the daily wheel.","tiers":[1,5,20,60,250],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"spin_1":1,"spin_7":2,"spin_30":3,"spin_100":4},"fieldUnit":1,"active":false},{"id":"spin_streak","label":"Spin Streak","emoji":"🌀","cat":"🎡 Spin Wheel","kind":"server","field":"spinStreak","unit":"day spin streak","how":"Spin on consecutive days.","tiers":[3,7,30,90,365],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"spin_streak_7":2,"spin_streak_14":2,"spin_streak_30":3},"fieldUnit":1,"active":false},{"id":"spin_closet","label":"Wardrobe","emoji":"👕","cat":"🎡 Spin Wheel","kind":"server","field":"spinClosetAwards","unit":"closet items won","how":"Win Nacho closet items on the wheel (luck).","tiers":[1,2,3,5,10],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"spin_closet_1":1,"spin_closet_5":4},"skill":true,"fieldUnit":1,"active":false},{"id":"sf","label":"Hasher","emoji":"⛏️","cat":"⛏️ Satoshi's Favor","kind":"server","field":"sfHashes","unit":"hashes","how":"Hash for Satoshi's Favor.","tiers":[1,750,3000,9000,35000],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"sf_first_hash":1,"sf_10_hashes":1,"sf_50_hashes":1,"sf_100_hashes":1,"sf_500_hashes":1,"sf_1000_hashes":2,"sf_10000_hashes":4,"hash_obsessed":4,"sf_100000_hashes":5},"fieldUnit":1,"active":false},{"id":"sf_contributor","label":"Favor Contributor","emoji":"🧱","cat":"⛏️ Satoshi's Favor","kind":"server","field":"sfContributions","unit":"contributions","how":"Contribute to Satoshi's Favor blocks.","tiers":[1,4,15,50,175],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"sf_contributor":1,"sf_contributor_10":2},"fieldUnit":1,"active":false},{"id":"raid","label":"Raider","emoji":"🐲","cat":"🐲 Raid Boss","kind":"server","field":"raidDamageAllTime","unit":"raid hits","how":"Hit the raid boss.","tiers":[1,7,30,90,350],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"raid_first":1,"raid_5":1,"raid_10":2,"raid_25":2,"raid_50":3,"raid_100":4,"raid_warlord":4},"fieldUnit":1,"active":false},{"id":"raid_boss","label":"Boss Slayer","emoji":"🗡️","cat":"🐲 Raid Boss","kind":"server","field":"raidBossesDefeated","unit":"bosses defeated","how":"Be in on raid boss kills.","tiers":[1,2,5,15,50],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"raid_boss_slayer":1,"raid_boss_slayer_5":3,"raid_boss_slayer_10":3},"fieldUnit":1,"active":false},{"id":"cipher","label":"Codebreaker","emoji":"🔐","cat":"🔐 Ciphers","kind":"server","field":"ciphersSolved","unit":"ciphers opened","how":"Open ciphers.","tiers":[1,7,30,90,350],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"cipher_1":1,"cipher_10":2,"cipher_50":3,"cipher_200":4},"fieldUnit":1,"active":false},{"id":"cipher_peer_key","label":"Key Sharer","emoji":"🔓","cat":"🔐 Ciphers","kind":"server","field":"peerKeyCiphers","unit":"ciphers opened with a peer key","how":"Open ciphers with keys from peers.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"cipher_peer_key_1":1,"cipher_peer_key_25":4,"cipher_peer_key_100":5},"fieldUnit":1,"active":false},{"id":"cipher_sats","label":"Cipher Winner","emoji":"💰","cat":"🔐 Ciphers","kind":"server","field":"cipherSatsPaid","unit":"paid cipher wins","how":"Win sats from ciphers.","tiers":[1,2,7,20,75],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"cipher_sats_1":1,"cipher_sats_5":2},"fieldUnit":1,"active":false},{"id":"gift_open","label":"Gift Opener","emoji":"🎁","cat":"🎁 Gifts","kind":"server","field":"giftsOpened","unit":"gifts opened","how":"Open gifts.","tiers":[1,20,90,250,1000],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"gift_open_1":1,"gift_open_25":2,"gift_open_100":3,"gift_open_500":4,"gift_open_1500":5},"fieldUnit":1,"active":false},{"id":"gift_sent","label":"Gift Giver","emoji":"💝","cat":"🎁 Gifts","kind":"server","field":"giftsSent","unit":"gifts sent","how":"Send gifts to other players.","tiers":[1,4,15,50,175],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"gift_sent_1":1,"gift_sent_10":2,"gift_sent_50":4,"gift_sent_200":5},"fieldUnit":1,"active":false},{"id":"market_listed","label":"Seller","emoji":"🏷️","cat":"🛒 Marketplace","kind":"server","field":"marketListings","unit":"listings","how":"List items on Lightning Mart.","tiers":[1,2,3,5,20],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"market_listed_1":1,"market_seller":1,"market_listed_5":4,"market_listed_10":4},"fieldUnit":1,"active":false},{"id":"market_sold","label":"Merchant","emoji":"🧾","cat":"🛒 Marketplace","kind":"server","field":"marketSold","unit":"sales","how":"Sell items on Lightning Mart.","tiers":[1,2,3,4,7],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"market_sold_1":1,"market_sold_5":4},"fieldUnit":1,"active":false},{"id":"raffle","label":"Raffle Regular","emoji":"🎟️","cat":"🎟️ Raffle & Nook","kind":"server","field":"raffleTicketsBought","unit":"raffle tickets","how":"Enter raffles.","tiers":[1,15,60,175,750],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"raffle_entered":1,"raffle_10":1,"raffle_50":2,"raffle_250":4,"raffle_1000":5},"fieldUnit":1,"active":false},{"id":"shop","label":"Nook Shopper","emoji":"🛍️","cat":"🎟️ Raffle & Nook","kind":"server","field":"shopPurchases","unit":"Nook purchases","how":"Buy items in the Nook.","tiers":[1,2,3,10,40],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"first_purchase":1,"shop_10":4,"shop_50":5},"fieldUnit":1,"active":false},{"id":"tip","label":"Tipper","emoji":"💸","cat":"⚡ Sats & Lightning","kind":"server","field":"tipsVerified","unit":"tips sent","how":"Send Lightning tips.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"tip_first":1,"tip_10":3},"fieldUnit":1,"active":false},{"id":"tip_sats","label":"Big Tipper","emoji":"🐳","cat":"⚡ Sats & Lightning","kind":"server","field":"tipsSentSats","unit":"sats tipped","how":"Tip sats to other players.","tiers":[21,200,900,2500,10000],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"tip_whale":3,"tip_sats_10k":5},"fieldUnit":1,"active":false},{"id":"tip_received","label":"Tip Magnet","emoji":"🧲","cat":"⚡ Sats & Lightning","kind":"server","field":"tipsReceived","unit":"tips received","how":"Receive Lightning tips.","tiers":[1,2,7,20,75],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"tip_received_1":1,"tip_magnet":3,"tip_received_50":4},"fieldUnit":1,"active":false},{"id":"sats","label":"Stacker","emoji":"📦","cat":"⚡ Sats & Lightning","kind":"server","field":"satsWithdrawn","unit":"sats claimed","how":"Claim sats you earned (lifetime limit 15,000).","tiers":[1,300,1200,3500,15000],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"sats_first":1,"sats_1k":2,"sats_5k":4,"sats_10k":4,"sats_maxed":5},"cap":15000,"fieldUnit":1,"active":false},{"id":"donor","label":"Donor","emoji":"🧡","cat":"🤝 Community","kind":"server","field":"pointsDonated","unit":"XP donated","how":"Donate XP to the community pool.","tiers":[100,350,1500,5000,17500],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"donor_100":1,"donor_500":2,"donor_1000":2,"donor_5000":4,"donor_10000":4,"donor_25000":5,"donor_50000":5,"donor_100000":5},"fieldUnit":1,"active":false},{"id":"tctv_daily","label":"Regular Viewer","emoji":"📼","cat":"📺 Timechain TV","kind":"server","field":"tctvWatchDays","unit":"days watched","how":"Watch Timechain TV on different days.","tiers":[1,4,15,50,175],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"tctv_daily_1":1,"tctv_daily_7":2,"tctv_daily_30":3,"tctv_daily_100":4},"fieldUnit":1,"active":false},{"id":"topic_channels","label":"Topic Hopper","emoji":"🗂️","cat":"💬 Topics","kind":"server","field":"topicChannelsCommented","unit":"different topics commented in","how":"Comment in different topic discussions.","tiers":[1,2,7,20,75],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"topic_channels_10":3},"cap":145,"array":true,"fieldUnit":1,"active":false},{"id":"peer_hub","label":"Routing Hub","emoji":"🛰️","cat":"🤝 Peers","kind":"server","field":"peersAtL3","unit":"peers at Routing Node or higher","how":"Help your peers reach Routing Node level.","tiers":[1,2,3,5,20],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"peer_hub_5":4},"fieldUnit":1,"active":false},{"id":"daily_five_streak","label":"Five in a Row","emoji":"🔗","cat":"💪 Daily Quest Hub","kind":"server","field":"dailyFiveStreak","unit":"day Daily Five streak","how":"Finish the Daily Five on consecutive days.","tiers":[3,7,30,90,365],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"daily_five_streak_7":2},"fieldUnit":1,"active":false},{"id":"predict_top_month","label":"Monthly Top Predictor","emoji":"🏅","cat":"🔮 Predictions","kind":"server","field":"predTopMonths","unit":"monthly Top Predictor payouts","how":"Get paid as a monthly Top Predictor.","tiers":[1,2,3,6,12],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"predict_top_month":1},"skill":true,"fieldUnit":1,"active":false},{"id":"raffle_wins","label":"Raffle Winner","emoji":"🏆","cat":"🎟️ Raffle & Nook","kind":"server","field":"raffleWins","unit":"raffle wins","how":"Win the monthly Orange Ticket raffle (luck).","tiers":[1,2,3,5,10],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"raffle_winner":1},"skill":true,"fieldUnit":1,"active":false},{"id":"raid_wins","label":"Raid Lottery Winner","emoji":"🎰","cat":"🐲 Raid Boss","kind":"server","field":"raidWins","unit":"raid lottery wins","how":"Win the sats lottery after a raid boss falls (luck).","tiers":[1,2,3,5,10],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"raid_winner":1},"skill":true,"fieldUnit":1,"active":false},{"id":"market_buyer","label":"Buyer","emoji":"🛒","cat":"🛒 Marketplace","kind":"server","field":"marketMessages","unit":"seller messages","how":"Message sellers on Lightning Mart.","tiers":[1,2,3,10,40],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"market_message":1,"market_buyer":1},"fieldUnit":1,"active":false},{"id":"lq","label":"Learning Quester","emoji":"📖","cat":"📖 Learning Quests","kind":"server","field":"lqPassed","unit":"Learning Quests passed","how":"Pass the Learning Quests (the single quest badges stay too).","tiers":[1,2,4,6,8],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{},"cap":8,"array":true,"fieldUnit":1,"active":false},{"id":"bip","label":"BIP Breakthrough","emoji":"📜","cat":"📜 BIP Breakthrough","kind":"server","field":"bipBadges","unit":"BIP Breakthrough badges","how":"Earn weekly BIP Breakthrough badges (one BIP a week; the single BIP badges stay too).","tiers":[1,2,4,8,12],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{},"cap":12,"array":true,"fieldUnit":1,"active":false},{"id":"badge_collector","label":"Badge Collector","emoji":"🎖️","cat":"🏆 Milestones","kind":"server","field":"payingBadgeCount","unit":"badges and tiers earned","how":"Earn badges and badge tiers that pay XP.","tiers":[1,5,20,60,250],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"jack_of_all":3,"hall_of_fame":3,"the_archive":4,"genesis_block":4,"satoshis_ghost":4,"block_250":5,"the_hodler":5,"satoshis_covenant":5,"satoshis_cipher":5},"awards":true,"fieldUnit":1,"active":false},{"id":"tctv_watch","label":"Timechain TV Watcher","emoji":"📺","cat":"📺 Timechain TV","kind":"live","field":"tctvLifetimeSeconds","unit":"min watched","how":"Watch Timechain TV while signed in. Verified by the server, up to 3 hours a day.","tiers":[10,300,6000,30000,126000],"xp":[10,150,1000,2500,5000],"ot":[0,0,0,5,21],"legacy":{"tctv_tuned_in":1,"tctv_couch_potato":1,"tctv_binge_watcher":2,"tctv_couch_king":2,"tctv_satellite":3},"fieldUnit":60,"active":true},{"id":"spark_citizen","label":"Spark Citizen","emoji":"🏰","cat":"🏰 Citadel Spark","kind":"live","field":"sparkCitizenCount","unit":"days","how":"Watch the in-app Citadel Spark teaser while signed in. The server credits one watch per day.","tiers":[1,3,7,14,28],"xp":[10,30,100,250,500],"ot":[0,0,0,5,21],"legacy":{},"fieldUnit":1,"collection":"col_builder","active":true},{"id":"pow_km","label":"Proof of Walk","emoji":"🥾","cat":"🚶 Proof of Walk","kind":"verified","unit":"km walked (Strava)","how":"Walk with Strava connected. Synced walks count, up to 42 km a day.","tiers":[1,20,90,250,1000],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"pow_km_10":1,"pow_km_50":2,"pow_km_100":3,"pow_km_500":4,"pow_km_1000":5,"pow_km_5000":5},"fieldUnit":1,"active":false},{"id":"reply_bonus","label":"Good Listener","emoji":"👂","cat":"💬 Global Chat","kind":"waiting","field":"replyBonusCount","unit":"reply bonuses","how":"Get reply bonuses in chat.","tiers":[1,4,15,50,175],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"reply_bonus_1":1,"reply_bonus_25":3,"reply_bonus_100":4,"reply_bonus_500":5},"fieldUnit":1,"active":false},{"id":"plebtalk","label":"Pleb Talk Guest","emoji":"🎙️","cat":"💬 Global Chat","kind":"waiting","field":"plebTalkSessions","unit":"Pleb Talk sessions","how":"Join Pleb Talk sessions.","tiers":[1,2,3,10,40],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"plebtalk_1":1,"plebtalk_10":4,"plebtalk_50":5},"fieldUnit":1,"active":false},{"id":"beats","label":"Beats Listener","emoji":"🎵","cat":"🎵 Music","kind":"device","unit":"tracks played","how":"Play tracks on Bitcoin Beats.","tiers":[1,20,90,250,1000],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"beats_first_listen":1,"beats_50_plays":2,"beats_100_plays":3,"beats_200_plays":3,"beats_500_plays":4},"fieldUnit":1,"active":false},{"id":"beats_liked","label":"Beats Fan","emoji":"❤️","cat":"🎵 Music","kind":"device","unit":"tracks liked","how":"Like tracks on Bitcoin Beats.","tiers":[1,4,15,50,175],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"beats_liked_10":2,"beats_liked_50":4},"fieldUnit":1,"active":false},{"id":"dj","label":"DJ","emoji":"🎧","cat":"🎧 DJ Mode","kind":"device","unit":"DJ sets","how":"DJ in Global Chat.","tiers":[1,2,7,20,75],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"dj_first":1,"dj_5":2,"dj_25":4,"dj_50":4},"fieldUnit":1,"active":false},{"id":"dj_songs","label":"Playlist Pro","emoji":"💿","cat":"🎧 DJ Mode","kind":"device","unit":"songs played as DJ","how":"Play songs during your DJ sets.","tiers":[10,40,150,500,1750],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"dj_songs_10":1,"dj_songs_50":2,"dj_songs_100":2},"fieldUnit":1,"active":false},{"id":"dj_listener","label":"Groupie","emoji":"🔊","cat":"🎧 DJ Mode","kind":"device","unit":"DJ sets heard","how":"Tune in to DJ sets.","tiers":[1,20,90,250,1000],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"dj_listener":1,"dj_listener_50":2,"dj_listener_100":3},"fieldUnit":1,"active":false},{"id":"chat_streak","label":"Devoted Chatter","emoji":"🗓️","cat":"💬 Global Chat","kind":"device","unit":"day chat streak","how":"Chat on consecutive days.","tiers":[3,7,30,90,365],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"chat_streak_3":1,"chat_streak_7":2,"chat_streak_30":3},"fieldUnit":1,"active":false},{"id":"react","label":"Reactor","emoji":"😂","cat":"💬 Social","kind":"device","unit":"reactions","how":"React to messages.","tiers":[1,40,150,500,1750],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"react_5":1,"react_10":1,"react_50":2,"react_100":2,"react_200":3,"react_500":4},"fieldUnit":1,"active":false},{"id":"chat_lurker","label":"Social Butterfly","emoji":"🦋","cat":"💬 Global Chat","kind":"device","unit":"chat opens","how":"Open Global Chat.","tiers":[1,20,90,250,1000],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"chat_lurker_5":1,"chat_lurker_10":1,"chat_lurker_50":2,"chat_lurker_100":3,"chat_lurker_500":4},"fieldUnit":1,"active":false},{"id":"lb_lurker","label":"Rank Watcher","emoji":"📊","cat":"🏆 Milestones","kind":"device","unit":"leaderboard checks","how":"Check the leaderboard.","tiers":[1,15,60,175,750],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"lb_lurker_5":1,"lb_lurker_10":1,"lb_lurker_50":2,"lb_lurker_100":3,"lb_lurker_500":4},"fieldUnit":1,"active":false},{"id":"profile_explorer","label":"People Watcher","emoji":"👀","cat":"👤 Profile","kind":"device","unit":"profiles viewed","how":"View other players' profiles.","tiers":[1,15,60,175,750],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"profile_explorer_5":1,"profile_explorer_10":1,"profile_explorer_25":2,"profile_explorer_50":2,"profile_explorer_100":3},"fieldUnit":1,"active":false},{"id":"nacho_asked","label":"Curious","emoji":"🤔","cat":"🦌 Nacho","kind":"device","unit":"questions asked","how":"Ask Nacho questions.","tiers":[1,15,60,175,750],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"nacho_asked_10":1,"nacho_10q":1,"nacho_20q":2,"nacho_50q":2,"nacho_asked_100":3},"fieldUnit":1,"active":false},{"id":"bookmarks","label":"Archivist","emoji":"🔖","cat":"🛒 Marketplace","kind":"device","unit":"bookmarks","how":"Bookmark resources.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"bookmarks_1":1,"bookmarks_10":3},"fieldUnit":1,"active":false},{"id":"favs","label":"Curator","emoji":"⭐","cat":"🛒 Marketplace","kind":"device","unit":"favorite topics","how":"Favorite topics.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"favs_10":3,"favs_25":4},"cap":145,"fieldUnit":1,"active":false},{"id":"daily","label":"Daily Grinder","emoji":"📋","cat":"💪 Daily Quest Hub","kind":"device","unit":"daily challenges","how":"Finish daily challenges.","tiers":[1,5,20,60,250],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"daily_1":1,"daily_5":2,"daily_10":2,"daily_25":3,"daily_50":3,"daily_100":4},"fieldUnit":1,"active":false},{"id":"irl_attend","label":"Scene Regular","emoji":"🎉","cat":"🤝 Community","kind":"device","unit":"meetups attended","how":"Attend IRL meetups.","tiers":[1,2,3,4,10],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"irl_attend_1":1,"irl_attend_5":4},"fieldUnit":1,"active":false},{"id":"irl_host","label":"Event Host","emoji":"🎪","cat":"🤝 Community","kind":"device","unit":"meetups hosted","how":"Host IRL meetups.","tiers":[1,2,3,4,5],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"irl_host":1,"irl_host_5":5,"irl_host_10":5},"fieldUnit":1,"active":false},{"id":"pow_streak","label":"Walk Streak","emoji":"👟","cat":"🚶 Proof of Walk","kind":"device","unit":"day walk streak","how":"Walk with Strava on consecutive days.","tiers":[3,7,30,90,365],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"pow_streak_3":1,"pow_streak_7":2,"pow_streak_30":3},"fieldUnit":1,"active":false},{"id":"tctv_switch","label":"Channel Surfer","emoji":"📡","cat":"📺 Timechain TV","kind":"device","unit":"channel switches","how":"Switch Timechain TV channels.","tiers":[1,15,60,175,750],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"tctv_channel_hopper":1,"tctv_remote_warrior":1,"tctv_dial_spinner":1,"tctv_signal_seeker":2,"tctv_antenna_wizard":2,"tctv_timechain_surfer":3},"fieldUnit":1,"active":false},{"id":"sf_lucky","label":"Clover Nonce","emoji":"🍀","cat":"⛏️ Satoshi's Favor","kind":"device","unit":"lucky hashes","how":"Roll lucky hashes (luck).","tiers":[1,10,50,100,1000],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"sf_lucky_1":1,"sf_lucky_5":1,"sf_lucky_10":2,"sf_lucky_50":3,"sf_lucky_100":4,"sf_lucky_1000":5},"skill":true,"fieldUnit":1,"active":false},{"id":"sf_unlucky","label":"Unlucky Nonce","emoji":"🐈‍⬛","cat":"⛏️ Satoshi's Favor","kind":"device","unit":"unlucky hashes","how":"Roll unlucky hashes (luck).","tiers":[1,10,50,100,1000],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"sf_unlucky_1":1,"sf_unlucky_5":1,"sf_unlucky_10":2,"sf_unlucky_50":3,"sf_unlucky_100":4,"sf_unlucky_1000":5},"skill":true,"fieldUnit":1,"active":false},{"id":"beats_comment","label":"Reviewer","emoji":"🗨️","cat":"🎵 Music","kind":"device","unit":"track comments","how":"Comment on Bitcoin Beats tracks.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"beats_comment_1":1},"fieldUnit":1,"active":false},{"id":"market_saved","label":"Wishlist","emoji":"❤️‍🔥","cat":"🛒 Marketplace","kind":"device","unit":"items saved","how":"Save items on Lightning Mart.","tiers":[1,2,7,20,75],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"market_saved_5":2},"fieldUnit":1,"active":false},{"id":"combo","label":"Combo","emoji":"💥","cat":"🏆 Milestones","kind":"device","unit":"features in one session","how":"Use several features in one session.","tiers":[3,4,5,6,8],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"combo_trio":1,"combo_mega":3,"combo_legend":5},"skill":true,"fieldUnit":1,"active":false},{"id":"chess","label":"Checkmate Hunter","emoji":"♟️","cat":"🏆 Milestones","kind":"device","unit":"chess puzzles solved","how":"Solve the chess puzzles (find checkmate).","tiers":[1,5,20,60,80],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{},"cap":80,"fieldUnit":1,"active":false},{"id":"tctv_pot","label":"TCTV Pot Regular","emoji":"🍯","cat":"📺 Timechain TV","kind":"new","field":"tctvPotDaysQualified","unit":"days qualified for the pot","how":"Qualify for the Timechain TV sats pot on different days.","tiers":[1,4,15,50,175],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{},"fieldUnit":1,"collection":"col_foresight","active":false},{"id":"flashcards","label":"Flashcard Scholar","emoji":"🃏","cat":"🧠 Knowledge","kind":"new","field":"flashcardDecksDone","unit":"unique decks finished","how":"Finish different flashcard decks.","tiers":[1,3,7,12,17],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{},"cap":17,"fieldUnit":1,"collection":"col_fitness","active":false},{"id":"community_challenge","label":"Community Challenger","emoji":"🏟️","cat":"💪 Daily Quest Hub","kind":"new","field":"communityChallengeWeeks","unit":"challenge weeks joined","how":"Contribute to the weekly community challenge.","tiers":[1,2,4,12,52],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"weekly_hero":1},"fieldUnit":1,"collection":"col_irl","active":false},{"id":"sats_vs_bits","label":"Sats vs Bits Voter","emoji":"⚖️","cat":"🏆 Milestones","kind":"new","field":"satsVsBitsDays","unit":"days voted","how":"Vote in Sats vs Bits (once a day counts).","tiers":[1,5,20,60,250],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{},"fieldUnit":1,"collection":"col_foresight","active":false},{"id":"nook_use","label":"Tool User","emoji":"🧰","cat":"🎟️ Raffle & Nook","kind":"new","field":"nookItemsUsed","unit":"Nook items used","how":"Use Nook items (boosters, hints, Double XP).","tiers":[1,2,7,20,75],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{},"fieldUnit":1,"collection":"col_builder","active":false},{"id":"buddy","label":"Bitcoin Buddy","emoji":"🫂","cat":"💬 Social","kind":"new","field":"buddySessions","unit":"buddy sessions","how":"Meet with your Bitcoin Buddy (the first match is Bronze).","tiers":[1,2,3,10,40],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{},"fieldUnit":1,"collection":"col_irl","active":false},{"id":"flex_steak","label":"Flex: Eat Steak","emoji":"🥩","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Eat Steak\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_steak_1":1,"flex_steak_5":2,"flex_steak_10":3,"flex_steak_25":4,"flex_steak_50":4,"flex_steak_100":5,"flex_steak_500":5,"flex_steak_1000":5},"fieldUnit":1,"active":false},{"id":"flex_sunlight","label":"Flex: Get Sunlight","emoji":"☀️","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Get Sunlight\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_sunlight_1":1,"flex_sunlight_5":2,"flex_sunlight_10":3,"flex_sunlight_25":4,"flex_sunlight_50":4,"flex_sunlight_100":5,"flex_sunlight_500":5,"flex_sunlight_1000":5},"fieldUnit":1,"active":false},{"id":"flex_dca","label":"Flex: DCA Bitcoin","emoji":"📈","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"DCA Bitcoin\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_dca_1":1,"flex_dca_5":2,"flex_dca_10":3,"flex_dca_25":4,"flex_dca_50":4,"flex_dca_100":5,"flex_dca_500":5,"flex_dca_1000":5},"fieldUnit":1,"active":false},{"id":"flex_custody","label":"Flex: Self-Custody","emoji":"🔑","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Self-Custody\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_custody_1":1,"flex_custody_5":2,"flex_custody_10":3,"flex_custody_25":4,"flex_custody_50":4,"flex_custody_100":5,"flex_custody_500":5,"flex_custody_1000":5},"fieldUnit":1,"active":false},{"id":"flex_lift","label":"Flex: Lift Weights","emoji":"🏋️","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Lift Weights\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_lift_1":1,"flex_lift_5":2,"flex_lift_10":3,"flex_lift_25":4,"flex_lift_50":4,"flex_lift_100":5,"flex_lift_500":5,"flex_lift_1000":5},"fieldUnit":1,"active":false},{"id":"flex_meetup","label":"Flex: Host a Meetup","emoji":"🤝","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Host a Meetup\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_meetup_1":1,"flex_meetup_5":2,"flex_meetup_10":3,"flex_meetup_25":4,"flex_meetup_50":4,"flex_meetup_100":5,"flex_meetup_500":5,"flex_meetup_1000":5},"fieldUnit":1,"active":false},{"id":"flex_lightning","label":"Flex: Spend via Lightning","emoji":"⚡","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Spend via Lightning\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_lightning_1":1,"flex_lightning_5":2,"flex_lightning_10":3,"flex_lightning_25":4,"flex_lightning_50":4,"flex_lightning_100":5,"flex_lightning_500":5,"flex_lightning_1000":5},"fieldUnit":1,"active":false},{"id":"flex_read","label":"Flex: Read Bitcoin","emoji":"📚","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Read Bitcoin\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_read_1":1,"flex_read_5":2,"flex_read_10":3,"flex_read_25":4,"flex_read_50":4,"flex_read_100":5,"flex_read_500":5,"flex_read_1000":5},"fieldUnit":1,"active":false},{"id":"flex_sleep","label":"Flex: Sleep 8 Hours","emoji":"😴","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Sleep 8 Hours\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_sleep_1":1,"flex_sleep_5":2,"flex_sleep_10":3,"flex_sleep_25":4,"flex_sleep_50":4,"flex_sleep_100":5,"flex_sleep_500":5,"flex_sleep_1000":5},"fieldUnit":1,"active":false},{"id":"flex_nokyc","label":"Flex: Buy No-KYC","emoji":"🕵️","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Buy No-KYC\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_nokyc_1":1,"flex_nokyc_5":2,"flex_nokyc_10":3,"flex_nokyc_25":4,"flex_nokyc_50":4,"flex_nokyc_100":5,"flex_nokyc_500":5,"flex_nokyc_1000":5},"fieldUnit":1,"active":false},{"id":"flex_node","label":"Flex: Run Your Node","emoji":"💻","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Run Your Node\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_node_1":1,"flex_node_5":2,"flex_node_10":3,"flex_node_25":4,"flex_node_50":4,"flex_node_100":5,"flex_node_500":5,"flex_node_1000":5},"fieldUnit":1,"active":false},{"id":"flex_cold","label":"Flex: Cold Plunge","emoji":"🧊","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Cold Plunge\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_cold_1":1,"flex_cold_5":2,"flex_cold_10":3,"flex_cold_25":4,"flex_cold_50":4,"flex_cold_100":5,"flex_cold_500":5,"flex_cold_1000":5},"fieldUnit":1,"active":false},{"id":"flex_fast","label":"Flex: Intermittent Fast","emoji":"⏱️","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Intermittent Fast\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_fast_1":1,"flex_fast_5":2,"flex_fast_10":3,"flex_fast_25":4,"flex_fast_50":4,"flex_fast_100":5,"flex_fast_500":5,"flex_fast_1000":5},"fieldUnit":1,"active":false},{"id":"flex_walk","label":"Flex: Walk 10k Steps","emoji":"🚶","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Walk 10k Steps\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_walk_1":1,"flex_walk_5":2,"flex_walk_10":3,"flex_walk_25":4,"flex_walk_50":4,"flex_walk_100":5,"flex_walk_500":5,"flex_walk_1000":5},"fieldUnit":1,"active":false},{"id":"flex_journal","label":"Flex: Journal Today","emoji":"📝","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Journal Today\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_journal_1":1,"flex_journal_5":2,"flex_journal_10":3,"flex_journal_25":4,"flex_journal_50":4,"flex_journal_100":5,"flex_journal_500":5,"flex_journal_1000":5},"fieldUnit":1,"active":false},{"id":"flex_meditate","label":"Flex: Meditate","emoji":"🧘","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Meditate\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_meditate_1":1,"flex_meditate_5":2,"flex_meditate_10":3,"flex_meditate_25":4,"flex_meditate_50":4,"flex_meditate_100":5,"flex_meditate_500":5,"flex_meditate_1000":5},"fieldUnit":1,"active":false},{"id":"flex_teach","label":"Flex: Orange-Pill Someone","emoji":"🗣️","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Orange-Pill Someone\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_teach_1":1,"flex_teach_5":2,"flex_teach_10":3,"flex_teach_25":4,"flex_teach_50":4,"flex_teach_100":5,"flex_teach_500":5,"flex_teach_1000":5},"fieldUnit":1,"active":false},{"id":"flex_water","label":"Flex: Drink Water","emoji":"💧","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Drink Water\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_water_1":1,"flex_water_5":2,"flex_water_10":3,"flex_water_25":4,"flex_water_50":4,"flex_water_100":5,"flex_water_500":5,"flex_water_1000":5},"fieldUnit":1,"active":false},{"id":"flex_gratitude","label":"Flex: Gratitude Practice","emoji":"🙏","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Gratitude Practice\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_gratitude_1":1,"flex_gratitude_5":2,"flex_gratitude_10":3,"flex_gratitude_25":4,"flex_gratitude_50":4,"flex_gratitude_100":5,"flex_gratitude_500":5,"flex_gratitude_1000":5},"fieldUnit":1,"active":false},{"id":"flex_verify","label":"Flex: Verify a Transaction","emoji":"🔍","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Verify a Transaction\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_verify_1":1,"flex_verify_5":2,"flex_verify_10":3,"flex_verify_25":4,"flex_verify_50":4,"flex_verify_100":5,"flex_verify_500":5,"flex_verify_1000":5},"fieldUnit":1,"active":false},{"id":"flex_focus","label":"Flex: Focus Mode","emoji":"🐍","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Focus Mode\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_focus_1":1,"flex_focus_5":2,"flex_focus_10":3,"flex_focus_25":4,"flex_focus_50":4,"flex_focus_100":5,"flex_focus_500":5,"flex_focus_1000":5},"fieldUnit":1,"active":false},{"id":"flex_risk","label":"Flex: Risk Assessment","emoji":"💣","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Risk Assessment\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_risk_1":1,"flex_risk_5":2,"flex_risk_10":3,"flex_risk_25":4,"flex_risk_50":4,"flex_risk_100":5,"flex_risk_500":5,"flex_risk_1000":5},"fieldUnit":1,"active":false},{"id":"flex_pattern","label":"Flex: Pattern Recognition","emoji":"🧩","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Pattern Recognition\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_pattern_1":1,"flex_pattern_5":2,"flex_pattern_10":3,"flex_pattern_25":4,"flex_pattern_50":4,"flex_pattern_100":5,"flex_pattern_500":5,"flex_pattern_1000":5},"fieldUnit":1,"active":false},{"id":"flex_findq","label":"Flex: Spot the FED","emoji":"🏦","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Spot the FED\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_findq_1":1,"flex_findq_5":2,"flex_findq_10":3,"flex_findq_25":4,"flex_findq_50":4,"flex_findq_100":5,"flex_findq_500":5,"flex_findq_1000":5},"fieldUnit":1,"active":false},{"id":"flex_noleverage","label":"Flex: Avoid Leverage","emoji":"🧮","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Avoid Leverage\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_noleverage_1":1,"flex_noleverage_5":2,"flex_noleverage_10":3,"flex_noleverage_25":4,"flex_noleverage_50":4,"flex_noleverage_100":5,"flex_noleverage_500":5,"flex_noleverage_1000":5},"fieldUnit":1,"active":false},{"id":"flex_gunrange","label":"Flex: Gun Range","emoji":"🎯","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Gun Range\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_gunrange_1":1,"flex_gunrange_5":2,"flex_gunrange_10":3,"flex_gunrange_25":4,"flex_gunrange_50":4,"flex_gunrange_100":5,"flex_gunrange_500":5,"flex_gunrange_1000":5},"fieldUnit":1,"active":false},{"id":"flex_sellchairs","label":"Flex: Sell Your Chairs","emoji":"🪑","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Sell Your Chairs\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_sellchairs_1":1,"flex_sellchairs_5":2,"flex_sellchairs_10":3,"flex_sellchairs_25":4,"flex_sellchairs_50":4,"flex_sellchairs_100":5,"flex_sellchairs_500":5,"flex_sellchairs_1000":5},"fieldUnit":1,"active":false},{"id":"flex_starebtc","label":"Flex: Stare at the Price","emoji":"🕯️","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Stare at the Price\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_starebtc_1":1,"flex_starebtc_5":2,"flex_starebtc_10":3,"flex_starebtc_25":4,"flex_starebtc_50":4,"flex_starebtc_100":5,"flex_starebtc_500":5,"flex_starebtc_1000":5},"fieldUnit":1,"active":false},{"id":"flex_itoldyou","label":"Flex: I Told You So","emoji":"🗯️","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"I Told You So\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_itoldyou_1":1,"flex_itoldyou_5":2,"flex_itoldyou_10":3,"flex_itoldyou_25":4,"flex_itoldyou_50":4,"flex_itoldyou_100":5,"flex_itoldyou_500":5,"flex_itoldyou_1000":5},"fieldUnit":1,"active":false},{"id":"flex_pumpndump","label":"Flex: Observe a Pump & Dump","emoji":"📉","cat":"💪 Flex Per-Action","kind":"flex","unit":"times claimed","how":"Claim \"Observe a Pump & Dump\" in the Daily Quest Hub Flex tab.","tiers":[1,2,10,25,100],"xp":[10,50,150,500,2000],"ot":[0,0,0,5,21],"legacy":{"flex_pumpndump_1":1,"flex_pumpndump_5":2,"flex_pumpndump_10":3,"flex_pumpndump_25":4,"flex_pumpndump_50":4,"flex_pumpndump_100":5,"flex_pumpndump_500":5,"flex_pumpndump_1000":5},"fieldUnit":1,"active":false}],"oneOff":{"🏆 Milestones":["all_certs","arena_champion_t","asic_mode_t","audiophile_t","badger_dont_quit","bitcoin_cal_hero_t","block_solver","century_spinner_t","challenge_master_t","chancellor","cold","collector","community_darling","community_hero_t","community_pillar_t","core_contributor","custody","dca","democracy_maxi","diamond_hands_100_t","diamond_hands_set_t","double_scholar","dragon_slayer","early_bird","fast","favor_champion_t","findq","first_save","focus","full_stack_human_t","fun_bitcoin_birthday","fun_friday","fun_halving_day","fun_midnight","fun_new_year","fun_pi_day","fun_weekend","fun_whitepaper_day","genesis","ghost_mode","golden_nonce_t","grand_scholar","gratitude","gunrange","hall_of_fame_t","hash_god","hash_lord","hive_mind_champion","hodler_supreme","honey_badger_champion","itoldyou","jack_of_all_t","journal","legend_mode_t","lift","lightning","lightning_lord_t","master_miner_t","meditate","meetup","nachos_bestie_t","nachos_confidant","night_owl","node","nokyc","noleverage","nostradamus_t","pattern","pinned_badge","precision_forecaster_t","proof_of_pain","pumpndump","q__","race_10k_finisher","race_badger_dont_quit","race_champion_badgers","race_champion_hornets","race_still_buzzing","reaction_god_t","read","regional_leader","risk","sat_hoarder_t","sat_slinger","satoshi_scholar_t","satoshis_chosen","satoshis_cipher_t","satoshis_covenant_t","satoshis_disciple","satoshis_ghost_t","satoshis_revenge_t","satoshis_vendetta_t","scene_regular_t","sellchairs","sleep","sovereign_individual","staff_writer_t","starebtc","steak","still_buzzing","summit_conqueror_t","sunlight","super_fan_t","super_spreader_t","teach","the_archivist_t","the_completionist","the_devoted","the_devotee","the_long_walker","the_satellite","the_viral_plebian","time_traveler","timechain_surfer","timechain_veteran_t","to_the_moon","trifecta_god_t","trifecta_legend","twenty_one_million","unstoppable_pvp_t","verify","vinyl_master","walk","water","wheel_addict_t","world_traveler_t"],"🧠 Knowledge":["archive_builder_t","cert_double","cert_scholar","cert_tech","experienced_pro","foundation_builder","librarian","nacho_quester","set_builder"],"🎵 Music":["beats_maestro_t"],"👤 Profile":["bio_author","lightning_address_set","profile_complete","profile_curious","profile_frame"],"📜 BIP Breakthrough":["bip_118","bip_119","bip_324","bip_347","bip_348","bip_349","bip_352","bip_353","bip_360","bip_443","bip_85","bip_86"],"🧭 Discovery":["bookworm","set_explorer"],"💬 Global Chat":["chat_flair","chat_immortal_t","chat_legend"],"🔐 Ciphers":["cipher_full_ring","cipher_sats_10k"],"🎧 DJ Mode":["dj_legend_t"],"🔒 Setup":["faction_chosen","onboarding_complete","push_enabled","totp_enabled"],"💪 Daily Quest Hub":["flex_all_once","flex_athlete","flex_committed","flex_legend","flex_legend_t","flex_rookie"],"📝 Forum":["forum_legend_t"],"🎁 Gifts":["gift_lucky_shoutout"],"🤝 Community":["global_citizen","irl_set_t","referral_1","referral_10","referral_100","referral_25","referral_5","referral_50","referred"],"⚡ Sats & Lightning":["lightning_setup","sats_21k","tip_magnet_t"],"📖 Learning Quests":["lq_bitcoin_only","lq_graduate","lq_lightning","lq_mining","lq_nodes","lq_privacy","lq_scarcity","lq_self_custody","lq_what_is_bitcoin"],"🛒 Marketplace":["market_browse"],"🦌 Nacho":["nacho_bestie","nacho_chatterbox","nacho_curious","nacho_dressed","nacho_eli5","nacho_friend","nacho_skin_nook","nacho_whisper","story_begun","story_complete","story_halfway","story_master_t"],"🤝 Peers":["peer_level_2","peer_level_3","peer_level_4","peer_level_5","peer_level_6"],"🚶 Proof of Walk":["pow_first_step","pow_marathoner","pow_set_t","pow_titan_t"],"🔮 Predictions":["predict_accuracy_70"],"⚔️ PVP":["pvp_legend"],"🏅 Collections":["set_beats","set_codebreaker","set_daily","set_daily_five","set_favor","set_fun","set_generous","set_gladiator","set_irl","set_lightning","set_miner","set_network","set_newcomer","set_oracle","set_pow","set_profile","set_pvp","set_raffle","set_scholar","set_scholar_daily","set_social","set_sovereign","set_spin","set_streak","set_tctv","set_trader","set_trails","set_trifecta","set_tv","set_voice","tier_all_diamond","tier_all_platinum"],"⛏️ Satoshi's Favor":["sf_block_solver","sf_low_hash","sf_ultra_low"],"🎡 Spin Wheel":["spin_jackpot","spin_set_t"],"🎟️ Raffle & Nook":["ticket_bronze","ticket_gold","ticket_silver"],"🦌 Trails":["trail_all","trail_blazer_t","trail_double","trail_master","trail_meadow","trail_meadow_fast","trail_mountain","trail_perfectionist","trail_revisit","trail_speed_3","trail_started","trail_summit"]},"chessPuzzles":80};
 /* Badge search. Names, ids, descriptions, categories, and collection names.
    Normalization is accent-insensitive and treats _, -, and spaces as the same.
    Results are drawn with textContent. */
@@ -2026,28 +2318,11 @@ function getBadgeHTML() {
         '🏆 Milestones': _cat(BADGE_DEFS, b => !_used[b.id])
     };
 
-    // Active 5-tier families live in the catalog, not BADGE_DEFS. List each
-    // family under its catalog category (Prime Time, Citadel Spark, …) so the
-    // badge screen can open showBadgeTiers the same way for every family.
-    var _tierFams = (typeof window !== 'undefined' && window.BADGE_TIER_FAMILIES)
-        || (typeof BADGE_TIER_FAMILIES !== 'undefined' ? BADGE_TIER_FAMILIES : null);
-    if (typeof window !== 'undefined' && window.BADGE_CATALOG && _tierFams) {
-        Object.keys(_tierFams).forEach(function(famKey) {
-            var fam = _tierFams[famKey];
-            var list = [];
-            for (var ti = 1; ti <= 5; ti++) {
-                var tid = famKey + '_t' + ti;
-                if (_used[tid]) continue;
-                var c = window.BADGE_CATALOG[tid];
-                if (!c) continue;
-                list.push({ id: tid, name: c.name, desc: c.desc, emoji: c.emoji, pts: c.xp, category: c.category });
-                _used[tid] = true;
-            }
-            if (!list.length) return;
-            var catLabel = (fam.emoji ? fam.emoji + ' ' : '') + (list[0].category || fam.label);
-            if (categories[catLabel]) categories[catLabel] = categories[catLabel].concat(list);
-            else categories[catLabel] = list;
-        });
+    // Fold counted badges into one card per 5-tier family, in collection order.
+    // Family records come from badge-tiers.data.js when it is loaded, else the
+    // three live families (Watcher, Spark Citizen, Checkmate).
+    if (typeof window._foldBadgesToTierFamilies === 'function') {
+        window._foldBadgesToTierFamilies(categories, earnedBadges, (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null, _used);
     }
 
     // Sort ALL categories strictly alphabetically by label (strip emoji for sort key)
@@ -2111,7 +2386,7 @@ function getBadgeHTML() {
         if (badgeList.length === 0) continue;
         _bcIdx++;
         var _bcId = 'bc_' + _bcIdx;
-        const catEarned = badgeList.filter(b => earnedBadges.has(b.id)).length;
+        const catEarned = badgeList.filter(function(b) { return b && b._tierFamily ? b._tierHighest > 0 : earnedBadges.has(b.id); }).length;
         const allEarned = catEarned === badgeList.length;
         var _sec = '';
         _sec += '<div style="margin-bottom:6px;border:1px solid ' + (allEarned ? 'rgba(34,197,94,0.3)' : 'var(--border)') + ';border-radius:10px;overflow:visible;">';
@@ -2122,6 +2397,10 @@ function getBadgeHTML() {
         _sec += '</button>';
         _sec += '<div id="' + _bcId + '" class="badges-grid" style="display:none;">';
         for (const badge of badgeList) {
+            if (badge._tierFamily && typeof window._badgeFamilyCardHtml === 'function') {
+                _sec += window._badgeFamilyCardHtml(badge, catName);
+                continue;
+            }
             const earned = earnedBadges.has(badge.id);
             const shownPts = badgeShownXp(badge);
             const safeName = escapeHtml(badge.name);
@@ -2141,7 +2420,7 @@ function getBadgeHTML() {
     }
 
     // Dynamic FLEX Per-Action badges — 20 actions × 8 milestones = 160
-    if (typeof FLEX_ACTIONS !== 'undefined' && typeof FLEX_BADGE_MILESTONES !== 'undefined') {
+    if (!window.BADGE_TIER_DATA && typeof FLEX_ACTIONS !== 'undefined' && typeof FLEX_BADGE_MILESTONES !== 'undefined') {
         _bcIdx++;
         var _flexCatId = 'bc_' + _bcIdx;
         var _flexCatName = '💪 Flex Per-Action';
@@ -3071,37 +3350,51 @@ window._hideBadgeSetTip = function() {
 // ---- Single floating tooltip for badge taps ----
 window._showBadgeTip = function(e, el) {
     e.stopPropagation();
-    var _tierFam = window._badgeTierFamilyOf && window._badgeTierFamilyOf(el && el.getAttribute('data-badge-id'));
-    if (_tierFam) { window.showBadgeTiers(_tierFam); return; }
     var tip = document.getElementById('badgeFloatTip');
     if (!tip) return;
+    var isHover = e.type === 'mouseover' || e.type === 'mouseenter' || e.type === 'focusin' || e.type === 'focus';
 
-    // Read tooltip content from the hidden .badge-tooltip child
-    var inner = el.querySelector('.badge-tooltip');
-    var content = inner ? inner.innerHTML : (el.getAttribute('title') || '');
+    var content = '';
+    var titleId = el && el.getAttribute('data-title-id');
+    var _tierFam = (titleId && window._badgeTitleFamilyOf) ? window._badgeTitleFamilyOf(titleId) : (window._badgeTierFamilyOf && window._badgeTierFamilyOf(el && (el.getAttribute('data-tier-family') || el.getAttribute('data-badge-id'))));
+    if (_tierFam && typeof window._badgeTierTooltipHtml === 'function') {
+        var _titleDef = null;
+        if (titleId && typeof TITLE_DEFS !== 'undefined') {
+            _titleDef = TITLE_DEFS.find(function(td) { return td.id === titleId; }) || null;
+        }
+        content = window._badgeTierTooltipHtml(_tierFam, { title: _titleDef });
+    }
+    if (!content) {
+        var inner = el.querySelector && el.querySelector('.badge-tooltip');
+        content = inner ? inner.innerHTML : (el.getAttribute('title') || '');
+    }
     if (!content) return;
 
-    // Append category chip if available
-    var cat = el.getAttribute('data-badge-cat') || (window._badgeCatMap && window._badgeCatMap[el.getAttribute('data-badge-id')]);
-    if (cat) {
-        content += '<div style="margin-top:7px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' +
-            '<span style="font-size:0.65rem;color:var(--text-faint);">Category</span>' +
-            '<span style="font-size:0.7rem;padding:2px 8px;background:rgba(247,147,26,0.12);border:1px solid rgba(247,147,26,0.25);border-radius:12px;color:var(--accent);font-weight:700;">' + escapeHtml(cat) + '</span>' +
-        '</div>';
+    // Category chip only on older single-badge tips (tier tooltips already name the family).
+    if (!_tierFam) {
+        var cat = el.getAttribute('data-badge-cat') || (window._badgeCatMap && window._badgeCatMap[el.getAttribute('data-badge-id')]);
+        if (cat) {
+            content += '<div style="margin-top:7px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' +
+                '<span style="font-size:0.65rem;color:var(--text-faint);">Category</span>' +
+                '<span style="font-size:0.7rem;padding:2px 8px;background:rgba(247,147,26,0.12);border:1px solid rgba(247,147,26,0.25);border-radius:12px;color:var(--accent);font-weight:700;">' + escapeHtml(cat) + '</span>' +
+            '</div>';
+        }
     }
 
-    // If same badge tapped again — dismiss
+    // Same target: hover keeps the tip open; a second press dismisses it.
     if (tip.style.display === 'block' && tip._srcEl === el) {
+        if (isHover) return;
         tip.style.display = 'none';
         tip._srcEl = null;
+        tip._pinned = false;
         el.classList.remove('tapped');
         return;
     }
 
-    // Clear previous tapped state
-    document.querySelectorAll('.badge-item.tapped').forEach(function(b) { b.classList.remove('tapped'); });
+    document.querySelectorAll('.badge-item.tapped, .bq-title-tip.tapped').forEach(function(b) { b.classList.remove('tapped'); });
     el.classList.add('tapped');
     tip._srcEl = el;
+    tip._pinned = !isHover;
     tip.innerHTML = content;
     tip.style.display = 'block';
 
@@ -3232,26 +3525,26 @@ setTimeout(initBadges, 2000);
 // decides awards; this only shows thresholds, rewards and progress. Kept in sync
 // by tests/test-badge-tier-ladder.js.
 var BADGE_TIER_NAMES = [
-    { name: 'Bronze', color: '#cd7f32', glow: 'rgba(205,127,50,0.35)', icon: '🥉' },
-    { name: 'Silver', color: '#c0c7d1', glow: 'rgba(192,199,209,0.35)', icon: '🥈' },
-    { name: 'Gold', color: '#facc15', glow: 'rgba(250,204,21,0.35)', icon: '🥇' },
-    { name: 'Platinum', color: '#a78bfa', glow: 'rgba(167,139,250,0.4)', icon: '🟪' },
-    { name: 'Diamond', color: '#67e8f9', glow: 'rgba(103,232,249,0.45)', icon: '💎' }
+    { name: 'Bronze', color: '#cd7f32', glow: 'rgba(205,127,50,0.35)', icon: 'assets/badge-tiers/bronze.svg' },
+    { name: 'Silver', color: '#c0c7d1', glow: 'rgba(192,199,209,0.35)', icon: 'assets/badge-tiers/silver.svg' },
+    { name: 'Gold', color: '#facc15', glow: 'rgba(250,204,21,0.35)', icon: 'assets/badge-tiers/gold.svg' },
+    { name: 'Platinum', color: '#a78bfa', glow: 'rgba(167,139,250,0.4)', icon: 'assets/badge-tiers/platinum.svg' },
+    { name: 'Diamond', color: '#67e8f9', glow: 'rgba(103,232,249,0.45)', icon: 'assets/badge-tiers/diamond.svg' }
 ];
 var BADGE_TIER_TICKETS = { 1: 0, 2: 0, 3: 0, 4: 5, 5: 21 };
 var BADGE_TIER_FAMILIES = {
     tctv_watch: {
-        label: 'Timechain TV Watcher', emoji: '📺', field: 'tctvLifetimeSeconds', unit: 60, unitLabel: 'min watched',
+        label: 'Timechain TV Watcher', emoji: '📺', cat: '📺 Prime Time', field: 'tctvLifetimeSeconds', unit: 60, unitLabel: 'min watched',
         how: 'Watch Timechain TV while signed in. Watch time is verified by the server, up to 3 hours a day.',
         tiers: [[10, 10], [300, 150], [6000, 1000], [30000, 2500], [126000, 5000]]
     },
     spark_citizen: {
-        label: 'Spark Citizen', emoji: '🏰', field: 'sparkCitizenCount', unit: 1, unitLabel: 'days',
+        label: 'Spark Citizen', emoji: '🏰', cat: '🏰 Citadel Spark', field: 'sparkCitizenCount', unit: 1, unitLabel: 'days',
         how: 'Watch the in-app Citadel Spark teaser while signed in. The server credits one watch per day.',
         tiers: [[1, 10], [3, 30], [7, 100], [14, 250], [28, 500]]
     },
     chess_mate: {
-        label: 'Checkmate', emoji: '♟️', field: 'badgeCounters.chessMates', unit: 1, unitLabel: 'days',
+        label: 'Checkmate', emoji: '♟️', cat: '⚔️ Arena', field: 'badgeCounters.chessMates', unit: 1, unitLabel: 'days',
         how: 'Solve the daily Chess Flex while signed in. The server checks your move is a legal checkmate on that day\'s puzzle and counts one day toward this badge.',
         tiers: [[1, 10], [5, 50], [20, 150], [60, 400], [250, 1500]]
     }
@@ -3269,10 +3562,263 @@ function _tierFieldValue(user, field) {
 }
 window.BADGE_TIER_TICKETS = BADGE_TIER_TICKETS;
 
+// Merge the generated catalog after the live-family mirror so
+// tests/test-nov4-batch.js can still slice the three ACTIVE families.
+var _BTD = (typeof window !== 'undefined' && window.BADGE_TIER_DATA) || null;
+if (_BTD && _BTD.tiers) {
+    BADGE_TIER_NAMES = _BTD.tiers.map(function(tier) { return { name: tier.name, color: tier.color, glow: tier.glow, icon: tier.icon }; });
+}
+var BADGE_TIER_LEGACY = {};
+if (_BTD && _BTD.families) {
+    _BTD.families.forEach(function(f) {
+        BADGE_TIER_FAMILIES[f.id] = {
+            label: f.label, emoji: f.emoji, cat: f.cat, field: f.field, unit: f.fieldUnit || 1, unitLabel: f.unit,
+            kind: f.kind, active: !!f.active, array: !!f.array, skill: !!f.skill, how: f.how,
+            tiers: f.tiers.map(function(need, i) { return [need, f.xp[i]]; }), ot: f.ot, legacy: f.legacy || {}
+        };
+        Object.keys(f.legacy || {}).forEach(function(oldId) { BADGE_TIER_LEGACY[oldId] = { family: f.id, n: f.legacy[oldId] }; });
+    });
+}
+window.BADGE_TIER_LEGACY = BADGE_TIER_LEGACY;
+window.BADGE_TIER_NAMES = BADGE_TIER_NAMES;
+
+// Family for a tier id (chat_t3), a family id (chat), or an older one-off id (chat_100).
 window._badgeTierFamilyOf = function(id) {
-    var m = /^([a-z_]+)_t([1-5])$/.exec(String(id || ''));
-    return (m && Object.prototype.hasOwnProperty.call(BADGE_TIER_FAMILIES, m[1])) ? m[1] : null;
+    id = String(id || '');
+    if (Object.prototype.hasOwnProperty.call(BADGE_TIER_FAMILIES, id)) return id;
+    var m = /^([a-z_]+)_t([1-5])$/.exec(id);
+    if (m && Object.prototype.hasOwnProperty.call(BADGE_TIER_FAMILIES, m[1])) return m[1];
+    var hit = BADGE_TIER_LEGACY[id];
+    return hit ? hit.family : null;
 };
+
+window._badgeTitleFamilyOf = function(titleId) {
+    var defs = (typeof TITLE_DEFS !== 'undefined' && TITLE_DEFS) || (typeof window !== 'undefined' && window.TITLE_DEFS) || [];
+    var def = null;
+    for (var i = 0; i < defs.length; i++) if (defs[i] && defs[i].id === titleId) { def = defs[i]; break; }
+    if (!def || !def.requiredBadge) return null;
+    return window._badgeTierFamilyOf(def.requiredBadge);
+};
+
+window._badgeTierHighest = function(family, earnedSet, user) {
+    var fam = BADGE_TIER_FAMILIES[family];
+    if (!fam) return { highest: 0, have: null };
+    var highest = 0;
+    var has = function(id) { try { return !!(earnedSet && earnedSet.has && earnedSet.has(id)); } catch (e) { return false; } };
+    for (var i = 1; i <= 5; i++) if (has(family + '_t' + i)) highest = i;
+    Object.keys(fam.legacy || {}).forEach(function(oldId) { var n = fam.legacy[oldId]; if (n > highest && has(oldId)) highest = n; });
+    var have = null;
+    if (user && fam.field) {
+        var v = (typeof _tierFieldValue === 'function') ? _tierFieldValue(user, fam.field) : user[fam.field];
+        if (fam.array && Array.isArray(v)) have = v.length;
+        else if (typeof v === 'number' && isFinite(v)) have = Math.max(0, Math.floor(v / (fam.unit || 1)));
+    }
+    if (have !== null && fam.tiers) for (var j = 0; j < 5; j++) if (have >= fam.tiers[j][0] && j + 1 > highest) highest = j + 1;
+    return { highest: highest, have: have };
+};
+
+function _tierIconImg(n, size, locked) {
+    var t = BADGE_TIER_NAMES[(n || 1) - 1];
+    if (!t) return '';
+    var src = t.icon || '';
+    if (src.indexOf('assets/') === 0) {
+        return '<img src="' + src + '" alt="' + t.name + ' tier" width="' + size + '" height="' + size + '" loading="lazy" decoding="async" style="width:' + size + 'px;height:' + size + 'px;display:block;' + (locked ? 'filter:grayscale(1) opacity(0.35);' : '') + '">';
+    }
+    return '<span aria-hidden="true" style="font-size:' + size + 'px;line-height:1;' + (locked ? 'opacity:0.35;filter:grayscale(1);' : '') + '">' + src + '</span>';
+}
+
+function _badgeEsc(s) {
+    if (typeof escapeHtml === 'function') return escapeHtml(s);
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// Collection display order (A–Z, Proof of Everything last), then member index.
+window._badgeFamilyCollectionOrder = function() {
+    var defs = (typeof window !== 'undefined' && Array.isArray(window.BADGE_COLLECTION_DEFS)) ? window.BADGE_COLLECTION_DEFS.slice() : [];
+    if (typeof _sortBadgeCollections === 'function') defs = _sortBadgeCollections(defs);
+    var order = {};
+    defs.forEach(function(col, ci) {
+        (col.badgeIds || []).forEach(function(id, mi) {
+            var fam = window._badgeTierFamilyOf(id);
+            if (!fam || order[fam]) return;
+            order[fam] = { colIndex: ci, memberIndex: mi };
+        });
+    });
+    return order;
+};
+
+window._badgeFamilyEntry = function(famId, earnedSet, user) {
+    var f = BADGE_TIER_FAMILIES[famId];
+    if (!f) return null;
+    var hv = window._badgeTierHighest(famId, earnedSet, user);
+    return { id: famId, _tierFamily: famId, _tierHighest: hv.highest, _tierHave: hv.have, name: f.label, emoji: f.emoji, desc: f.how || '' };
+};
+
+window._foldBadgesToTierFamilies = function(categories, earnedSet, user, used) {
+    var fams = (typeof window !== 'undefined' && window.BADGE_TIER_FAMILIES) || BADGE_TIER_FAMILIES;
+    if (!fams) return categories;
+    var catalog = (typeof window !== 'undefined' && window.BADGE_CATALOG) || {};
+    used = used || {};
+    Object.keys(fams).forEach(function(famKey) {
+        var fam = fams[famKey];
+        var catFrom;
+        for (var ti = 1; ti <= 5; ti++) {
+            var tid = famKey + '_t' + ti;
+            used[tid] = true;
+            if (!catFrom && catalog[tid] && catalog[tid].category) catFrom = catalog[tid].category;
+        }
+        Object.keys(fam.legacy || {}).forEach(function(oldId) { used[oldId] = true; });
+        var catLabel = fam.cat || ((fam.emoji ? fam.emoji + ' ' : '') + (catFrom || fam.label));
+        if (catFrom && (!fam.cat || fam.cat.indexOf(catFrom) === -1)) {
+            catLabel = (fam.emoji ? fam.emoji + ' ' : '') + catFrom;
+        }
+        if (!categories[catLabel]) categories[catLabel] = [];
+    });
+    var emitted = {};
+    var order = window._badgeFamilyCollectionOrder();
+    Object.keys(categories).forEach(function(catName) {
+        var out = [];
+        (categories[catName] || []).forEach(function(b) {
+            if (!b) return;
+            var fam = window._badgeTierFamilyOf(b.id) || (b._tierFamily || null);
+            if (!fam) { out.push(b); return; }
+            if (emitted[fam]) return;
+            emitted[fam] = true;
+            var entry = window._badgeFamilyEntry(fam, earnedSet, user);
+            if (entry) out.push(entry);
+        });
+        categories[catName] = out;
+    });
+    Object.keys(fams).forEach(function(famId) {
+        if (emitted[famId]) return;
+        var fam = fams[famId];
+        var cat = fam.cat || '🏆 Milestones';
+        var catFrom, catalog = (typeof window !== 'undefined' && window.BADGE_CATALOG) || {};
+        var t1 = catalog[famId + '_t1'];
+        if (t1 && t1.category) cat = (fam.emoji ? fam.emoji + ' ' : '') + t1.category;
+        emitted[famId] = true;
+        (categories[cat] = categories[cat] || []).push(window._badgeFamilyEntry(famId, earnedSet, user));
+    });
+    Object.keys(categories).forEach(function(catName) {
+        var list = categories[catName] || [];
+        var families = [];
+        var rest = [];
+        list.forEach(function(b) { if (b && b._tierFamily) families.push(b); else rest.push(b); });
+        families.sort(function(a, b) {
+            var oa = order[a._tierFamily] || { colIndex: 9999, memberIndex: 9999 };
+            var ob = order[b._tierFamily] || { colIndex: 9999, memberIndex: 9999 };
+            if (oa.colIndex !== ob.colIndex) return oa.colIndex - ob.colIndex;
+            if (oa.memberIndex !== ob.memberIndex) return oa.memberIndex - ob.memberIndex;
+            return String(a.name || '').localeCompare(String(b.name || ''));
+        });
+        categories[catName] = families.concat(rest);
+    });
+    return categories;
+};
+
+window._badgeFamilyCardHtml = function(badge, catName) {
+    var fam = BADGE_TIER_FAMILIES[badge._tierFamily];
+    if (!fam) return '';
+    var th = badge._tierHighest || 0;
+    var tn = th ? BADGE_TIER_NAMES[th - 1] : null;
+    var next = (th < 5 && fam.tiers && fam.tiers[th]) ? fam.tiers[th] : null;
+    var have = badge._tierHave;
+    var prog = '';
+    if (next) {
+        var need = next[0];
+        var haveTxt = (have == null) ? '' : (_tierFmt(Math.min(have, need)) + ' / ' + _tierFmt(need) + ' ');
+        prog = '<div class="badge-tier-next" style="font-size:0.5rem;color:var(--text-muted);font-weight:600;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + haveTxt + 'to ' + _badgeEsc(BADGE_TIER_NAMES[th].name) + '</div>';
+    } else if (th >= 5) {
+        prog = '<div class="badge-tier-next" style="font-size:0.5rem;color:var(--text-muted);font-weight:600;margin-top:1px;">Max tier</div>';
+    }
+    return '<div class="badge-item badge-tier-card ' + (th ? 'earned' : 'locked') + '" data-badge-id="' + _badgeEsc(badge._tierFamily) + '" data-tier-family="' + _badgeEsc(badge._tierFamily) + '" data-badge-cat="' + _badgeEsc(catName) + '" onclick="window._showBadgeTip(event,this)" role="button" tabindex="0" style="position:relative;padding:10px 5px; background:var(--card-bg); border-radius:12px; border:1px solid ' + (tn ? tn.color + '88' : 'var(--border)') + '; overflow:visible;">' +
+        '<div class="badge-emoji" style="font-size:1.8rem; margin-bottom:4px;">' + (th ? _badgeEsc(badge.emoji) : '🔘') + '</div>' +
+        '<div style="position:absolute;top:4px;right:4px;">' + _tierIconImg(th || 1, 18, !th) + '</div>' +
+        '<div class="badge-name" style="font-size:0.6rem; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + _badgeEsc(badge.name) + '</div>' +
+        '<div class="badge-xp" style="font-size:0.55rem;color:' + (tn ? tn.color : 'var(--text-faint)') + ';font-weight:800;margin-top:1px;">' + (tn ? _badgeEsc(tn.name) : 'Locked') + ' · ' + th + '/5</div>' +
+        prog +
+    '</div>';
+};
+
+// Shared 5-tier tooltip used by the badge screen, chat tags, and player titles.
+window._badgeTierTooltipHtml = function(family, opts) {
+    opts = opts || {};
+    var fam = BADGE_TIER_FAMILIES[family];
+    if (!fam) return '';
+    var earnedSet;
+    try { earnedSet = opts.earnedSet || (window.getEarnedBadges ? window.getEarnedBadges() : earnedBadges); } catch (e) { earnedSet = new Set(); }
+    var user = opts.user;
+    if (!user && typeof currentUser !== 'undefined') user = currentUser;
+    var hv = window._badgeTierHighest(family, earnedSet, user || null);
+    var highest = hv.highest;
+    var have = hv.have;
+    var esc = _badgeEsc;
+    var title = opts.title;
+    var head = title ? (esc(title.emoji || '') + ' ' + esc(title.title || '') + ' · ' + esc(fam.label)) : (esc(fam.emoji || '') + ' ' + esc(fam.label));
+    var yours = highest ? ('Your tier: ' + esc(BADGE_TIER_NAMES[highest - 1].name) + ' (' + highest + '/5)') : 'Not earned yet';
+    var rows = '';
+    for (var k = 0; k < 5; k++) {
+        var t = BADGE_TIER_NAMES[k];
+        var need = fam.tiers[k][0];
+        var done = k + 1 <= highest;
+        var isHave = k + 1 === highest;
+        var isNext = k === highest;
+        var state = done ? (isHave ? 'You have this' : 'Earned') : (isNext ? 'Next' : 'Locked');
+        var req = _tierFmt(need) + ' ' + _tierUnitLabel(need, fam.unitLabel);
+        var extra = (isNext && have != null) ? (' · ' + _tierFmt(Math.min(have, need)) + ' / ' + _tierFmt(need)) : '';
+        rows += '<li class="bq-tier-tip-row' + (done ? ' is-done' : '') + (isHave ? ' is-have' : '') + (isNext ? ' is-next' : '') + '" style="display:flex;gap:6px;align-items:flex-start;margin:0 0 4px;color:' + (isHave ? t.color : (done ? 'var(--text)' : 'var(--text-muted,#aaa)')) + ';">' +
+            '<span style="flex:0 0 auto;">' + _tierIconImg(k + 1, 14, !done) + '</span>' +
+            '<span style="min-width:0;flex:1;"><strong>' + esc(t.name) + '</strong> — ' + req + extra + ' <em style="font-style:normal;font-weight:700;">' + state + '</em></span>' +
+        '</li>';
+    }
+    return '<div class="bq-tier-tip" data-family="' + esc(family) + '" style="max-width:min(336px, calc(100vw - 24px));box-sizing:border-box;text-align:left;">' +
+        '<div class="bq-tier-tip-h" style="font-weight:800;color:#f7931a;margin-bottom:4px;">' + head + '</div>' +
+        '<div class="bq-tier-tip-sub" style="font-size:0.72rem;margin-bottom:6px;">' + yours + '</div>' +
+        (fam.how ? '<div style="font-size:0.7rem;color:var(--text-muted,#bbb);margin-bottom:6px;">' + esc(fam.how) + '</div>' : '') +
+        '<ol class="bq-tier-tip-list" style="list-style:none;margin:0;padding:0;">' + rows + '</ol>' +
+    '</div>';
+};
+
+window._badgeFinePointer = function() {
+    try { return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches); }
+    catch (e) { return false; }
+};
+
+window._bindBadgeTierTips = function() {
+    if (typeof window === 'undefined' || window._badgeTierTipsBound) return;
+    window._badgeTierTipsBound = true;
+    function tipTarget(e) {
+        var n = e.target;
+        if (n && n.nodeType !== 1 && n.parentElement) n = n.parentElement;
+        return n && n.closest ? n.closest('.badge-item, .bq-title-tip') : null;
+    }
+    document.addEventListener('mouseover', function(e) {
+        if (!window._badgeFinePointer()) return;
+        var el = tipTarget(e);
+        if (!el) return;
+        var from = e.relatedTarget;
+        if (from && el.contains && el.contains(from)) return;
+        window._showBadgeTip(e, el);
+    }, true);
+    document.addEventListener('mouseout', function(e) {
+        if (!window._badgeFinePointer()) return;
+        var el = tipTarget(e);
+        if (!el) return;
+        var next = e.relatedTarget;
+        if (next && el.contains && el.contains(next)) return;
+        var tip = document.getElementById('badgeFloatTip');
+        if (tip && tip._srcEl === el && !tip._pinned) {
+            tip.style.display = 'none';
+            tip._srcEl = null;
+            el.classList.remove('tapped');
+        }
+    }, true);
+};
+if (typeof document !== 'undefined' && document.addEventListener) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', window._bindBadgeTierTips);
+    else window._bindBadgeTierTips();
+}
+
 
 function _tierFmt(n) {
     n = Number(n) || 0;
@@ -14324,13 +14870,14 @@ window.showUserProfile = function(uid) {
                 avatarHtml +
                 '<div style="color:var(--heading);font-weight:800;font-size:1.2rem;">' + escapeHtml(uName || 'Bitcoiner') +
                     '<span title="' + status.label + '" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + status.color + ';margin-left:6px;vertical-align:middle;' + (status.status === 'online' ? 'box-shadow:0 0 8px ' + status.color + ';' : '') + '"></span>' +
+                    (typeof window._idBadgeChipsHtml === 'function' ? window._idBadgeChipsHtml(window._idBadgesFromProfile((typeof window._idBadgeSeedSelf === 'function' && auth && auth.currentUser && auth.currentUser.uid === uid) ? Object.assign({}, u, window._idBadgeSeedSelf(uid)) : u)) : '') +
                 '</div>' +
                 // Active title pill
                 (function(){
                     var _tid = u.activeTitle || '';
                     var _tDef = (typeof TITLE_DEFS !== 'undefined' && _tid) ? TITLE_DEFS.find(function(t){return t.id===_tid;}) : null;
                     if (!_tDef) return '';
-                    return '<div style="display:inline-block;background:rgba(247,147,26,0.15);border:1px solid rgba(247,147,26,0.25);border-radius:20px;padding:3px 10px;font-size:0.75rem;font-weight:700;color:#f97316;margin-top:6px;">' + _tDef.emoji + ' ' + escapeHtml(_tDef.title) + '</div>' +
+                    return '<div class="bq-title-tip" data-title-id="' + escapeHtml(_tid) + '" role="button" tabindex="0" onclick="window._showBadgeTip(event,this)" style="display:inline-block;background:rgba(247,147,26,0.15);border:1px solid rgba(247,147,26,0.25);border-radius:20px;padding:3px 10px;font-size:0.75rem;font-weight:700;color:#f97316;margin-top:6px;cursor:pointer;">' + _tDef.emoji + ' ' + escapeHtml(_tDef.title) + '</div>' +
                            '<div style="color:var(--text-faint);font-size:0.7rem;margin-top:3px;font-style:italic;">' + escapeHtml(_tDef.flavor) + '</div>';
                 })() +
                 '<div style="color:var(--text-muted);font-size:0.85rem;margin-top:4px;">' + lvl.name + ' · ' + (u.points || 0).toLocaleString() + ' XP</div>' +
@@ -14633,8 +15180,8 @@ function showDMWindow(convoId, otherUid, otherName, myUid, myName) {
         '<div style="background:var(--bg-side);border:1px solid var(--border);border-radius:20px 20px 0 0;max-width:500px;width:100%;height:80vh;max-height:600px;display:flex;flex-direction:column;overflow:hidden;">' +
         // Header
         '<div style="padding:16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">' +
-            '<div data-dm-action="profile" style="display:flex;align-items:center;gap:10px;cursor:pointer;">' +
-                '<div style="font-size:1.1rem;font-weight:800;color:var(--heading);">💬 ' + escapeHtml(otherName) + '</div>' +
+            '<div data-dm-action="profile" style="display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0;flex:1;">' +
+                '<div style="font-size:1.1rem;font-weight:800;color:var(--heading);display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-width:0;max-width:100%;">💬 ' + escapeHtml(otherName) + (typeof window._idBadgeSlotHtml === 'function' ? window._idBadgeSlotHtml(otherUid) : '') + '</div>' +
                 '<div id="dmStatusDot"></div>' +
             '</div>' +
             '<div style="display:flex;gap:6px;align-items:center;">' +
@@ -14662,6 +15209,7 @@ function showDMWindow(convoId, otherUid, otherName, myUid, myName) {
     var _dmWin = div.firstChild;
     document.body.appendChild(_dmWin);
     dmBindWindow(_dmWin, convoId, otherUid, otherName);
+    if (typeof window._idBadgeFill === 'function') window._idBadgeFill(_dmWin);
 
     // Focus input + wire up paste-to-send-image on the DM text input
     setTimeout(function() {

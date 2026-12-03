@@ -113,6 +113,7 @@ const fakeAdmin = { firestore: { FieldValue: { delete: () => '__delete__' } } };
         const rules = read('firestore.rules');
         const serverOnly = rules.slice(rules.indexOf('function userProfileServerOnlyKeys'), rules.indexOf('match /users/{userId} {'));
         assert.ok(serverOnly.includes("'rankTag'"));
+        assert.ok(serverOnly.includes("'pvpBestStreak'"), 'pvpBestStreak lock (Phil\'s call, recommended)');
         const clientFields = rules.slice(rules.indexOf('function profileClientFields'), rules.indexOf('function userProfileServerOnlyKeys'));
         assert.ok(clientFields.includes("'shownTag'"));
         assert.strictEqual(clientFields.includes("'rankTag'"), false);

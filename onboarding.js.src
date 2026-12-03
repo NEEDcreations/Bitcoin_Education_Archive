@@ -1248,7 +1248,7 @@
     // guided-tour.js is loaded only when it is needed: a new player, the
     // Settings replay button, or the Need help? entry. The state it keeps
     // (btc_tour_state) is local to this device and tied to one account.
-    var TOUR_SRC = '/guided-tour.js?v=20261209_v2799';
+    var TOUR_SRC = '/guided-tour.js?v=20261209_v2800';
     var TOUR_STATE = 'btc_tour_state';
     var tourWaiters = [];
     var tourLoading = false;

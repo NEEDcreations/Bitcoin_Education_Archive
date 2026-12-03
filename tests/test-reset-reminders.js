@@ -198,7 +198,7 @@ test('the scheduler and the rules are wired by name', function () {
     assert.ok(html.includes('Turn on notifications'));
     assert.ok(html.includes('Reminder resets'));
     assert.ok(html.includes('/reset-reminders.js?v=20261109_v2535'));
-    assert.ok(html.includes('/reset-reminder-ui.js?v=20261209_v2799'));
+    assert.ok(html.includes('/reset-reminder-ui.js?v=20261209_v2800'));
     const page = read('resets.html');
     assert.ok(page.includes('id="reminder-resets"'));
     assert.ok(page.includes('05:00 UTC'));
