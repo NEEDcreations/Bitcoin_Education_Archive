@@ -2,31 +2,51 @@
 'use strict';
 
 // One-time daily-streak restore apply (RLDA-92).
-// Dry-run is the default. --apply requires --confirm-phil-ok.
-// Prints totals only. Never prints uids, names, emails, or secrets.
-// Does not read or print FIREBASE_SA_JSON. Auth is Application Default
-// Credentials via functions/src/firebaseAdmin.js when --apply is used.
+// Dry-run is the default. --apply, --cleanup, and --shred each require
+// --confirm-phil-ok to write or delete. Prints totals only. Never prints
+// uids, names, emails, or secrets. Does not read or print FIREBASE_SA_JSON.
+// Auth is Application Default Credentials via functions/src/firebaseAdmin.js
+// when a confirmed write or cleanup runs.
 //
 // The qualified list is written server-side (streak_restore_qualifiers)
-// with expireAt after Dec 31, 2026. It is not committed to this repo.
+// with expireAt at Jan 1, 2027, 05:00 UTC. It is not committed to this repo.
 // A uid-bearing rollback file is written under --job-dir (default
-// /tmp/streak-restore-apply), directory mode 700, file mode 600.
+// /tmp/streak-restore-apply), directory mode 700, file mode 600. It is
+// not shredded automatically. It stays until a post-apply check passes
+// (only streak and outageStreakRestoredAt on returned accounts; the
+// changed-doc count can be under the qualified total, because accounts
+// that have not come back yet are updated on their first visit). Then
+// --shred --confirm-phil-ok removes the rollback file and any --input
+// JSON that lives under /tmp, with shred -u.
+//
+// --cleanup lists (or, with --confirm-phil-ok, deletes) qualifier docs
+// whose expireAt has passed. A Firestore TTL policy on expireAt is a
+// separate config change and is not set by this script.
 //
 //   node functions/scripts/apply_outage_streak_restore.js --input /tmp/job/records.json
 //   node functions/scripts/apply_outage_streak_restore.js --input /tmp/job/records.json --apply --confirm-phil-ok
+//   node functions/scripts/apply_outage_streak_restore.js --cleanup
+//   node functions/scripts/apply_outage_streak_restore.js --cleanup --confirm-phil-ok
+//   node functions/scripts/apply_outage_streak_restore.js --shred --job-dir /tmp/job --input /tmp/job/records.json
+//   node functions/scripts/apply_outage_streak_restore.js --shred --job-dir /tmp/job --input /tmp/job/records.json --confirm-phil-ok
 //
 // Input is a JSON object: { currentDay, snapshotUsers, currentUsers }.
 // Keys are account ids. Do not place that file in the repo.
 
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const restore = require('../src/outageStreakRestore');
 
 const DEFAULT_JOB_DIR = '/tmp/streak-restore-apply';
 
 function usage() {
-    console.log('Usage: node functions/scripts/apply_outage_streak_restore.js --input <records.json> [--current-day YYYY-MM-DD] [--job-dir /tmp/...]');
-    console.log('Dry-run is the default. --apply requires --confirm-phil-ok.');
+    console.log('Usage:');
+    console.log('  node functions/scripts/apply_outage_streak_restore.js --input <records.json> [--current-day YYYY-MM-DD] [--job-dir /tmp/...]');
+    console.log('  node functions/scripts/apply_outage_streak_restore.js --cleanup [--job-dir /tmp/...]');
+    console.log('  node functions/scripts/apply_outage_streak_restore.js --shred --job-dir /tmp/... [--input /tmp/.../records.json]');
+    console.log('Dry-run is the default. --apply, --cleanup, and --shred each require --confirm-phil-ok to change anything.');
+    console.log('The rollback file is not shredded after apply. --shred is a separate step.');
     console.log('Prints totals only. Never prints account ids or secrets.');
 }
 
@@ -62,6 +82,32 @@ function writeRollback(jobDir, rollback) {
     return file;
 }
 
+function underTmp(file) {
+    const resolved = path.resolve(file);
+    return resolved === '/tmp' || resolved.indexOf('/tmp/') === 0;
+}
+
+function shredTargets(jobDir, inputPath) {
+    const paths = [];
+    if (jobDir) {
+        const rollback = path.join(jobDir, 'rollback.json');
+        if (fs.existsSync(rollback)) paths.push(rollback);
+    }
+    if (inputPath && fs.existsSync(inputPath)) paths.push(inputPath);
+    return paths;
+}
+
+function shredFile(file) {
+    const resolved = path.resolve(file);
+    if (!underTmp(resolved)) {
+        throw new Error('refusing to shred a path outside /tmp');
+    }
+    const out = spawnSync('shred', ['-u', resolved], { encoding: 'utf8' });
+    if (out.status !== 0) {
+        throw new Error('shred failed');
+    }
+}
+
 function memoryDb(currentUsers, qualifierSeed) {
     const users = {};
     Object.keys(currentUsers || {}).forEach(function (id) {
@@ -87,6 +133,14 @@ function memoryDb(currentUsers, qualifierSeed) {
         },
         setQualifier: async function (id, doc) {
             qualifiers[id] = Object.assign({}, doc);
+        },
+        listQualifiers: async function () {
+            return Object.keys(qualifiers).map(function (id) {
+                return { id: id, data: qualifiers[id] };
+            });
+        },
+        deleteQualifier: async function (id) {
+            delete qualifiers[id];
         }
     };
 }
@@ -112,8 +166,30 @@ function firestoreDb(admin, db) {
         setQualifier: async function (id, doc) {
             const expireAt = admin.firestore.Timestamp.fromMillis(restore.EXPIRE_AT_MS);
             await db.collection(col).doc(id).set(Object.assign({}, doc, { expireAt: expireAt }), { merge: true });
+        },
+        listQualifiers: async function () {
+            const snap = await db.collection(col).get();
+            const rows = [];
+            snap.forEach(function (doc) {
+                rows.push({ id: doc.id, data: doc.data() || {} });
+            });
+            return rows;
+        },
+        deleteQualifier: async function (id) {
+            await db.collection(col).doc(id).delete();
         }
     };
+}
+
+function liveDb() {
+    const admin = require('../src/firebaseAdmin.js');
+    if (!admin.apps.length) admin.initializeApp();
+    return firestoreDb(admin, admin.firestore());
+}
+
+function exclusiveModes(args) {
+    const modes = [args.apply, args.cleanup, args.shred].filter(Boolean).length;
+    return modes > 1;
 }
 
 async function main(argv, hooks) {
@@ -122,10 +198,58 @@ async function main(argv, hooks) {
         usage();
         return { ok: true, help: true };
     }
+    if (exclusiveModes(args)) {
+        console.error('Use only one of --apply, --cleanup, or --shred.');
+        return { ok: false, code: 2 };
+    }
     if (args.apply && !args.confirmPhilOk) {
         console.error('Refusing --apply without --confirm-phil-ok.');
         return { ok: false, code: 2 };
     }
+    const nowMs = (hooks && hooks.nowMs) || Date.now();
+
+    if (args.shred) {
+        const jobDir = args.jobDir || DEFAULT_JOB_DIR;
+        const targets = shredTargets(jobDir, args.input);
+        const outside = targets.filter(function (file) { return !underTmp(file); });
+        if (outside.length) {
+            console.error('Refusing to shred a path outside /tmp.');
+            return { ok: false, code: 2 };
+        }
+        const mode = restore.shredAllowed(args) ? 'shred' : 'dry-run';
+        if (mode !== 'shred') {
+            console.log(JSON.stringify({
+                mode: mode,
+                wouldShred: targets.length,
+                shredded: 0
+            }));
+            console.log('dry-run only. Re-run with --shred --confirm-phil-ok after the post-apply check to shred /tmp files.');
+            return { ok: true, mode: mode, wouldShred: targets.length, shredded: 0, targets: targets };
+        }
+        let shredded = 0;
+        const shredFn = (hooks && hooks.shredFile) || shredFile;
+        for (let i = 0; i < targets.length; i++) {
+            shredFn(targets[i]);
+            shredded++;
+        }
+        console.log(JSON.stringify({ mode: mode, wouldShred: targets.length, shredded: shredded }));
+        return { ok: true, mode: mode, wouldShred: targets.length, shredded: shredded };
+    }
+
+    if (args.cleanup) {
+        const mode = restore.cleanupAllowed(args) ? 'cleanup' : 'dry-run';
+        let db;
+        if (hooks && hooks.db) db = hooks.db;
+        else db = liveDb();
+        const result = await restore.cleanupExpired(db, nowMs, { apply: mode === 'cleanup' });
+        const totals = Object.assign({ mode: mode }, result);
+        console.log(JSON.stringify(totals));
+        if (mode !== 'cleanup') {
+            console.log('dry-run only. Re-run with --cleanup --confirm-phil-ok to delete expired qualifier docs.');
+        }
+        return { ok: true, mode: mode, totals: totals, result: result };
+    }
+
     const input = loadInput(args.input);
     const currentDay = args.currentDay || input.currentDay;
     if (!currentDay) throw new Error('missing current day');
@@ -133,19 +257,11 @@ async function main(argv, hooks) {
     const mode = restore.applyAllowed(args) ? 'apply' : 'dry-run';
     let db;
     if (mode === 'apply') {
-        if (hooks && hooks.db) {
-            db = hooks.db;
-        } else {
-            // Live writes only when the operator passes both flags. This
-            // file is not run from CI or a deploy hook.
-            const admin = require('../src/firebaseAdmin.js');
-            if (!admin.apps.length) admin.initializeApp();
-            db = firestoreDb(admin, admin.firestore());
-        }
+        if (hooks && hooks.db) db = hooks.db;
+        else db = liveDb();
     } else {
         db = (hooks && hooks.db) || memoryDb(input.currentUsers);
     }
-    const nowMs = (hooks && hooks.nowMs) || Date.now();
     const result = await restore.applyPlans(plans, db, nowMs, {
         apply: mode === 'apply',
         currentDayKey: currentDay
@@ -161,9 +277,10 @@ async function main(argv, hooks) {
     console.log(JSON.stringify({
         rollbackWritten: rollbackPath ? true : false,
         rollbackEntries: result.rollback.length,
-        jobDirMode: 448
+        jobDirMode: 448,
+        shredded: false
     }));
-    return { ok: true, mode: mode, totals: totals, result: result, jobDir: jobDir, rollbackPath: rollbackPath };
+    return { ok: true, mode: mode, totals: totals, result: result, jobDir: jobDir, rollbackPath: rollbackPath, shredded: false };
 }
 
 if (require.main === module) {
@@ -180,5 +297,8 @@ module.exports = {
     loadInput: loadInput,
     memoryDb: memoryDb,
     usage: usage,
+    underTmp: underTmp,
+    shredTargets: shredTargets,
+    shredFile: shredFile,
     DEFAULT_JOB_DIR: DEFAULT_JOB_DIR
 };

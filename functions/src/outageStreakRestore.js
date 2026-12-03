@@ -37,7 +37,7 @@ const PROTECTED_FIELDS = [
 ];
 
 const ALLOWED_RESTORE_FIELDS = [
-    'streak', 'bestStreak', 'bestStreakAt', 'streakReachedAt', RESTORED_AT_FIELD
+    'streak', RESTORED_AT_FIELD
 ];
 
 function whole(value) {
@@ -193,21 +193,11 @@ function restoreCountPatch(currentUser, restoredStreak, nowMs) {
     if (!currentUser || restored < MIN_STREAK) return null;
     if (alreadyRestored(currentUser)) return null;
     const live = whole(currentUser.streak);
-    const best = whole(currentUser.bestStreak);
-    if (live >= restored && best >= restored && currentUser[RESTORED_AT_FIELD]) return null;
     const patch = {};
     if (live < restored) patch.streak = restored;
-    // Raise bestStreak only when the restored count was already the all-time
-    // best but the stored field lagged. Do not stamp a new bestStreakAt.
-    if (best < restored) {
-        patch.bestStreak = restored;
-        if (stampMillis(currentUser.bestStreakAt) > 0) patch.bestStreakAt = null;
-    }
+    // Only streak and the once-flag. bestStreak and bestStreakAt are left
+    // to the normal visit path and are never written here.
     patch[RESTORED_AT_FIELD] = Number(nowMs) || Date.now();
-    if (Object.keys(patch).length === 1 && patch[RESTORED_AT_FIELD] && live >= restored) {
-        // Still write the once-flag when the stored count already matches.
-        return assertPatchSafe(patch);
-    }
     return assertPatchSafe(patch);
 }
 
@@ -226,17 +216,29 @@ function readQualifierStreak(qualifier, nowMs) {
     return whole(qualifier.restoredStreak);
 }
 
-// Already-granted check: a later milestone reward may not key only on the
-// new streak count. If the account had already reached the tier (bestStreak
-// before this visit, or an explicit granted flag), pay nothing. A first-time
-// reach on a real visit still pays the usual tickets. This path never
-// grants sats; sats stay behind the existing paid-only claim gates.
-function milestoneTickets(newStreak, priorBestStreak, alreadyGranted) {
+// Milestone Orange Tickets. For everyone except accounts restored by this
+// path, payment matches gh-pages today: if the new count equals a ticket
+// tier, pay it, even if the player has reached that tier before.
+// Restored accounts (outageStreakRestoredAt set, or restored: true for the
+// visit that applies the restore) also check whether the tier was already
+// granted, via prior bestStreak or an explicit granted map. A first-time
+// reach on a real visit still pays. This path never grants sats; sats stay
+// behind the existing paid-only claim gates.
+function isRestoredAccount(userOrOpts) {
+    const opts = userOrOpts || {};
+    if (opts.restored === true) return true;
+    if (stampMillis(opts.outageStreakRestoredAt) > 0) return true;
+    if (stampMillis(opts[RESTORED_AT_FIELD]) > 0) return true;
+    return false;
+}
+
+function milestoneTickets(newStreak, priorBestStreak, opts) {
     const streak = whole(newStreak);
     const amount = MILESTONE_TICKETS[streak];
     if (!amount) return 0;
+    if (!isRestoredAccount(opts)) return amount;
     if (whole(priorBestStreak) >= streak) return 0;
-    if (alreadyGranted && alreadyGranted[streak]) return 0;
+    if (opts && opts.alreadyGranted && opts.alreadyGranted[streak]) return 0;
     return amount;
 }
 
@@ -305,6 +307,8 @@ function holdsUntouched(before, after) {
 function parseArgs(argv) {
     const args = {
         apply: false,
+        cleanup: false,
+        shred: false,
         confirmPhilOk: false,
         help: false,
         input: '',
@@ -316,6 +320,8 @@ function parseArgs(argv) {
     for (let i = 0; i < list.length; i++) {
         const arg = list[i];
         if (arg === '--apply') args.apply = true;
+        else if (arg === '--cleanup') args.cleanup = true;
+        else if (arg === '--shred') args.shred = true;
         else if (arg === '--confirm-phil-ok') args.confirmPhilOk = true;
         else if (arg === '--help' || arg === '-h') args.help = true;
         else if (arg === '--input' && list[i + 1]) { args.input = list[++i]; }
@@ -332,6 +338,46 @@ function parseArgs(argv) {
 
 function applyAllowed(args) {
     return !!(args && args.apply && args.confirmPhilOk);
+}
+
+function cleanupAllowed(args) {
+    return !!(args && args.cleanup && args.confirmPhilOk);
+}
+
+function shredAllowed(args) {
+    return !!(args && args.shred && args.confirmPhilOk);
+}
+
+async function cleanupExpired(db, nowMs, opts) {
+    const options = opts || {};
+    const apply = options.apply === true;
+    const now = Number(nowMs) || Date.now();
+    const rows = await db.listQualifiers();
+    let expired = 0;
+    let kept = 0;
+    const toDelete = [];
+    (rows || []).forEach(function (row) {
+        if (qualifierExpired(row && row.data, now)) {
+            expired++;
+            if (row && row.id) toDelete.push(row.id);
+        } else {
+            kept++;
+        }
+    });
+    let deleted = 0;
+    if (apply) {
+        for (let i = 0; i < toDelete.length; i++) {
+            await db.deleteQualifier(toDelete[i]);
+            deleted++;
+        }
+    }
+    return {
+        scanned: (rows || []).length,
+        expired: expired,
+        kept: kept,
+        wouldDelete: expired,
+        deleted: deleted
+    };
 }
 
 function emptyTotals() {
@@ -496,6 +542,10 @@ module.exports = {
     holdsUntouched: holdsUntouched,
     parseArgs: parseArgs,
     applyAllowed: applyAllowed,
+    cleanupAllowed: cleanupAllowed,
+    shredAllowed: shredAllowed,
+    cleanupExpired: cleanupExpired,
+    isRestoredAccount: isRestoredAccount,
     planRecords: planRecords,
     applyPlans: applyPlans,
     totalsForLog: totalsForLog,

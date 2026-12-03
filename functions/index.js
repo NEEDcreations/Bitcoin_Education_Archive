@@ -4373,11 +4373,14 @@ exports.recordDailyVisit = functionsV1.https.onCall(async (data, context) => {
             let newStreak = step.streak;
             let usedFreeze = step.usedFreeze;
 
-            // Bonus tickets for streak milestones. Payment checks whether
-            // the tier was already granted (prior bestStreak), not just
-            // whether the new count equals the tier. No sats are granted here.
+            // Bonus tickets for streak milestones. The already-granted
+            // check applies only to accounts restored by this path, so
+            // everyone else keeps today's ticket behavior. No sats here.
             const priorBest = user.bestStreak || 0;
-            let bonusTickets = outageStreakRestore.milestoneTickets(newStreak, priorBest);
+            let bonusTickets = outageStreakRestore.milestoneTickets(newStreak, priorBest, {
+                restored: !!(planned.restoreApplied || user.outageStreakRestoredAt),
+                outageStreakRestoredAt: user.outageStreakRestoredAt
+            });
 
             // Cap streak to account age
             if (newStreak > accountAgeDays) newStreak = accountAgeDays;

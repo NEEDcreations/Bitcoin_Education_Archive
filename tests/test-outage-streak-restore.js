@@ -150,18 +150,29 @@ add('assertPatchSafe rejects a write that would touch a hold or claim field', fu
     });
 });
 
-add('restore itself pays no milestone tickets, and a later reward checks prior grant not just the count', function () {
-    // Restoring to 7 must not pay, even though the count equals a ticket tier.
-    assert.strictEqual(restore.milestoneTickets(7, 7), 0);
-    assert.strictEqual(restore.milestoneTickets(7, 80), 0);
-    assert.strictEqual(restore.milestoneTickets(30, 80), 0);
-    // A real visit that first reaches 7 still pays.
+add('a non-restored player who re-reaches 7 or 30 still gets tickets as before', function () {
+    // Same behavior as gh-pages today: the new count alone decides payment.
+    assert.strictEqual(restore.milestoneTickets(7, 80), 3);
+    assert.strictEqual(restore.milestoneTickets(30, 80), 10);
+    assert.strictEqual(restore.milestoneTickets(7, 7), 3);
     assert.strictEqual(restore.milestoneTickets(7, 6), 3);
-    // An explicit already-granted flag also blocks payment.
-    assert.strictEqual(restore.milestoneTickets(7, 3, { 7: true }), 0);
-    // No sats are defined on this table.
+    assert.strictEqual(restore.milestoneTickets(100, 20), 25);
+    assert.strictEqual(restore.milestoneTickets(365, 10), 50);
     assert.strictEqual(restore.milestoneTickets(3, 2), 0);
     assert.strictEqual(restore.milestoneTickets(60, 10), 0);
+});
+
+add('a restored player gets no tickets for tiers already covered by prior bestStreak', function () {
+    const restored = { restored: true };
+    const flagged = { outageStreakRestoredAt: NOW };
+    assert.strictEqual(restore.milestoneTickets(7, 7, restored), 0);
+    assert.strictEqual(restore.milestoneTickets(7, 80, restored), 0);
+    assert.strictEqual(restore.milestoneTickets(30, 80, flagged), 0);
+    // A first-time reach on a real visit still pays.
+    assert.strictEqual(restore.milestoneTickets(7, 6, restored), 3);
+    assert.strictEqual(restore.milestoneTickets(7, 3, { restored: true, alreadyGranted: { 7: true } }), 0);
+    assert.strictEqual(restore.milestoneTickets(3, 2, restored), 0);
+    assert.strictEqual(restore.milestoneTickets(60, 10, restored), 0);
 });
 
 add('visit plan bridges the gap without spending a freeze and then continues today', function () {
@@ -176,7 +187,7 @@ add('visit plan bridges the gap without spending a freeze and then continues tod
     assert.strictEqual(step.streak, 5);
     assert.strictEqual(step.usedFreeze, false);
     assert.strictEqual(user.streakFreezes, 2);
-    assert.strictEqual(restore.milestoneTickets(step.streak, user.bestStreak), 0);
+    assert.strictEqual(restore.milestoneTickets(step.streak, user.bestStreak, { restored: true }), 0);
 });
 
 add('already-visited restore writes the count only and fires no rewards', function () {
@@ -185,7 +196,7 @@ add('already-visited restore writes the count only and fires no rewards', functi
     assert.strictEqual(planned.restoreApplied, true);
     assert.strictEqual(planned.alreadyVisited, true);
     assert.strictEqual(planned.userForVisit.streak, 7);
-    assert.strictEqual(restore.milestoneTickets(7, user.bestStreak), 0);
+    assert.strictEqual(restore.milestoneTickets(7, user.bestStreak, { restored: true }), 0);
     const patch = restore.alreadyVisitedRestorePatch(user, 7, NOW);
     assert.strictEqual(patch.streak, 7);
     assert.ok(!Object.prototype.hasOwnProperty.call(patch, 'orangeTickets'));
@@ -202,15 +213,21 @@ add('after the window, or without a qualifier, the visit plan is a no-op', funct
     assert.strictEqual(expired.restoreApplied, false);
 });
 
-add('parseArgs: dry-run is the default and --apply requires --confirm-phil-ok', function () {
+add('parseArgs: dry-run is the default and write modes require --confirm-phil-ok', function () {
     const dry = restore.parseArgs([]);
     assert.strictEqual(dry.apply, false);
     assert.strictEqual(restore.applyAllowed(dry), false);
+    assert.strictEqual(restore.cleanupAllowed(dry), false);
+    assert.strictEqual(restore.shredAllowed(dry), false);
     const applyOnly = restore.parseArgs(['--apply']);
     assert.strictEqual(applyOnly.apply, true);
     assert.strictEqual(restore.applyAllowed(applyOnly), false);
     const both = restore.parseArgs(['--apply', '--confirm-phil-ok', '--input', '/tmp/x.json']);
     assert.strictEqual(restore.applyAllowed(both), true);
+    assert.strictEqual(restore.cleanupAllowed(restore.parseArgs(['--cleanup'])), false);
+    assert.strictEqual(restore.cleanupAllowed(restore.parseArgs(['--cleanup', '--confirm-phil-ok'])), true);
+    assert.strictEqual(restore.shredAllowed(restore.parseArgs(['--shred'])), false);
+    assert.strictEqual(restore.shredAllowed(restore.parseArgs(['--shred', '--confirm-phil-ok'])), true);
 });
 
 add('planRecords uses the strict rule and reports totals only', function () {
@@ -304,8 +321,10 @@ add('CLI dry-run prints totals, writes nothing, and --apply without confirm is r
     assert.strictEqual(applied.ok, true);
     assert.strictEqual(applied.mode, 'apply');
     assert.ok(applied.rollbackPath);
+    assert.strictEqual(applied.shredded, false);
     const st = fs.statSync(applied.rollbackPath);
     assert.strictEqual(st.mode & 0o777, 0o600);
+    assert.ok(fs.existsSync(applied.rollbackPath));
 
     const bin = spawnSync(process.execPath, [
         path.join(root, 'functions/scripts/apply_outage_streak_restore.js'),
@@ -322,6 +341,7 @@ add('recordDailyVisit uses the restore planner and the already-granted ticket gu
     assert.ok(index.indexOf("require('./src/outageStreakRestore')") !== -1);
     assert.ok(index.indexOf('outageStreakRestore.planVisit') !== -1);
     assert.ok(index.indexOf('outageStreakRestore.milestoneTickets') !== -1);
+    assert.ok(index.indexOf('restored: !!(planned.restoreApplied || user.outageStreakRestoredAt)') !== -1);
     assert.ok(index.indexOf("if (newStreak === 7) bonusTickets = 3") === -1);
     const src = read('functions/src/outageStreakRestore.js');
     const scriptSrc = read('functions/scripts/apply_outage_streak_restore.js');
@@ -331,6 +351,91 @@ add('recordDailyVisit uses the restore planner and the already-granted ticket gu
     const rules = read('firestore.rules');
     assert.ok(rules.indexOf('outageStreakRestoredAt') !== -1);
     assert.ok(rules.indexOf('match /streak_restore_qualifiers/{uid}') !== -1);
+});
+
+
+add('restore patch writes only streak and outageStreakRestoredAt, even when bestStreak is behind', function () {
+    const user = cur({
+        streak: 1,
+        lastVisit: '2026-12-02',
+        bestStreak: 4,
+        bestStreakAt: 1000
+    });
+    const patch = restore.restoreCountPatch(user, 80, NOW);
+    assert.ok(patch);
+    assert.strictEqual(patch.streak, 80);
+    assert.strictEqual(patch.outageStreakRestoredAt, NOW);
+    assert.ok(!Object.prototype.hasOwnProperty.call(patch, 'bestStreak'));
+    assert.ok(!Object.prototype.hasOwnProperty.call(patch, 'bestStreakAt'));
+    assert.deepStrictEqual(Object.keys(patch).sort(), ['outageStreakRestoredAt', 'streak']);
+    const after = Object.assign({}, user, patch);
+    assert.strictEqual(after.bestStreak, 4);
+    assert.strictEqual(after.bestStreakAt, 1000);
+    assert.ok(restore.holdsUntouched(user, after));
+    assert.throws(function () {
+        restore.assertPatchSafe({ streak: 80, bestStreak: 80 });
+    });
+});
+
+add('--cleanup is a dry run unless --confirm-phil-ok, and only deletes expired qualifier docs', async function () {
+    const db = script.memoryDb({}, {
+        'still-open': { restoredStreak: 4, expireAt: restore.EXPIRE_AT_MS },
+        'expired-a': { restoredStreak: 6, expireAt: Date.parse('2026-12-01T00:00:00.000Z') },
+        'expired-b': { restoredStreak: 3, expireAt: Date.parse('2026-12-31T00:00:00.000Z') }
+    });
+    // After the early expireAt values, but before the official Jan 1 05:00 UTC expiry.
+    const afterExpire = Date.parse('2027-01-01T04:59:00.000Z');
+    const dry = await script.main(['--cleanup'], { nowMs: afterExpire, db: db });
+    assert.strictEqual(dry.mode, 'dry-run');
+    assert.strictEqual(dry.result.expired, 2);
+    assert.strictEqual(dry.result.deleted, 0);
+    assert.ok(db.qualifiers['expired-a']);
+    assert.ok(db.qualifiers['still-open']);
+
+    const refused = await script.main(['--cleanup', '--apply', '--confirm-phil-ok'], { nowMs: afterExpire, db: db });
+    assert.strictEqual(refused.ok, false);
+
+    const cleaned = await script.main(['--cleanup', '--confirm-phil-ok'], { nowMs: afterExpire, db: db });
+    assert.strictEqual(cleaned.mode, 'cleanup');
+    assert.strictEqual(cleaned.result.deleted, 2);
+    assert.ok(!db.qualifiers['expired-a']);
+    assert.ok(!db.qualifiers['expired-b']);
+    assert.ok(db.qualifiers['still-open']);
+    assert.strictEqual(db.qualifiers['still-open'].expireAt, restore.EXPIRE_AT_MS);
+});
+
+add('--shred is a separate dry-run step and only runs with --confirm-phil-ok', async function () {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'streak-restore-shred-'));
+    fs.chmodSync(dir, 0o700);
+    const input = path.join(dir, 'records.json');
+    const rollback = path.join(dir, 'rollback.json');
+    fs.writeFileSync(input, JSON.stringify({ currentDay: CURRENT_DAY, snapshotUsers: {}, currentUsers: {} }), { mode: 0o600 });
+    fs.writeFileSync(rollback, JSON.stringify({ entries: [{ uid: 'fixture-only' }] }), { mode: 0o600 });
+
+    const dry = await script.main(['--shred', '--job-dir', dir, '--input', input], { nowMs: NOW });
+    assert.strictEqual(dry.mode, 'dry-run');
+    assert.strictEqual(dry.wouldShred, 2);
+    assert.strictEqual(dry.shredded, 0);
+    assert.ok(fs.existsSync(input));
+    assert.ok(fs.existsSync(rollback));
+
+    const shredded = [];
+    const done = await script.main(
+        ['--shred', '--confirm-phil-ok', '--job-dir', dir, '--input', input],
+        {
+            nowMs: NOW,
+            shredFile: function (file) {
+                shredded.push(path.basename(file));
+                fs.unlinkSync(file);
+            }
+        }
+    );
+    assert.strictEqual(done.mode, 'shred');
+    assert.strictEqual(done.shredded, 2);
+    assert.ok(shredded.indexOf('rollback.json') !== -1);
+    assert.ok(shredded.indexOf('records.json') !== -1);
+    assert.ok(!fs.existsSync(input));
+    assert.ok(!fs.existsSync(rollback));
 });
 
 Promise.all(queue).then(function () {
