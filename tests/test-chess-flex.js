@@ -279,6 +279,9 @@ test('phones 430px and under give the Flex overlay the full width minus 12px pad
     assert.ok(quests.includes('padding:56px 12px 140px!important;'));
     assert.ok(quests.includes('#questHubModal{flex:1 1 100%!important;min-width:0!important;width:100%!important;'));
     assert.ok(quests.includes('#questHubOverlay>[data-mini-share]{position:absolute!important;'));
+    assert.ok(quests.includes("typeof window.refreshOpenBadgeTiers === 'function'"), 'quests.js must guard the badge refresh call');
+    assert.ok(read('bundle.min.js').includes('refreshOpenBadgeTiers'), 'bundle.min.js must include refreshOpenBadgeTiers from badges.js');
+    assert.ok(read('badges.js').includes('window.refreshOpenBadgeTiers = function'));
     assert.ok(quests.includes('#questHubBody .flex-card{padding-left:0;padding-right:0;}'));
     assert.ok(quests.includes('#questHubBody .cf-wrap{width:100%;max-width:none;'));
     assert.ok(quests.includes('@media (max-width:430px){.cf-wrap{max-width:none;}}'));

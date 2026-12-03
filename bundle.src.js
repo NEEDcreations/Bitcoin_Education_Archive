@@ -3276,7 +3276,7 @@ function _tierUnitLabel(n, label) {
     return typeof escapeHtml === 'function' ? escapeHtml(label) : label;
 }
 
-window.showBadgeTiers = function(family) {
+window.showBadgeTiers = function(family, opts) {
     var fam = BADGE_TIER_FAMILIES[family];
     if (!fam) return;
     var old = document.getElementById('badgeTierModal');
@@ -3287,6 +3287,9 @@ window.showBadgeTiers = function(family) {
     var earnedSet;
     try { earnedSet = window.getEarnedBadges ? window.getEarnedBadges() : earnedBadges; } catch (e) { earnedSet = new Set(); }
     var cu = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null;
+    if (cu && Array.isArray(cu.visibleBadges) && earnedSet && earnedSet.add) {
+        cu.visibleBadges.forEach(function(id) { try { earnedSet.add(id); } catch (e2) {} });
+    }
     var _fv = cu ? _tierFieldValue(cu, fam.field) : null;
     var raw = typeof _fv === 'number' && isFinite(_fv) ? _fv : null;
     var have = raw === null ? null : Math.max(0, Math.floor(raw / (fam.unit || 1)));
@@ -3318,6 +3321,7 @@ window.showBadgeTiers = function(family) {
 
     var ov = document.createElement('div');
     ov.id = 'badgeTierModal';
+    ov.setAttribute('data-family', family);
     ov.setAttribute('role', 'dialog');
     ov.setAttribute('aria-modal', 'true');
     ov.setAttribute('aria-labelledby', 'btmTitle');
@@ -3361,6 +3365,35 @@ window.showBadgeTiers = function(family) {
     document.addEventListener('keydown', onKey);
     document.body.appendChild(ov);
     try { ov.querySelector('.btm-x').focus(); } catch (e) {}
+    if (!(opts && opts.skipServerRefresh)) {
+        window.refreshOpenBadgeTiers(family);
+    }
+};
+
+// Re-read users/{uid} and repaint an open tier modal so a just-awarded
+// badge (e.g. Checkmate Bronze) is not stuck on "Start earning…".
+window.refreshOpenBadgeTiers = function(family) {
+    if (typeof db === 'undefined' || typeof auth === 'undefined' || !auth.currentUser) return;
+    var open = document.getElementById('badgeTierModal');
+    var fam = family || (open && open.getAttribute('data-family'));
+    db.collection('users').doc(auth.currentUser.uid).get({ source: 'server' }).then(function(snap) {
+        if (!snap.exists) return;
+        var data = snap.data() || {};
+        if (typeof currentUser !== 'undefined' && currentUser) {
+            if (Array.isArray(data.visibleBadges)) currentUser.visibleBadges = data.visibleBadges;
+            if (data.badgeCounters) {
+                currentUser.badgeCounters = Object.assign({}, currentUser.badgeCounters || {}, data.badgeCounters);
+            }
+        }
+        if (Array.isArray(data.visibleBadges) && typeof earnedBadges !== 'undefined' && earnedBadges && earnedBadges.add) {
+            data.visibleBadges.forEach(function(id) { try { earnedBadges.add(id); } catch (e) {} });
+        }
+        var still = document.getElementById('badgeTierModal');
+        var stillFam = still && still.getAttribute('data-family');
+        if (stillFam && typeof window.showBadgeTiers === 'function') {
+            window.showBadgeTiers(stillFam, { skipServerRefresh: true });
+        }
+    }).catch(function() {});
 };
 // © 2024-2026 603BTC LLC. All rights reserved.
 // This code is proprietary. See LICENSE file. Do not copy or redistribute.
