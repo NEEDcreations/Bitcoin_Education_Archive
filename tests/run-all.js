@@ -27,6 +27,7 @@ const TESTS = [
     { name: 'HTML Integrity', file: 'test-html-integrity.js' },
     { name: 'Ads gating and holdout', file: 'test-ads.js' },
     { name: 'Auth display snapshot', file: 'test-auth-display.js' },
+    { name: 'Fast sign-out', file: 'test-fast-signout.js' },
     { name: 'XP line opens leaderboard', file: 'test-xp-leaderboard-link.js' },
     { name: 'Nook shop pricing + caps', file: 'test-nook-shop.js' },
     { name: 'Optimistic profile', file: 'test-optimistic-profile.js' },
