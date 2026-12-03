@@ -20,6 +20,13 @@
 // held_budget) instead of staying claimable or paying any part of it. That
 // leaves leftover room for smaller claims. The player can claim it after the
 // 1st, when the new month's counter has room (or an admin marks it paid).
+// A pot larger than CAP_SATS can never pass reserveIn, so it stays held
+// until an admin marks it paid (addCommittedIn may go past the cap).
+//
+// If this month's doc already exists from a pre-M2 faucet or Favor reserve,
+// prepare() does a one-time, fail-closed catch-up of month-to-date cipher
+// and faction payouts (paid and in flight) into otherSats, then sets
+// cipherCaughtUp. Later prepares do not re-read the ledger.
 //
 // Favor catch-up epochs 1-8 are outside the cap (Phil, Nov 14): they never
 // reserve here and their payouts are left out of the seed.
@@ -131,6 +138,42 @@ function inSeedMonth(data, monthKey) {
 // in flight (reserved, paying, unknown) at seed, so a mid-month deploy
 // counts work that predates the counter.
 const CIPHER_SEED_STATUSES = { paid: true, reserved: true, paying: true, unknown: true };
+const CIPHER_COLLECTIONS = ['cipher_sats_payouts', 'cipher_wins'];
+
+function sumCipherRows(rows, monthKey) {
+    let cipher = 0;
+    (rows || []).forEach(function (row) {
+        const d = row.data || {};
+        if (!CIPHER_SEED_STATUSES[String(d.status || '').toLowerCase()]) return;
+        if (!inSeedMonth(d, monthKey)) return;
+        cipher += grossOf(d);
+    });
+    return cipher;
+}
+
+function listForMonth(db, nowMs, listFn) {
+    const monthKey = monthKeyOf(nowMs);
+    const since = reconcile.monthStartMs(monthKey);
+    const list = listFn || async function (database, name) {
+        return listCollectionWindowed(database, name, since);
+    };
+    return { monthKey: monthKey, list: list };
+}
+
+// Paid and in-flight cipher / faction only. Used to seed a missing month
+// and to catch up an existing pre-M2 month doc. Throws if a list fails.
+async function cipherMonthToDate(db, nowMs, listFn) {
+    const got = listForMonth(db, nowMs, listFn);
+    let cipher = 0;
+    for (let i = 0; i < CIPHER_COLLECTIONS.length; i++) {
+        cipher += sumCipherRows(await got.list(db, CIPHER_COLLECTIONS[i]), got.monthKey);
+    }
+    return cipher;
+}
+
+function isCipherCaughtUp(snap) {
+    return !!(snap && snap.exists && (snap.data() || {}).cipherCaughtUp === true);
+}
 
 async function monthToDate(db, nowMs, listFn) {
     const monthKey = monthKeyOf(nowMs);
@@ -140,7 +183,6 @@ async function monthToDate(db, nowMs, listFn) {
     };
     let faucet = 0;
     let favor = 0;
-    let cipher = 0;
     const fRows = await list(db, 'faucet_invoices');
     fRows.forEach(function (row) {
         const d = row.data || {};
@@ -166,16 +208,7 @@ async function monthToDate(db, nowMs, listFn) {
         if (isCatchUpRow(d)) return;
         favor += grossOf(d);
     });
-    const cipherSources = ['cipher_sats_payouts', 'cipher_wins'];
-    for (let i = 0; i < cipherSources.length; i++) {
-        const rows = await list(db, cipherSources[i]);
-        rows.forEach(function (row) {
-            const d = row.data || {};
-            if (!CIPHER_SEED_STATUSES[String(d.status || '').toLowerCase()]) return;
-            if (!inSeedMonth(d, monthKey)) return;
-            cipher += grossOf(d);
-        });
-    }
+    const cipher = await cipherMonthToDate(db, nowMs, listFn);
     return { monthKey: monthKey, seedSats: faucet + favor, otherSats: cipher };
 }
 
@@ -201,8 +234,8 @@ async function listCollectionWindowed(db, name, sinceMs) {
         absorb(await col.get());
         return Object.keys(byId).map(function (k) { return byId[k]; });
     }
-    // Only fields that activityMs / paidAtMsOf actually use. createdAt is
-    // skipped so a doc with only a create time is not fetched and then dropped.
+    // Fields that activityMs / paidAtMsOf actually use, including createdAt
+    // so a reserved cipher row with only a create time is still seeded.
     const fields = [
         ['paidAtMs', sinceMs], ['tsMs', sinceMs], ['payingAtMs', sinceMs], ['createdAtMs', sinceMs],
         ['ts', new Date(sinceMs)], ['paidAt', new Date(sinceMs)], ['payingAt', new Date(sinceMs)],
@@ -230,10 +263,23 @@ async function prepare(db, nowMs, listFn) {
     const monthKey = monthKeyOf(nowMs);
     const snap = await budgetRef(db, monthKey).get();
     if (snap && snap.exists) {
+        if (isCipherCaughtUp(snap)) {
+            return {
+                monthKey: monthKey,
+                seedSats: null,
+                otherSats: otherOf(snap, 0),
+                cipherCatchUpSats: 0,
+            };
+        }
+        // Fail closed: a ledger error refuses the claim rather than
+        // under-counting pre-M2 cipher / faction payouts.
+        const cipher = await cipherMonthToDate(db, nowMs, listFn);
+        const gap = Math.max(0, cipher - otherOf(snap, 0));
         return {
             monthKey: monthKey,
             seedSats: null,
             otherSats: otherOf(snap, 0),
+            cipherCatchUpSats: gap,
         };
     }
     const mtd = await monthToDate(db, nowMs, listFn);
@@ -241,24 +287,52 @@ async function prepare(db, nowMs, listFn) {
         monthKey: monthKey,
         seedSats: mtd.seedSats,
         otherSats: mtd.otherSats,
+        cipherCatchUpSats: 0,
     };
 }
 
 // Inside a transaction. Returns { ok, ... , write } where write() stores the
 // reservation. snap must come from t.get(budgetRef(...)) before any write.
-function reserveIn(t, db, pre, snap, amount, cap) {
-    const base = committedOf(snap, pre && pre.seedSats);
-    const other = snap && snap.exists ? otherOf(snap, 0) : whole(pre && pre.otherSats);
+function catchUpOther(pre, snap) {
+    const base = snap && snap.exists ? otherOf(snap, 0) : whole(pre && pre.otherSats);
+    if (snap && snap.exists && !isCipherCaughtUp(snap)) {
+        return base + whole(pre && pre.cipherCatchUpSats);
+    }
+    return base;
+}
+
+function stampCatchUp(row, pre, snap) {
+    if (!(snap && snap.exists)) {
+        row.seededSats = whole(pre && pre.seedSats);
+        row.otherSats = whole(pre && pre.otherSats);
+        row.cipherCaughtUp = true;
+        return;
+    }
+    if (!isCipherCaughtUp(snap)) {
+        row.otherSats = catchUpOther(pre, snap);
+        row.cipherCaughtUp = true;
+    }
+}
+
+function reserveIn(t, db, pre, snap, amount, cap, opts) {
+    const releaseFirst = whole(opts && opts.releaseFirst);
+    const base = release(committedOf(snap, pre && pre.seedSats), releaseFirst);
+    const other = catchUpOther(pre, snap);
     const decision = plan(base, amount, other, cap);
     decision.monthKey = pre.monthKey;
+    decision.releaseFirst = releaseFirst;
     decision.write = function () {
         const row = { month: pre.monthKey, committedSats: decision.committed, updatedAtMs: Date.now() };
-        if (!(snap && snap.exists)) {
-            row.seededSats = whole(pre && pre.seedSats);
-            row.otherSats = whole(pre && pre.otherSats);
-        }
+        stampCatchUp(row, pre, snap);
         t.set(budgetRef(db, pre.monthKey), row, { merge: true });
     };
+    // Stamp a pre-M2 catch-up even when this reserve is refused, so the
+    // flag and otherSats land on the first post-deploy claim attempt.
+    if (snap && snap.exists && !isCipherCaughtUp(snap)) {
+        const catchRow = { updatedAtMs: Date.now() };
+        stampCatchUp(catchRow, pre, snap);
+        t.set(budgetRef(db, pre.monthKey), catchRow, { merge: true });
+    }
     return decision;
 }
 
@@ -277,13 +351,9 @@ function addCommittedIn(t, db, pre, snap, amount) {
     const added = whole(amount);
     if (!added) return committedOf(snap, pre && pre.seedSats);
     const base = committedOf(snap, pre && pre.seedSats);
-    const other = snap && snap.exists ? otherOf(snap, 0) : whole(pre && pre.otherSats);
     const next = base + added;
     const row = { month: pre.monthKey, committedSats: next, updatedAtMs: Date.now() };
-    if (!(snap && snap.exists)) {
-        row.seededSats = whole(pre && pre.seedSats);
-        row.otherSats = other;
-    }
+    stampCatchUp(row, pre, snap);
     t.set(budgetRef(db, pre.monthKey), row, { merge: true });
     return next;
 }
@@ -310,12 +380,26 @@ function factionHoldIsReady(win, monthKey) {
 }
 
 // How a cipher win or faction pot should react when reserveIn has run.
+// Pots larger than CAP_SATS always hold; they are admin-only (addCommittedIn).
 function planCipherPayout(isFaction, budgetPlan) {
     if (budgetPlan && budgetPlan.ok) return { action: 'reserve' };
     if (isFaction) {
         return { action: 'hold', error: FACTION_HOLD_MESSAGE, code: CAP_CODE, status: FACTION_HOLD_STATUS };
     }
     return { action: 'refuse', error: PRIZE_CAP_MESSAGE, code: CAP_CODE };
+}
+
+// Caller must keep `state` and reset happens here at the start of every
+// attempt, so a Firestore retry cannot leave factionHeld or refused set
+// after a later attempt reserves and writes paying.
+function decideCipherWinBudget(state, t, db, pre, snap, amount, isFaction, cap) {
+    state.factionHeld = false;
+    state.refused = null;
+    const budgetPlan = reserveIn(t, db, pre, snap, amount, cap);
+    const payout = planCipherPayout(isFaction, budgetPlan);
+    if (payout.action === 'hold') state.factionHeld = true;
+    else if (payout.action !== 'reserve') state.refused = payout.error || PRIZE_CAP_MESSAGE;
+    return { payout: payout, budgetPlan: budgetPlan };
 }
 
 module.exports = {
@@ -346,4 +430,7 @@ module.exports = {
     factionHoldPatch: factionHoldPatch,
     factionHoldIsReady: factionHoldIsReady,
     planCipherPayout: planCipherPayout,
+    decideCipherWinBudget: decideCipherWinBudget,
+    cipherMonthToDate: cipherMonthToDate,
+    isCipherCaughtUp: isCipherCaughtUp,
 };

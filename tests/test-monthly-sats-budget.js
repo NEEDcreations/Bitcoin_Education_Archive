@@ -499,13 +499,16 @@ test('cipher / faction wiring: reserve before the wallet, release only on a defi
     const src = read('functions/src/gifting.js');
     const win = src.slice(src.indexOf('const claimCipherWin = '), src.indexOf('function winForUser'));
     const pre = win.indexOf('monthlyBudget.prepare(db, Date.now())');
-    const tx = win.indexOf('monthlyBudget.reserveIn(t, db, budgetPre, budgetDoc, amount)');
-    const plan = win.indexOf('monthlyBudget.planCipherPayout(isFactionPrize, budgetPlan)');
-    const write = win.indexOf('budgetPlan.write()');
+    const tx = win.indexOf('monthlyBudget.decideCipherWinBudget(budgetState, t, db, budgetPre, budgetDoc, amount, isFactionPrize)');
+    const write = win.indexOf('decided.budgetPlan.write()');
     const pay = win.indexOf('nwc.payInvoice({ invoice: invoice })');
-    assert.ok(pre > 0 && tx > pre && plan > tx && write > plan && pay > write, 'order: prepare, reserve, decide, write, pay');
+    assert.ok(pre > 0 && tx > pre && write > tx && pay > write, 'order: prepare, decide, write, pay');
+    assert.ok(/budgetState\.factionHeld = false/.test(win), 'M1: reset at the top of the txn callback');
+    assert.ok(/budgetState\.refused = null/.test(win));
     assert.ok(/factionHoldPatch/.test(win));
-    assert.ok(/if \(factionHeld\) \{/.test(win));
+    assert.ok(/if \(budgetState\.factionHeld\) \{/.test(win));
+    assert.ok(/if \(budgetState\.refused\) \{/.test(win), 'L2: refuse returns success:false, does not throw');
+    assert.ok(!/httpsError\('resource-exhausted'/.test(win));
     assert.ok(/releaseCipherWinReservation/.test(win));
     assert.ok(/Sats claims are paused for a moment/.test(win));
     const helper = src.slice(src.indexOf('async function releaseCipherWinReservation'), src.indexOf('const claimCipherWin = '));
@@ -513,21 +516,23 @@ test('cipher / faction wiring: reserve before the wallet, release only on a defi
     assert.ok(/status \|\| ''\) === 'paying'/.test(helper));
     const sats = src.slice(src.indexOf('const claimCipherSats = '), src.indexOf('const adminResolveCipherSatsClaim'));
     const sPre = sats.indexOf('monthlyBudget.prepare(db, Date.now())');
-    const sTx = sats.indexOf('monthlyBudget.reserveIn(t, db, budgetPre, budgetDoc, plan.amount)');
+    const sTx = sats.indexOf('monthlyBudget.reserveIn(t, db, budgetPre, budgetDoc, plan.amount, null, { releaseFirst: releaseFirst })');
     const sWrite = sats.indexOf('budgetPlan.write()');
     const sPay = src.indexOf('async function payCipherBalanceInvoice');
     assert.ok(sPre > 0 && sTx > sPre && sWrite > sTx);
     assert.ok(/sharedBudgetMonth: budgetPre.monthKey/.test(sats));
-    assert.ok(/denial = monthlyBudget.CAP_MESSAGE/.test(sats));
+    assert.ok(/denial = monthlyBudget.PRIZE_CAP_MESSAGE/.test(sats));
+    assert.ok(/denialCode = monthlyBudget.CAP_CODE/.test(sats));
+    assert.ok(/normalizeClaimState/.test(sats));
+    assert.ok(/releaseFirst/.test(sats));
+    assert.ok(/abandonMonth !== budgetPre.monthKey/.test(sats));
     // The wallet helper sits above claimCipherSats, so the reserve in the
     // claim body must still happen before that helper is called.
     assert.ok(sats.indexOf('payCipherBalanceInvoice(') > sWrite);
     const fin = src.slice(src.indexOf('async function finishCipherClaim'), src.indexOf('async function beginCipherPay'));
-    assert.ok(/outcome === 'paid'/.test(fin) && /outcome === 'hold'/.test(fin));
-    assert.ok(/monthlyBudget\.releaseIn/.test(fin));
-    const holdAt = fin.indexOf("if (outcome === 'hold') {");
-    const relAt = fin.indexOf('monthlyBudget.releaseIn');
-    assert.ok(relAt > holdAt, 'restore releases the month reservation; hold and paid do not');
+    assert.ok(/outcome === 'paid'/.test(fin) && /outcome !== 'hold'/.test(fin));
+    assert.ok(/restoreCipherClaim/.test(fin));
+    assert.ok(fin.indexOf('monthlyBudget.releaseIn') === -1, 'paid and hold do not release; restore does it in restoreCipherClaim');
     const admin = src.slice(src.indexOf('const adminResolveCipherSatsClaim = '), src.indexOf('module.exports'));
     assert.ok(/resolution === 'paid'/.test(admin));
     assert.ok(/monthlyBudget\.releaseIn/.test(admin));
@@ -537,6 +542,130 @@ test('cipher / faction wiring: reserve before the wallet, release only on a defi
     const rel = read('functions/src/cipherSatsRelease.js');
     assert.ok(/monthlyBudget\.releaseIn/.test(rel));
     assert.ok(!/per-player monthly|playerMonth|monthlyLimitPerPlayer/.test(src), 'M5: no per-player monthly cap');
+});
+
+
+test('M1: a retried faction hold that later fits reserves and does not return held', async function () {
+    const fake = makeDb({
+        ['payout_budget_monthly/' + MONTH]: { committedSats: 100000, otherSats: 0, cipherCaughtUp: true },
+        'cipher_wins/w1': { status: 'claimable', amount: 500, source: 'faction_race', adminApproved: true },
+    });
+    const state = { factionHeld: false, refused: null };
+    const pre = { monthKey: MONTH, seedSats: null, otherSats: 0, cipherCatchUpSats: 0 };
+    const winRef = fake.ref('cipher_wins/w1');
+    // First attempt: no room, would hold the pot.
+    await fake.db.runTransaction(async function (t) {
+        const snap = await t.get(budget.budgetRef(fake.db, MONTH));
+        const decided = budget.decideCipherWinBudget(state, t, fake.db, pre, snap, 500, true);
+        assert.strictEqual(decided.payout.action, 'hold');
+        assert.strictEqual(state.factionHeld, true);
+        t.update(winRef, budget.factionHoldPatch(MONTH));
+        // Discarded: Firestore retries and only the last attempt commits.
+        throw new Error('__retry__');
+    }).catch(function (e) {
+        if (!e || e.message !== '__retry__') throw e;
+    });
+    assert.strictEqual(fake.db.store['cipher_wins/w1'].status, 'claimable', 'first attempt must not commit');
+    assert.strictEqual(state.factionHeld, true, 'stale flag as it was after the failed attempt');
+    // Room opens (another reservation released). Second attempt must clear the flag.
+    fake.db.store['payout_budget_monthly/' + MONTH].committedSats = 0;
+    await fake.db.runTransaction(async function (t) {
+        const snap = await t.get(budget.budgetRef(fake.db, MONTH));
+        const decided = budget.decideCipherWinBudget(state, t, fake.db, pre, snap, 500, true);
+        assert.strictEqual(decided.payout.action, 'reserve');
+        assert.strictEqual(state.factionHeld, false);
+        assert.strictEqual(state.refused, null);
+        t.update(winRef, { status: 'paying', sharedBudgetMonth: MONTH });
+        decided.budgetPlan.write();
+    });
+    assert.strictEqual(fake.db.store['cipher_wins/w1'].status, 'paying');
+    assert.strictEqual(committed(fake), 500);
+    assert.strictEqual(state.factionHeld, false, 'caller must not return the hold payload');
+});
+
+test('M2: abandoning a stale reserved claim releases its month reservation before the new reserve', async function () {
+    const fake = makeDb({
+        ['payout_budget_monthly/' + MONTH]: { committedSats: 100000, otherSats: 0, cipherCaughtUp: true },
+        'cipher_sats_payouts/old1': { uid: 'u', amount: 200, status: 'reserved', sharedBudgetMonth: MONTH, claimId: 'old1' },
+    });
+    const pre = { monthKey: MONTH, seedSats: null, otherSats: 0, cipherCatchUpSats: 0 };
+    const without = budget.plan(100000, 200, 0);
+    assert.strictEqual(without.ok, false, 'cap is full if the abandoned 200 stays counted');
+    await fake.db.runTransaction(async function (t) {
+        const snap = await t.get(budget.budgetRef(fake.db, MONTH));
+        const oldSnap = await t.get(fake.ref('cipher_sats_payouts/old1'));
+        const old = oldSnap.data();
+        const decided = budget.reserveIn(t, fake.db, pre, snap, 200, null, { releaseFirst: old.amount });
+        assert.strictEqual(decided.ok, true, 'the abandoned 200 comes back before the cap check');
+        t.set(fake.ref('cipher_sats_payouts/old1'), { status: 'restored' }, { merge: true });
+        decided.write();
+    });
+    assert.strictEqual(committed(fake), 100000, 'old 200 out, new 200 in');
+    assert.strictEqual(fake.db.store['cipher_sats_payouts/old1'].status, 'restored');
+});
+
+test('M3: an existing pre-M2 month doc catches up cipher and faction payouts once, fail-closed', async function () {
+    const inDec = NOW - 3600000;
+    const rows = {
+        cipher_sats_payouts: [],
+        cipher_wins: [{ id: 'w1', data: { status: 'paid', amount: 1000, paidAtMs: inDec } }],
+        faucet_invoices: [],
+        sf_block_payouts: [],
+        sf_block_claims: [],
+    };
+    const listed = [];
+    async function listFn(db, name) {
+        listed.push(name);
+        return rows[name] || [];
+    }
+    const fake = makeDb({
+        ['payout_budget_monthly/' + MONTH]: { committedSats: 99900, otherSats: 0 },
+    });
+    const pre = await budget.prepare(fake.db, NOW, listFn);
+    assert.strictEqual(pre.cipherCatchUpSats, 1000);
+    assert.ok(listed.indexOf('cipher_wins') !== -1);
+    assert.ok(listed.indexOf('faucet_invoices') === -1, 'catch-up rereads only cipher / faction');
+    let reserved;
+    await fake.db.runTransaction(async function (t) {
+        const snap = await t.get(budget.budgetRef(fake.db, MONTH));
+        reserved = budget.reserveIn(t, fake.db, pre, snap, 200);
+        if (reserved.ok) reserved.write();
+    });
+    assert.strictEqual(reserved.ok, false, 'the pre-M2 1000 cipher win uses up the remaining 100');
+    assert.strictEqual(fake.db.store['payout_budget_monthly/' + MONTH].otherSats, 1000);
+    assert.strictEqual(fake.db.store['payout_budget_monthly/' + MONTH].cipherCaughtUp, true);
+    assert.strictEqual(committed(fake), 99900, 'a refused reserve still stamps the catch-up, not a new reservation');
+    listed.length = 0;
+    const again = await budget.prepare(fake.db, NOW, listFn);
+    assert.strictEqual(listed.length, 0, 'idempotent: no ledger read after the catch-up flag');
+    assert.strictEqual(again.cipherCatchUpSats, 0);
+    assert.strictEqual(again.otherSats, 1000);
+    const second = await fake.db.runTransaction(async function (t) {
+        const snap = await t.get(budget.budgetRef(fake.db, MONTH));
+        const d = budget.reserveIn(t, fake.db, again, snap, 200);
+        if (d.ok) d.write();
+        return d;
+    });
+    assert.strictEqual(second.ok, false, 'does not add the 1000 a second time');
+    assert.strictEqual(fake.db.store['payout_budget_monthly/' + MONTH].otherSats, 1000);
+    let threw = false;
+    try {
+        await budget.prepare(makeDb({
+            ['payout_budget_monthly/' + MONTH]: { committedSats: 100, otherSats: 0 },
+        }).db, NOW, async function () { throw new Error('UNAVAILABLE'); });
+    } catch (e) {
+        threw = e && e.message === 'UNAVAILABLE';
+    }
+    assert.ok(threw, 'a catch-up ledger error fails closed');
+});
+
+test('L3: a faction pot larger than the 100k cap stays held, even in a fresh month', function () {
+    const over = budget.plan(0, 100001, 0);
+    assert.strictEqual(over.ok, false);
+    const pot = budget.planCipherPayout(true, over);
+    assert.strictEqual(pot.action, 'hold');
+    const nextMonth = budget.plan(0, 100001, 0);
+    assert.strictEqual(budget.planCipherPayout(true, nextMonth).action, 'hold');
 });
 
 (async function main() {
