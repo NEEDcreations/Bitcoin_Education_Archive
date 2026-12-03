@@ -33,9 +33,17 @@ function getReferralCode() {
 }
 
 function getReferralLink() {
-    const code = getReferralCode();
-    if (!code) return '';
-    return window.location.origin + window.location.pathname + '?ref=' + code;
+    return inviteTaggedUrl('invite-card');
+}
+
+var INVITE_SHARE_TEXT = 'Come play Bitcoin Quest with me. Free quests, a few minutes a day.';
+var INVITE_SRC_ALLOWED = { 'invite-card': 1, 'invite-settings': 1, 'invite-share': 1 };
+
+function inviteTaggedUrl(place, code) {
+    var src = INVITE_SRC_ALLOWED[place] ? place : 'invite-card';
+    var c = code == null ? liveRefCode() : String(code || '');
+    if (!/^[A-Za-z0-9]{6,28}$/.test(c)) return 'https://bitcoineducation.quest';
+    return 'https://bitcoineducation.quest/?ref=' + encodeURIComponent(c) + '&src=' + encodeURIComponent(src);
 }
 
 function liveRefCode() {
@@ -168,7 +176,7 @@ function inviteSharePayload(link) {
     var url = String(link || '').trim() || shareHomeUrl();
     return {
         title: 'Bitcoin Quest',
-        text: "Learn Bitcoin with me. When you reach 2,140 XP (Scholar exam points don't count), we both see it right away. 50 Orange Tickets unlock after your account is 7 days old and passes checks.",
+        text: 'Come play Bitcoin Quest with me. Free quests, a few minutes a day.',
         url: url
     };
 }
@@ -418,18 +426,13 @@ function renderReferralSection() {
 
     return '<div id="inviteSettingsBlock" style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px;">' +
         '<div style="font-size:0.75rem;color:var(--text-faint);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">Invite friends</div>' +
-        '<p id="inviteSettingsEarn" style="color:var(--text-muted);font-size:0.8rem;line-height:1.5;margin:0 0 12px;">When a friend you invite reaches 2,140 XP (Scholar exam points don\'t count), both of you see it right away. Tickets unlock after their account is 7 days old and passes the usual checks.</p>' +
-        '<p id="inviteSettingsLink" style="margin:0 0 12px;padding:10px 12px;background:var(--input-bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:0.8rem;font-family:monospace;word-break:break-all;"></p>' +
-        '<button type="button" onclick="openInviteFriends(true)" style="padding:8px 14px;background:var(--accent);color:#fff;border:none;border-radius:8px;font-size:0.85rem;font-weight:800;cursor:pointer;font-family:inherit;">Invite friends</button>' +
-        '<div id="referralStats" style="color:var(--text-muted);font-size:0.8rem;margin-top:10px;"></div>' +
+        '<button type="button" id="inviteSettingsOpen" onclick="openInviteFriends(true)" style="padding:8px 14px;background:var(--accent);color:#fff;border:none;border-radius:8px;font-size:0.85rem;font-weight:800;cursor:pointer;font-family:inherit;">Open Invite card</button>' +
         '</div>';
 }
 
 function copyReferralLink() {
-    var link = getReferralLink();
-    var el = document.getElementById('inviteSettingsLink');
-    if (el && el.textContent) link = el.textContent;
-    if (!link) return;
+    var link = inviteTaggedUrl('invite-card');
+    if (!link || link === 'https://bitcoineducation.quest') return;
     if (_copyTextNow(link) && typeof showToast === 'function') showToast('Referral link copied!');
     if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(link).catch(function() {});
@@ -438,12 +441,8 @@ function copyReferralLink() {
 
 // ---- Load and display referral stats async ----
 async function loadReferralStatsUI() {
-    var linkEl = document.getElementById('inviteSettingsLink');
-    if (linkEl) linkEl.textContent = getReferralLink();
-    var el = document.getElementById('referralStats');
-    if (!el) return;
-    var stats = await getReferralStats();
-    el.textContent = _inviteCountLine(stats);
+    // Settings is a shortcut to the home Invite card only. Counts and the
+    // link live on that card.
 }
 
 // ---- Initialize tickets system ----
@@ -645,10 +644,11 @@ function _inviteCountLine(stats) {
         : (stats && typeof stats.maxiReached === 'number' ? stats.maxiReached : 0);
     var qualifies = stats && typeof stats.qualifies === 'number' ? stats.qualifies : 0;
     var joinedBefore = stats && typeof stats.joinedBefore === 'number' ? stats.joinedBefore : 0;
-    if (!invited && !reached && !qualifies && !joinedBefore) return 'No invites yet.';
-    var invitedLabel = invited === 1 ? '1 friend invited' : invited + ' friends invited';
-    var qualifyText = qualifies === 1 ? '1 qualifies' : qualifies + ' qualify';
-    var line = invitedLabel + ' · ' + (reached === 1 ? '1 reached' : reached + ' reached') + ' 2,140 XP, ' + qualifyText;
+    if (!invited && !reached && !qualifies && !joinedBefore) return 'No invites yet. Share your link to start.';
+    var invitedLabel = invited === 1 ? '1 friend joined' : invited + ' friends joined';
+    var reachedLabel = reached === 1 ? '1 reached 2,140 XP' : reached + ' reached 2,140 XP';
+    var ticketsLabel = qualifies === 1 ? '1 got tickets' : qualifies + ' got tickets';
+    var line = invitedLabel + ' · ' + reachedLabel + ' · ' + ticketsLabel;
     if (joinedBefore > 0) {
         line += ' (' + (joinedBefore === 1 ? '1 joined before using your code' : joinedBefore + ' joined before using your code') + ')';
     }
@@ -657,7 +657,7 @@ function _inviteCountLine(stats) {
 
 function _fillInviteCard() {
     var linkEl = document.getElementById('inviteLink');
-    if (linkEl) linkEl.textContent = getReferralLink();
+    if (linkEl) linkEl.textContent = inviteTaggedUrl('invite-card');
     var share = document.getElementById('inviteShare');
     if (share) share.hidden = !navigator.share;
     var copyBtn = document.getElementById('inviteCopy');
@@ -958,10 +958,9 @@ function toggleInviteHow() {
 }
 
 function copyInviteLink() {
-    var linkEl = document.getElementById('inviteLink');
     var btn = document.getElementById('inviteCopy');
-    var text = (linkEl && linkEl.textContent) || getReferralLink();
-    if (!text) return;
+    var text = inviteTaggedUrl('invite-card');
+    if (!text || text === 'https://bitcoineducation.quest') return;
     function mark() {
         if (!btn) return;
         btn.textContent = 'Copied!';
@@ -982,8 +981,7 @@ function copyInviteLink() {
 }
 
 function shareInviteLink() {
-    var linkEl = document.getElementById('inviteLink');
-    var link = (linkEl && linkEl.textContent) || getReferralLink();
+    var link = inviteTaggedUrl('invite-share');
     if (!navigator.share) return;
     navigator.share(inviteSharePayload(link)).catch(function() {});
 }
@@ -998,6 +996,8 @@ function inviteGuestSignup() {
 
 if (typeof window !== 'undefined') {
     captureReferralCode();
+    window.inviteTaggedUrl = inviteTaggedUrl;
+    window.INVITE_SHARE_TEXT = INVITE_SHARE_TEXT;
     window.openInviteFriends = openInviteFriends;
     window.minimizeInviteCard = minimizeInviteCard;
     window.expandInviteCard = expandInviteCard;
