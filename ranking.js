@@ -1213,6 +1213,8 @@ function initRanking() {
                         redirectResultPromise.then(function(redirectUser) {
                             if (redirectUser) { clearTimeout(_redirectTimeout); return; }
                         });
+                    } else if (ignoreAnonymousOverwrite(user)) {
+                        maybeRestoreRealSession();
                     } else {
                         hydrateAnonymousUser(user.uid);
                     }
@@ -1259,10 +1261,18 @@ function initRanking() {
                     return;
                 }
                 if (user.isAnonymous) {
+                    if (ignoreAnonymousOverwrite(user)) {
+                        maybeRestoreRealSession();
+                        return;
+                    }
                     clearAuthDisplay();
                     if (typeof stashGuestLink === 'function') stashGuestLink();
                     hydrateAnonymousUser(user.uid);
                 } else {
+                    if (typeof markRealSignInStarted === 'function') markRealSignInStarted();
+                    if (typeof clearPendingRealAuth === 'function') {
+                        setTimeout(function () { if (auth && auth.currentUser && auth.currentUser.isAnonymous === false) clearPendingRealAuth(); }, 8000);
+                    }
                     loadUser(user.uid);
                 }
             } else {
@@ -1291,6 +1301,7 @@ function initRanking() {
 
 // Handle email magic link return
 async function handleEmailSignIn() {
+    if (typeof markRealSignInStarted === 'function') markRealSignInStarted({ kind: 'emailLink' });
     // Save the full URL before any modifications - needed for signInWithEmailLink
     var _signInUrl = window.location.href;
     if (isAccountLinkHref(_signInUrl)) window._accountLinkHold = true;
@@ -1441,31 +1452,55 @@ function anonymousSignInBlockedNow() {
 }
 
 // A boot signInAnonymously() that was already in flight can finish after a
-// real sign-in and replace that user with a guest. Throwing from
-// beforeAuthStateChanged rejects the guest update and keeps the real user.
+// real sign-in and replace that user with a guest. Compat 9.23.0 has no
+// beforeAuthStateChanged, so auth-anon-guard.js (loaded with auth-boot)
+// sets a real-sign-in flag, skips or ignores the guest result, and restores
+// the real session if it was replaced. Prefer prevent over repair.
 function shouldBlockAnonymousAuth(currentUser, incomingUser) {
-    // Used by tests/test-anon-overwrite-guard.js via source extract.
-
+    if (typeof window !== 'undefined' && window.shouldBlockAnonymousAuth && window.shouldBlockAnonymousAuth !== shouldBlockAnonymousAuth) {
+        return window.shouldBlockAnonymousAuth(currentUser, incomingUser);
+    }
     return !!(currentUser && currentUser.isAnonymous === false && incomingUser && incomingUser.isAnonymous);
 }
 
-function installAnonymousOverwriteGuard(authObj) {
-    if (!authObj || typeof authObj.beforeAuthStateChanged !== 'function' || authObj._bqAnonOverwriteGuard) return;
-    authObj._bqAnonOverwriteGuard = true;
-    authObj.beforeAuthStateChanged(function (user) {
-        if (shouldBlockAnonymousAuth(authObj.currentUser, user)) {
-            throw new Error('blocked-anonymous-overwrite');
+// Do not redeclare installAnonymousOverwriteGuard: auth-anon-guard.js provides
+// the 9.23-compat installer. A function declaration here would overwrite it.
+if (typeof installAnonymousOverwriteGuard !== 'function') {
+    installAnonymousOverwriteGuard = function (authObj) {
+        if (!authObj || authObj._bqAnonOverwriteGuard) return;
+        authObj._bqAnonOverwriteGuard = true;
+        if (typeof authObj.beforeAuthStateChanged === 'function') {
+            authObj.beforeAuthStateChanged(function (user) {
+                if (shouldBlockAnonymousAuth(authObj.currentUser, user)) {
+                    throw new Error('blocked-anonymous-overwrite');
+                }
+            });
         }
-    });
+    };
 }
 
 function startAnonymousSession() {
     if (anonymousSignInBlockedNow()) return;
-    if (typeof auth === 'undefined' || !auth || auth.currentUser) return;
+    if (typeof auth === 'undefined' || !auth) return;
+    if (typeof shouldSkipAnonymousSignIn === 'function' && shouldSkipAnonymousSignIn(auth)) return;
+    if (auth.currentUser && auth.currentUser.isAnonymous === false) return;
+    if (auth.currentUser) return;
     auth.signInAnonymously().then(function () {}).catch(function (err) {
-        if (err && err.message === 'blocked-anonymous-overwrite') return;
+        if (err && (err.message === 'blocked-anonymous-overwrite' || err.code === 'bq/blocked-anonymous-overwrite')) return;
         console.warn('[Auth] anonymous sign-in', err && (err.message || err));
     });
+}
+
+function ignoreAnonymousOverwrite(user) {
+    if (!user || !user.isAnonymous) return false;
+    if (typeof realSignInStartedNow === 'function' && realSignInStartedNow(auth)) return true;
+    if (typeof shouldBlockAnonymousAuth === 'function' && shouldBlockAnonymousAuth(auth && auth.currentUser, user)) return true;
+    return false;
+}
+
+function maybeRestoreRealSession() {
+    if (typeof restoreRealSession === 'function') return restoreRealSession(auth);
+    return Promise.resolve();
 }
 
 // ACCOUNT_LINK_PLAN_START
@@ -2304,6 +2339,7 @@ function surfaceMfaRequired(err) {
 }
 
 async function finishEmailSignIn(email, _signInUrl) {
+    if (typeof markRealSignInStarted === 'function') markRealSignInStarted({ kind: 'emailLink', email: email, link: _signInUrl });
     if (email) window._mfaRecoveryEmail = email;
     if (!email) {
         showToast('⚠️ Could not determine your email. Please sign in again from the app.');
@@ -2578,6 +2614,7 @@ function clearGoogleOneTapChrome() {
 var _googleCredentialBusy = false;
 
 async function applyGoogleIdToken(idToken) {
+    if (typeof markRealSignInStarted === 'function') markRealSignInStarted({ kind: 'google' });
     if (!idToken || typeof idToken !== 'string') throw new Error('No credential received');
     if (_googleCredentialBusy) return null;
     _googleCredentialBusy = true;
@@ -2743,6 +2780,7 @@ function installGoogleSignInButton() {
 }
 
 window.signInWithGoogle = async function() {
+    if (typeof markRealSignInStarted === 'function') markRealSignInStarted({ kind: 'google' });
     window._captureSignupFormState();
     if (isInAppBrowser()) {
         await signInWithProvider(new firebase.auth.GoogleAuthProvider());
