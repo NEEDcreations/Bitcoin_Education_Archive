@@ -639,7 +639,7 @@ test('client shows the server amount and does not render user text', function ()
     assert.ok(!html.includes('global-chat.js?v=20261023_v2342'));
     assert.ok(!html.includes('global-chat.js?v=20261023_v2341'));
     assert.ok(!html.includes('global-chat.js?v=20261023_v2333'));
-    assert.strictEqual(html.includes('global-chat.js?v=20261209_v2792'), false);
+    assert.strictEqual(html.includes('global-chat.js?v=20261023_v2333'), false);
     assert.ok(!html.includes('global-chat.js?v=20261023_v2333'));
     assert.ok(!html.includes('global-chat.js?v=20261022_v2272'));
     assert.ok(!html.includes('global-chat.js?v=20261022_v2269'));
