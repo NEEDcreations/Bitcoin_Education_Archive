@@ -205,7 +205,7 @@
         steps.push({ id: 'apps', title: 'Mini apps you can explore', body: core.appsBody(ctx.apps), stops: appStops });
 
         var helpStops = [
-            { first: ['#mobileSearchBtn', '#desktopSearchBtn'], prep: 'home', caption: '1. Search' },
+            { first: ['#headerSearchBtn', '#mobileSearchBtn', '#desktopSearchBtn', '#searchInput'], prep: 'home', caption: '1. Search' },
             { first: ['#nacho-avatar', '#nacho-toggle', '#nacho-container'], prep: 'home', caption: '2. Ask Nacho' }
         ];
         if (ctx.chat) helpStops.push({ first: ['#chatOverlayBtn'], prep: 'home', caption: '3. Global Chat' });

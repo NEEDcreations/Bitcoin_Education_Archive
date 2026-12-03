@@ -191,7 +191,7 @@ test('Need help? names search, Nacho, then Global Chat, and drops chat where the
     assert.strictEqual(withChat.stops.length, 3);
     assert.deepStrictEqual(withChat.stops.map(function (s) { return s.caption; }), ['1. Search', '2. Ask Nacho', '3. Global Chat']);
     assert.ok(withChat.body.indexOf('Global Chat') !== -1);
-    assert.deepStrictEqual(withChat.stops[0].first, ['#mobileSearchBtn', '#desktopSearchBtn']);
+    assert.deepStrictEqual(withChat.stops[0].first, ['#headerSearchBtn', '#mobileSearchBtn', '#desktopSearchBtn', '#searchInput']);
     assert.deepStrictEqual(withChat.stops[2].first, ['#chatOverlayBtn']);
     const noChat = byId(steps({ chat: false }), 'help');
     assert.strictEqual(noChat.stops.length, 2);
