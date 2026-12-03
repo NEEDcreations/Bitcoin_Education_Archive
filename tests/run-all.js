@@ -238,6 +238,7 @@ const TESTS = [
     { name: 'Kids account flags', file: 'test-kids-account.js' },
     { name: 'Guest onboarding', file: 'test-onboarding-guest-1120.js' },
     { name: 'New-user fixes (Week 1)', file: 'test-onboarding-w1-1125.js' },
+    { name: 'Guided tour for new players', file: 'test-guided-tour.js' },
     { name: 'Username repick', file: 'test-username-repick.js' },
     { name: 'Favor display name', file: 'test-favor-display-name.js' },
     { name: 'Username spaces', file: 'test-username-spaces.js' },
