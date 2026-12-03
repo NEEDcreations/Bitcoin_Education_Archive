@@ -392,7 +392,7 @@ async function main(argv, hooks) {
     const input = loadInput(args.input);
     const currentDay = args.currentDay || input.currentDay;
     if (!currentDay) throw new Error('missing current day');
-    const plans = restore.planRecords(input.snapshotUsers, input.currentUsers, currentDay);
+    const plans = restore.planRecords(input.snapshotUsers, input.currentUsers, currentDay, { outageEndUsers: input.outageEndUsers || null });
     const mode = restore.applyAllowed(args) ? 'apply' : 'dry-run';
     let db;
     if (mode === 'apply') {

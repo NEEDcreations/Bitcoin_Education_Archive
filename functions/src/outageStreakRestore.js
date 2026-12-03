@@ -10,6 +10,7 @@ const SNAPSHOT_DAY = '2026-11-18';
 const UNBROKEN_VISIT = '2026-11-19';
 const WINDOW_START = '2026-12-03';
 const WINDOW_END = '2026-12-31';
+const OUTAGE_LAST_DAY = '2026-12-02';
 // End of the Dec 31 ET reward day (5 AM UTC on Jan 1).
 const EXPIRE_AT_MS = Date.parse('2027-01-01T05:00:00.000Z');
 // Accounts created on or after Nov 19, 00:00 ET do not qualify.
@@ -97,14 +98,49 @@ function qualifierExpired(qualifier, nowMs) {
     return (Number(nowMs) || Date.now()) >= exp;
 }
 
-function snapshotRestoredStreak(snapshotUser) {
+// Strict snapshot rule: lastVisit is Nov 18 or Nov 19, or Nov 17 with a freeze.
+function snapshotVisitAllowed(snapshotUser) {
     const visit = lastVisitKey(snapshotUser);
-    if (visit !== SNAPSHOT_DAY && visit !== UNBROKEN_VISIT) return 0;
+    if (visit === SNAPSHOT_DAY || visit === UNBROKEN_VISIT) return true;
+    if (visit === '2026-11-17' && whole(snapshotUser && snapshotUser.streakFreezes) > 0) return true;
+    return false;
+}
+
+function snapshotRestoredStreak(snapshotUser) {
+    if (!snapshotVisitAllowed(snapshotUser)) return 0;
     const stored = whole(snapshotUser && snapshotUser.streak);
     if (stored < MIN_STREAK) return 0;
+    const visit = lastVisitKey(snapshotUser);
     if (visit === UNBROKEN_VISIT) return stored;
     if (currentStreak(snapshotUser, SNAPSHOT_DAY) < MIN_STREAK) return 0;
     return stored;
+}
+
+// Skip accounts that kept the snapshot streak going with a check-in on or
+// after Nov 19 (they got through the start of the outage, then later lapsed).
+// A later lastVisit with a short stored streak is a return after a break, not
+// a survived-outage skip. lastVisit is the recorded check-in on the user doc.
+function recordedVisitKey(user) {
+    return lastVisitKey(user);
+}
+
+function continuedThroughOutageStart(snapshotUser, user) {
+    if (!user) return false;
+    const restored = snapshotRestoredStreak(snapshotUser);
+    if (restored < MIN_STREAK) return false;
+    const visit = recordedVisitKey(user);
+    const snapVisit = lastVisitKey(snapshotUser);
+    // A check-in on or after Nov 19, after the snapshot's last counted day,
+    // that still holds at least the snapshot streak: they got through the
+    // start of the outage and only later lapsed.
+    if (!visit || visit < UNBROKEN_VISIT) return false;
+    if (!snapVisit || visit <= snapVisit) return false;
+    return whole(user.streak) >= restored;
+}
+
+function survivedOutage(snapshotUser, currentUser, outageEndUser) {
+    return continuedThroughOutageStart(snapshotUser, currentUser)
+        || continuedThroughOutageStart(snapshotUser, outageEndUser);
 }
 
 function createdBeforeCutoff(user) {
@@ -131,10 +167,12 @@ function alreadyRestored(currentUser) {
     return !!(currentUser && stampMillis(currentUser[RESTORED_AT_FIELD]));
 }
 
-// Strict rule: snapshot lastVisit must be Nov 18 or Nov 19.
+// Strict rule: snapshot lastVisit must be Nov 18 or Nov 19, or Nov 17 with a freeze.
 // lastVisit of Nov 19 is unbroken; outage days are not added.
 // Skip deleted (no current record), already-restored, still-unbroken,
-// and anyone whose effective current streak is already >= the restored value.
+// anyone who continued the snapshot streak through a check-in on or after
+// Nov 19 (survived the outage, then later lapsed), and anyone whose
+// effective current streak is already >= the restored value.
 function classifyPair(snapshotUser, currentUser, currentDayKey, opts) {
     const options = opts || {};
     if (!snapshotUser) return { action: 'skip', reason: 'no-snapshot' };
@@ -147,8 +185,7 @@ function classifyPair(snapshotUser, currentUser, currentDayKey, opts) {
         }
         return { action: 'skip', reason: 'created-on-or-after-cutoff' };
     }
-    const visit = lastVisitKey(snapshotUser);
-    if (visit !== SNAPSHOT_DAY && visit !== UNBROKEN_VISIT) {
+    if (!snapshotVisitAllowed(snapshotUser)) {
         return { action: 'skip', reason: 'missed-before-outage' };
     }
     const restored = snapshotRestoredStreak(snapshotUser);
@@ -162,6 +199,9 @@ function classifyPair(snapshotUser, currentUser, currentDayKey, opts) {
     }
     const live = currentStreak(currentUser, currentDayKey);
     if (live >= restored) return { action: 'skip', reason: 'current-already-longer' };
+    if (survivedOutage(snapshotUser, currentUser, options.outageEndUser)) {
+        return { action: 'skip', reason: 'survived-outage' };
+    }
     const currentAlive = live > 0;
     return {
         action: 'qualify',
@@ -463,6 +503,7 @@ function emptyTotals() {
         skippedMissedBefore: 0,
         skippedLonger: 0,
         skippedUnbroken: 0,
+        skippedSurvivedOutage: 0,
         skippedOther: 0,
         wouldWriteQualifiers: 0,
         wouldWriteStreaks: 0,
@@ -473,7 +514,9 @@ function emptyTotals() {
     };
 }
 
-function planRecords(snapshotUsers, currentUsers, currentDayKey) {
+function planRecords(snapshotUsers, currentUsers, currentDayKey, opts) {
+    const options = opts || {};
+    const outageEndUsers = options.outageEndUsers || null;
     const totals = emptyTotals();
     const qualified = [];
     const ids = Object.keys(snapshotUsers || {});
@@ -483,12 +526,16 @@ function planRecords(snapshotUsers, currentUsers, currentDayKey) {
         const current = Object.prototype.hasOwnProperty.call(currentUsers || {}, id)
             ? currentUsers[id]
             : null;
-        const verdict = classifyPair(snap, current, currentDayKey);
+        const outageEndUser = outageEndUsers && Object.prototype.hasOwnProperty.call(outageEndUsers, id)
+            ? outageEndUsers[id]
+            : null;
+        const verdict = classifyPair(snap, current, currentDayKey, { outageEndUser: outageEndUser });
         if (verdict.action !== 'qualify') {
             if (verdict.reason === 'deleted') totals.skippedDeleted++;
             else if (verdict.reason === 'missed-before-outage') totals.skippedMissedBefore++;
             else if (verdict.reason === 'current-already-longer') totals.skippedLonger++;
             else if (verdict.reason === 'still-unbroken') totals.skippedUnbroken++;
+            else if (verdict.reason === 'survived-outage') totals.skippedSurvivedOutage++;
             else totals.skippedOther++;
             return;
         }
@@ -580,6 +627,7 @@ function totalsForLog(totals, mode) {
         skippedMissedBefore: totals.skippedMissedBefore,
         skippedLonger: totals.skippedLonger,
         skippedUnbroken: totals.skippedUnbroken,
+        skippedSurvivedOutage: totals.skippedSurvivedOutage,
         skippedOther: totals.skippedOther,
         wouldWriteQualifiers: totals.wouldWriteQualifiers,
         wouldWriteStreaks: totals.wouldWriteStreaks,
@@ -595,6 +643,7 @@ module.exports = {
     UNBROKEN_VISIT: UNBROKEN_VISIT,
     WINDOW_START: WINDOW_START,
     WINDOW_END: WINDOW_END,
+    OUTAGE_LAST_DAY: OUTAGE_LAST_DAY,
     EXPIRE_AT_MS: EXPIRE_AT_MS,
     CREATED_CUTOFF_MS: CREATED_CUTOFF_MS,
     MIN_STREAK: MIN_STREAK,
@@ -607,7 +656,9 @@ module.exports = {
     createdMs: createdMs,
     inRestoreWindow: inRestoreWindow,
     qualifierExpired: qualifierExpired,
+    snapshotVisitAllowed: snapshotVisitAllowed,
     snapshotRestoredStreak: snapshotRestoredStreak,
+    survivedOutage: survivedOutage,
     classifyPair: classifyPair,
     assertPatchSafe: assertPatchSafe,
     restoreCountPatch: restoreCountPatch,

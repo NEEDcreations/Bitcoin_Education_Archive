@@ -64,7 +64,7 @@ function cur(extra) {
 const queue = [];
 function add(name, fn) { queue.push(test(name, fn)); }
 
-add('strict rule qualifies lastVisit Nov 18 or Nov 19 and rejects a miss before the window', function () {
+add('strict rule qualifies lastVisit Nov 18 or Nov 19, or Nov 17 with a freeze, and rejects a miss before the window', function () {
     const ok18 = restore.classifyPair(snap(), cur(), CURRENT_DAY);
     assert.strictEqual(ok18.action, 'qualify');
     assert.strictEqual(ok18.restoredStreak, 4);
@@ -73,14 +73,50 @@ add('strict rule qualifies lastVisit Nov 18 or Nov 19 and rejects a miss before 
     assert.strictEqual(ok19.action, 'qualify');
     assert.strictEqual(ok19.restoredStreak, 80);
 
-    const missed = restore.classifyPair(snap({ lastVisit: '2026-11-17', streak: 5, streakFreezes: 1 }), cur(), CURRENT_DAY);
-    assert.strictEqual(missed.action, 'skip');
-    assert.strictEqual(missed.reason, 'missed-before-outage');
+    const freeze17 = restore.classifyPair(snap({ lastVisit: '2026-11-17', streak: 5, streakFreezes: 1 }), cur(), CURRENT_DAY);
+    assert.strictEqual(freeze17.action, 'qualify');
+    assert.strictEqual(freeze17.restoredStreak, 5);
+
+    const missedNoFreeze = restore.classifyPair(snap({ lastVisit: '2026-11-17', streak: 5, streakFreezes: 0 }), cur(), CURRENT_DAY);
+    assert.strictEqual(missedNoFreeze.action, 'skip');
+    assert.strictEqual(missedNoFreeze.reason, 'missed-before-outage');
+
+    const missed16 = restore.classifyPair(snap({ lastVisit: '2026-11-16', streak: 5, streakFreezes: 1 }), cur(), CURRENT_DAY);
+    assert.strictEqual(missed16.action, 'skip');
+    assert.strictEqual(missed16.reason, 'missed-before-outage');
 });
 
 add('Nov 19 lastVisit counts as unbroken and does not subtract a day', function () {
     assert.strictEqual(restore.snapshotRestoredStreak(snap({ lastVisit: '2026-11-19', streak: 12 })), 12);
 });
+
+add('skip accounts that continued the snapshot streak through a check-in on or after Nov 19', function () {
+    const continued = restore.classifyPair(
+        snap({ lastVisit: '2026-11-19', streak: 222 }),
+        cur({ streak: 224, lastVisit: '2026-11-21', bestStreak: 224, streakFreezes: 29 }),
+        '2026-12-03'
+    );
+    assert.strictEqual(continued.action, 'skip');
+    assert.strictEqual(continued.reason, 'survived-outage');
+
+    const oneMoreDay = restore.classifyPair(
+        snap({ lastVisit: '2026-11-18', streak: 10, streakFreezes: 4 }),
+        cur({ streak: 11, lastVisit: '2026-11-19', bestStreak: 11, streakFreezes: 4 }),
+        '2026-12-03'
+    );
+    assert.strictEqual(oneMoreDay.action, 'skip');
+    assert.strictEqual(oneMoreDay.reason, 'survived-outage');
+
+    // Broke, then returned with a short new streak: still qualifies.
+    const returned = restore.classifyPair(
+        snap({ lastVisit: '2026-11-18', streak: 80 }),
+        cur({ streak: 2, lastVisit: '2026-11-29', bestStreak: 80 }),
+        '2026-12-03'
+    );
+    assert.strictEqual(returned.action, 'qualify');
+    assert.strictEqual(returned.restoredStreak, 80);
+});
+
 
 add('skip-if-longer does not shorten a rebuilt streak', function () {
     const verdict = restore.classifyPair(
@@ -234,7 +270,9 @@ add('planRecords uses the strict rule and reports totals only', function () {
     const snapshotUsers = {
         'ok-a': snap({ streak: 4, lastVisit: '2026-11-18' }),
         'ok-b': snap({ streak: 80, lastVisit: '2026-11-19', bestStreak: 80 }),
-        'missed': snap({ streak: 5, lastVisit: '2026-11-17', streakFreezes: 1 }),
+        'missed': snap({ streak: 5, lastVisit: '2026-11-16', streakFreezes: 1 }),
+        'freeze17': snap({ streak: 5, lastVisit: '2026-11-17', streakFreezes: 1 }),
+        'survived': snap({ streak: 10, lastVisit: '2026-11-18' }),
         'gone': snap({ streak: 6, lastVisit: '2026-11-18' }),
         'longer': snap({ streak: 3, lastVisit: '2026-11-18' }),
         'unbroken': snap({ streak: 4, lastVisit: '2026-11-19' })
@@ -243,16 +281,19 @@ add('planRecords uses the strict rule and reports totals only', function () {
         'ok-a': cur({ streak: 1, lastVisit: '2026-12-01', bestStreak: 4 }),
         'ok-b': cur({ streak: 2, lastVisit: '2026-12-01', bestStreak: 80 }),
         'missed': cur({ streak: 1, lastVisit: '2026-12-01' }),
+        'freeze17': cur({ streak: 1, lastVisit: '2026-12-01' }),
+        'survived': cur({ streak: 11, lastVisit: '2026-11-19', bestStreak: 11 }),
         'longer': cur({ streak: 10, lastVisit: '2026-12-02', bestStreak: 10 }),
         'unbroken': cur({ streak: 17, lastVisit: '2026-12-02', bestStreak: 17 })
     };
     const planned = restore.planRecords(snapshotUsers, currentUsers, CURRENT_DAY);
-    assert.strictEqual(planned.totals.qualified, 2);
+    assert.strictEqual(planned.totals.qualified, 3);
     assert.strictEqual(planned.totals.skippedMissedBefore, 1);
     assert.strictEqual(planned.totals.skippedDeleted, 1);
     assert.strictEqual(planned.totals.skippedLonger, 1);
     assert.strictEqual(planned.totals.skippedUnbroken, 1);
-    assert.strictEqual(planned.totals.totalRestoredDays, 84);
+    assert.strictEqual(planned.totals.skippedSurvivedOutage, 1);
+    assert.strictEqual(planned.totals.totalRestoredDays, 89);
     const log = JSON.stringify(restore.totalsForLog(planned.totals, 'dry-run'));
     assert.ok(log.indexOf('ok-a') === -1);
     assert.ok(log.indexOf('ok-b') === -1);
