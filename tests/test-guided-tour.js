@@ -566,7 +566,7 @@ test('new player: the tour walks every step with Next, reveals Today, and ends w
     assert.ok(env.calls.indexOf('toggleMobileLearnMenu') !== -1);
 });
 
-test('Back goes to the previous screen, and Back to the reveal step blurs Today again', () => {
+test('Back goes to the previous screen, and a reveal stays one-way', () => {
     const env = makeEnv();
     const tour = loadTour(env);
     tour.markPending();
@@ -576,9 +576,30 @@ test('Back goes to the previous screen, and Back to the reveal step blurs Today 
     assert.ok(!env.today.classList.contains('bq-tour-blur'));
     clickText(env, 'Back');
     assert.strictEqual(title(env), 'Your daily tasks, when you want them');
-    assert.ok(env.today.classList.contains('bq-tour-blur'));
+    assert.ok(!env.today.classList.contains('bq-tour-blur'), 'Today stays unblurred after Back');
+    assert.strictEqual(JSON.parse(env.store.getItem('btc_tour_state')).r, 1);
     clickText(env, 'Back');
     assert.strictEqual(title(env), 'Earn XP, then bitcoin');
+    assert.ok(!env.today.classList.contains('bq-tour-blur'));
+    assert.strictEqual(JSON.parse(env.store.getItem('btc_tour_state')).r, 1);
+});
+
+test('skip after Back to the reveal step keeps Today unblurred', () => {
+    const env = makeEnv();
+    const tour = loadTour(env);
+    tour.markPending();
+    tour.start({ auto: true });
+    clickText(env, 'Next');
+    clickText(env, 'Next');
+    clickText(env, 'Back');
+    assert.strictEqual(title(env), 'Your daily tasks, when you want them');
+    clickText(env, 'Skip');
+    assert.strictEqual(tour.isRunning(), false);
+    const s = JSON.parse(env.store.getItem('btc_tour_state'));
+    assert.strictEqual(s.how, 'skip');
+    assert.strictEqual(s.r, 1);
+    assert.ok(!env.doc.documentElement.classList.contains('bq-tour-pending'), 'extras come back');
+    assert.ok(!env.today.classList.contains('bq-tour-blur'), 'already-seen tiles stay visible');
 });
 
 test('skip at any step ends the tour, shows the extras, and keeps the blur until tasks were revealed', () => {

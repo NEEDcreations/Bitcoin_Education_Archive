@@ -530,8 +530,9 @@
             closeOverlays();
             goHome();
         }
-        if (stop.blur && ui && !ui.replay) {
-            revealed = false;
+        // Reveal is one-way: Back can return to this step's card, but once
+        // the player has seen the tiles, Today stays unblurred and r stays 1.
+        if (stop.blur && ui && !ui.replay && !revealed) {
             applyBlur();
         }
         if (stop.reveal) revealTasks();
