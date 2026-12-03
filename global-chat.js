@@ -713,7 +713,9 @@ function renderChatMessages(msgs) {
         } else {
             nameHtml = esc(m.name || 'Anon');
         }
-        var _coreTitle = (!isNacho && m.hasCoreContributor) ? ' <span title="Core Contributor — BIP Breakthrough" style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:8px;font-size:0.62rem;font-weight:700;background:rgba(247,147,26,0.18);border:1px solid rgba(247,147,26,0.35);color:#f97316;vertical-align:middle;">🔧 Core Contributor</span>' : '';
+        var _coreTitle = (!isNacho && typeof window._idBadgeSlotHtml === 'function')
+            ? window._idBadgeSlotHtml(m.uid, { hasCoreContributor: !!m.hasCoreContributor })
+            : ((!isNacho && m.hasCoreContributor) ? ' <span title="Core Contributor — BIP Breakthrough" style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:8px;font-size:0.62rem;font-weight:700;background:rgba(247,147,26,0.18);border:1px solid rgba(247,147,26,0.35);color:#f97316;vertical-align:middle;">🔧 Core Contributor</span>' : '');
         _coreTitle += (!isNacho && m.hasFactionChampion) ? (function(){ var _fl = ({'🐝👑':'Hive Mind Champion','🦡👑':"Honey Badger Don't Care Champion",'🐝🛡️':'Still Buzzing','🦡🛡️':"Badger Don't Quit"})[m.factionRaceFlair]; return _fl ? ' <span title="Faction race" style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:8px;font-size:0.62rem;font-weight:700;background:linear-gradient(90deg,rgba(234,179,8,0.25),rgba(250,204,21,0.15));border:1px solid rgba(234,179,8,0.5);color:#eab308;vertical-align:middle;">' + esc(m.factionRaceFlair + ' ' + _fl) + '</span>' : null; })() || ' <span title="Faction race champion" style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:8px;font-size:0.62rem;font-weight:700;background:linear-gradient(90deg,rgba(234,179,8,0.25),rgba(250,204,21,0.15));border:1px solid rgba(234,179,8,0.5);color:#eab308;vertical-align:middle;">👑 Race Champion</span>' : '';
         html += '<span style="' + nameStyle + '"' + nameClick + '>' + _nachoSkinAvatar + _chatFlairPrefix + (m.source === 'telegram' ? '📱 ' : '') + nameHtml + _coreTitle + (m.userTag ? ' <span style="font-weight:400;color:var(--text-faint);font-size:0.65rem;">' + esc(m.userTag) + '</span>' : '') + '</span>';
         html += '<span style="font-size:0.6rem;color:var(--text-faint);">' + timeAgo(m.ts) + '</span>';
@@ -780,6 +782,7 @@ function renderChatMessages(msgs) {
     var _savedBanner = document.getElementById('chatPinnedBanner');
     if (_savedBanner) _savedBanner.remove();
     el.innerHTML = html;
+    if (typeof window._idBadgeFill === 'function') window._idBadgeFill(el);
     attachOfficialChatCtas(el, visibleMsgs);
     attachFavorHashCtas(el, visibleMsgs);
     if (_savedBanner) el.insertBefore(_savedBanner, el.firstChild);
@@ -5148,6 +5151,15 @@ window._showBadgeTooltip = function(el, badge, opts) {
         xp.style.cssText = 'font-size:0.72rem;margin-top:4px;color:' + (dark ? '#cbd5e1' : '#475569') + ';';
         xp.textContent = '+' + badge.pts + ' XP';
         tip.appendChild(xp);
+    }
+    var famId = (window._badgeTierFamilyOf && (badge.id || badge.badgeId)) ? window._badgeTierFamilyOf(badge.id || badge.badgeId) : null;
+    if (famId && typeof window._badgeTierTooltipHtml === 'function') {
+        var wrap = document.createElement('div');
+        wrap.style.cssText = 'margin-top:8px;padding-top:8px;border-top:1px solid rgba(247,147,26,0.25);';
+        wrap.innerHTML = window._badgeTierTooltipHtml(famId, {});
+        tip.appendChild(wrap);
+        tip.style.maxWidth = 'min(336px, calc(100vw - 24px))';
+        tip.style.boxSizing = 'border-box';
     }
     tip.addEventListener('mouseenter', function() { ggCancelTipClose(); });
     tip.addEventListener('mouseleave', function(e) {

@@ -5991,6 +5991,10 @@ const PUBLIC_PROFILE_FIELDS = [
     'created', 'createdAt',
     'earnedHidden',
     'peerCount', // peer network size (peers array stays server-only)
+    // Official ID badges. Server-set on users (rules block client writes);
+    // mirrored so chat and profiles can show ADMIN / ARTIST / SUPPORT / Core Contributor.
+    'role', 'isAdmin', 'admin',
+    'coreContributorUntil',
 ];
 
 const lbDirtyStampAt = Object.create(null);

@@ -9112,7 +9112,7 @@ window._renderTitleFlairSection = function() {
         '</style>';
     h += '<div class="tf-wrap" id="titleFlairSection">';
     h += '<div class="tf-h">🎖️ Title &amp; Flair</div>';
-    h += '<div class="tf-prev" aria-live="polite"><div><strong>' + name + '</strong>' + (tDef ? '<span class="tf-pill">' + tDef.emoji + ' ' + _tfEsc(tDef.title) + '</span>' : '') + '</div>' +
+    h += '<div class="tf-prev" aria-live="polite"><div><strong>' + name + '</strong>' + (tDef ? '<span class="tf-pill bq-title-tip" data-title-id="' + _tfEsc(showTitle) + '" role="button" tabindex="0" onclick="window._showBadgeTip(event,this)">' + tDef.emoji + ' ' + _tfEsc(tDef.title) + '</span>' : '') + '</div>' +
         '<div style="color:var(--text-muted);">' + (showFlair ? _tfEsc(showFlair) + ' ' : '') + '<strong style="color:var(--text);">' + name + '</strong>: gm, stacking sats 🧡</div></div>';
     // Titles: one compact dropdown. Locked collection titles stay visible but cannot be picked.
     h += '<label class="tf-sub" for="tfTitleSelect">Title</label>';
@@ -9481,7 +9481,7 @@ function showSettingsPage(tab) {
         var _activeTitleId = currentUser ? currentUser.activeTitle || '' : '';
         var _activeTitleDef = (typeof TITLE_DEFS !== 'undefined' && _activeTitleId) ? TITLE_DEFS.find(function(t){return t.id===_activeTitleId;}) : null;
         var _titlePillHtml = _activeTitleDef
-            ? '<div style="display:inline-block;background:rgba(247,147,26,0.15);border:1px solid rgba(247,147,26,0.25);border-radius:20px;padding:3px 10px;font-size:0.75rem;font-weight:700;color:#f97316;margin-top:6px;">' + _activeTitleDef.emoji + ' ' + escapeHtml(_activeTitleDef.title) + '</div><div style="color:var(--text-faint);font-size:0.7rem;margin-top:3px;font-style:italic;">' + escapeHtml(_activeTitleDef.flavor) + '</div>'
+            ? '<div class="bq-title-tip" data-title-id="' + escapeHtml(_activeTitleId) + '" role="button" tabindex="0" onclick="window._showBadgeTip(event,this)" style="display:inline-block;background:rgba(247,147,26,0.15);border:1px solid rgba(247,147,26,0.25);border-radius:20px;padding:3px 10px;font-size:0.75rem;font-weight:700;color:#f97316;margin-top:6px;cursor:pointer;">' + _activeTitleDef.emoji + ' ' + escapeHtml(_activeTitleDef.title) + '</div><div style="color:var(--text-faint);font-size:0.7rem;margin-top:3px;font-style:italic;">' + escapeHtml(_activeTitleDef.flavor) + '</div>'
             : '';
         var _equipTitleHtml = '';
         html += '<div style="text-align:center;margin-bottom:20px;">' +

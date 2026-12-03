@@ -367,3 +367,193 @@ function censorText(text) {
         try { _log.apply(console, arguments); } catch (e) {}
     };
 })();
+
+// ---- ID badges (server-set role chips for chat and profiles) ----
+// Source of truth: users.role / users.isAdmin / users.admin / users.coreContributorUntil.
+// Those fields are not client-writable (firestore.rules profileUpdateBlocked /
+// userProfileServerOnlyKeys). Chat and other-user views read the public_profiles
+// mirror (Admin SDK only). Never trust displayBadge, equippedBadge, artistProfile,
+// activeTitle, or client-set message fields. hasCoreContributor on a global_chat
+// message is an allowed fallback because create rules re-check coreContributorUntil.
+var ID_BADGE_CHIP_BASE = 'display:inline-block;margin-left:4px;padding:1px 6px;border-radius:8px;font-size:0.62rem;font-weight:700;vertical-align:middle;line-height:1.3;white-space:nowrap;';
+var ID_BADGE_ROLE_MAP = {
+    admin: { id: 'admin', label: 'ADMIN', title: 'Admin', style: 'background:rgba(239,68,68,0.18);border:1px solid rgba(239,68,68,0.4);color:#f87171;' },
+    administrator: { id: 'admin', label: 'ADMIN', title: 'Admin', style: 'background:rgba(239,68,68,0.18);border:1px solid rgba(239,68,68,0.4);color:#f87171;' },
+    support: { id: 'support', label: 'SUPPORT', title: 'Support', style: 'background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.4);color:#38bdf8;' },
+    staff: { id: 'staff', label: 'STAFF', title: 'Staff', style: 'background:rgba(129,140,248,0.16);border:1px solid rgba(129,140,248,0.4);color:#818cf8;' },
+    moderator: { id: 'mod', label: 'MOD', title: 'Moderator', style: 'background:rgba(45,212,191,0.16);border:1px solid rgba(45,212,191,0.4);color:#2dd4bf;' },
+    mod: { id: 'mod', label: 'MOD', title: 'Moderator', style: 'background:rgba(45,212,191,0.16);border:1px solid rgba(45,212,191,0.4);color:#2dd4bf;' },
+    official: { id: 'official', label: 'OFFICIAL', title: 'Official', style: 'background:rgba(234,179,8,0.18);border:1px solid rgba(234,179,8,0.45);color:#eab308;' },
+    artist: { id: 'artist', label: 'ARTIST', title: 'Artist', style: 'background:rgba(232,121,249,0.16);border:1px solid rgba(232,121,249,0.4);color:#e879f9;' },
+    core_contributor: { id: 'core', label: '🔧 Core Contributor', title: 'Core Contributor — BIP Breakthrough', style: 'background:rgba(247,147,26,0.18);border:1px solid rgba(247,147,26,0.35);color:#f97316;' },
+    'core contributor': { id: 'core', label: '🔧 Core Contributor', title: 'Core Contributor — BIP Breakthrough', style: 'background:rgba(247,147,26,0.18);border:1px solid rgba(247,147,26,0.35);color:#f97316;' }
+};
+var ID_BADGE_CORE = ID_BADGE_ROLE_MAP.core_contributor;
+var ID_BADGE_ADMIN = ID_BADGE_ROLE_MAP.admin;
+var ID_BADGE_ORDER = ['admin', 'support', 'staff', 'mod', 'official', 'artist', 'core'];
+
+function _idBadgeEsc(s) {
+    if (typeof escapeHtml === 'function') return escapeHtml(s);
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function _idBadgeUntilMs(until) {
+    if (until == null || until === false) return 0;
+    if (typeof until === 'number' && isFinite(until)) return until < 1e12 ? until * 1000 : until;
+    if (typeof until.toMillis === 'function') {
+        try { return until.toMillis(); } catch (e) { return 0; }
+    }
+    if (typeof until.seconds === 'number') return until.seconds * 1000;
+    var n = Date.parse(until);
+    return isNaN(n) ? 0 : n;
+}
+
+function _idBadgeRoleKeys(role) {
+    var keys = [];
+    if (role == null || role === '') return keys;
+    var list = Array.isArray(role) ? role : String(role).split(/[,|]/);
+    for (var i = 0; i < list.length; i++) {
+        var key = String(list[i] || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+        if (key === 'corecontributor') key = 'core_contributor';
+        if (key && keys.indexOf(key) === -1) keys.push(key);
+    }
+    return keys;
+}
+
+function _idBadgePickProfile(src) {
+    var out = {};
+    if (!src || typeof src !== 'object') return out;
+    if (src.role != null) out.role = src.role;
+    if (src.isAdmin != null) out.isAdmin = src.isAdmin;
+    if (src.admin != null) out.admin = src.admin;
+    if (src.coreContributorUntil != null) out.coreContributorUntil = src.coreContributorUntil;
+    return out;
+}
+
+window._idBadgesFromProfile = function(profile, extras) {
+    var src = profile || {};
+    var extra = extras || {};
+    var seen = {};
+    var badges = [];
+    function add(def) {
+        if (!def || seen[def.id]) return;
+        seen[def.id] = true;
+        badges.push(def);
+    }
+    var adminFlag = src.isAdmin === true || src.admin === true || extra.isAdminClaim === true;
+    if (adminFlag) add(ID_BADGE_ADMIN);
+    var keys = _idBadgeRoleKeys(src.role);
+    for (var i = 0; i < keys.length; i++) {
+        var def = ID_BADGE_ROLE_MAP[keys[i]] || ID_BADGE_ROLE_MAP[keys[i].replace(/_/g, ' ')];
+        if (def) add(def);
+    }
+    var now = typeof extra.now === 'number' ? extra.now : Date.now();
+    if (_idBadgeUntilMs(src.coreContributorUntil) > now || extra.hasCoreContributor === true) add(ID_BADGE_CORE);
+    badges.sort(function(a, b) {
+        return ID_BADGE_ORDER.indexOf(a.id) - ID_BADGE_ORDER.indexOf(b.id);
+    });
+    return badges;
+};
+
+window._idBadgeChipsHtml = function(badges) {
+    var list = badges || [];
+    if (!list.length) return '';
+    var html = '';
+    for (var i = 0; i < list.length; i++) {
+        var b = list[i];
+        html += '<span title="' + _idBadgeEsc(b.title || b.label) + '" style="' + ID_BADGE_CHIP_BASE + b.style + '">' + _idBadgeEsc(b.label) + '</span>';
+    }
+    return html;
+};
+
+window._idBadgeCache = window._idBadgeCache || Object.create(null);
+window._idBadgeInflight = window._idBadgeInflight || Object.create(null);
+
+window._idBadgeSeedSelf = function(uid) {
+    var picked = {};
+    try {
+        if (typeof auth !== 'undefined' && auth && auth.currentUser && auth.currentUser.uid === uid && typeof currentUser !== 'undefined' && currentUser) {
+            picked = _idBadgePickProfile(currentUser);
+        }
+        if (typeof auth !== 'undefined' && auth && auth.currentUser && auth.currentUser.uid === uid && window._isAdminClaim) {
+            picked.isAdmin = true;
+        }
+    } catch (e) {}
+    return picked;
+};
+
+window._idBadgeSlotHtml = function(uid, extras) {
+    var id = String(uid || '');
+    if (!id || id === 'nacho-bot' || id === 'system') return '';
+    var extra = extras || {};
+    var profile = window._idBadgeCache[id] || window._idBadgeSeedSelf(id);
+    if (profile && (profile.role || profile.isAdmin || profile.admin || profile.coreContributorUntil) && !window._idBadgeCache[id]) {
+        window._idBadgeCache[id] = profile;
+    }
+    var chips = window._idBadgeChipsHtml(window._idBadgesFromProfile(profile, extra));
+    var coreAttr = extra.hasCoreContributor ? ' data-id-badges-core="1"' : '';
+    return ' <span class="bq-id-badges" data-id-badges-uid="' + _idBadgeEsc(id) + '"' + coreAttr + ' style="display:inline-flex;flex-wrap:wrap;align-items:center;max-width:100%;vertical-align:middle;">' + chips + '</span>';
+};
+
+window._idBadgePaint = function(root, uid, profile, extras) {
+    if (!root || !root.querySelectorAll || !uid) return;
+    var html = window._idBadgeChipsHtml(window._idBadgesFromProfile(profile, extras));
+    var nodes = root.querySelectorAll('[data-id-badges-uid="' + String(uid).replace(/"/g, '') + '"]');
+    for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        var localExtra = Object.assign({}, extras || {});
+        if (el.getAttribute('data-id-badges-core') === '1') localExtra.hasCoreContributor = true;
+        nodes[i].innerHTML = window._idBadgeChipsHtml(window._idBadgesFromProfile(profile, localExtra));
+    }
+    return html;
+};
+
+window._idBadgeFill = function(root) {
+    if (typeof document === 'undefined') return;
+    var scope = (root && root.querySelectorAll) ? root : document;
+    var nodes = scope.querySelectorAll('[data-id-badges-uid]');
+    if (!nodes.length) return;
+    var need = [];
+    var seen = Object.create(null);
+    for (var i = 0; i < nodes.length; i++) {
+        var uid = nodes[i].getAttribute('data-id-badges-uid') || '';
+        if (!uid || uid === 'nacho-bot' || uid === 'system' || seen[uid]) continue;
+        seen[uid] = true;
+        var cached = window._idBadgeCache[uid] || window._idBadgeSeedSelf(uid);
+        if (cached && (cached === window._idBadgeCache[uid] || cached.role || cached.isAdmin || cached.admin || cached.coreContributorUntil || window._isAdminClaim)) {
+            if (!window._idBadgeCache[uid]) window._idBadgeCache[uid] = cached;
+            window._idBadgePaint(scope, uid, window._idBadgeCache[uid], {});
+            // Still refresh from public_profiles when we only have a self-seed? Skip if cached from a fetch (marked).
+            if (window._idBadgeCache[uid] && window._idBadgeCache[uid]._fromPublic) continue;
+        }
+        need.push(uid);
+    }
+    if (!need.length || typeof db === 'undefined' || !db) return;
+    need.forEach(function(uid) {
+        if (window._idBadgeInflight[uid]) return;
+        window._idBadgeInflight[uid] = true;
+        var go = function() {
+            return db.collection('public_profiles').doc(uid).get({ source: 'cache' })
+                .then(function(doc) { return (doc && doc.exists) ? doc : db.collection('public_profiles').doc(uid).get(); })
+                .catch(function() { return db.collection('public_profiles').doc(uid).get(); });
+        };
+        go().then(function(doc) {
+            window._idBadgeInflight[uid] = false;
+            var data = _idBadgePickProfile((doc && doc.exists) ? doc.data() : {});
+            data._fromPublic = true;
+            var prev = window._idBadgeCache[uid] || {};
+            window._idBadgeCache[uid] = {
+                role: data.role != null ? data.role : prev.role,
+                isAdmin: data.isAdmin === true || data.admin === true || prev.isAdmin === true || prev.admin === true,
+                admin: data.admin === true || prev.admin === true,
+                coreContributorUntil: data.coreContributorUntil != null ? data.coreContributorUntil : prev.coreContributorUntil,
+                _fromPublic: true
+            };
+            var scopeNow = document;
+            window._idBadgePaint(scopeNow, uid, window._idBadgeCache[uid], {});
+        }).catch(function() {
+            window._idBadgeInflight[uid] = false;
+        });
+    });
+};
+// ---- end ID badges ----
