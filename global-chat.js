@@ -5149,6 +5149,15 @@ window._showBadgeTooltip = function(el, badge, opts) {
         xp.textContent = '+' + badge.pts + ' XP';
         tip.appendChild(xp);
     }
+    var famId = (window._badgeTierFamilyOf && (badge.id || badge.badgeId)) ? window._badgeTierFamilyOf(badge.id || badge.badgeId) : null;
+    if (famId && typeof window._badgeTierTooltipHtml === 'function') {
+        var wrap = document.createElement('div');
+        wrap.style.cssText = 'margin-top:8px;padding-top:8px;border-top:1px solid rgba(247,147,26,0.25);';
+        wrap.innerHTML = window._badgeTierTooltipHtml(famId, {});
+        tip.appendChild(wrap);
+        tip.style.maxWidth = 'min(336px, calc(100vw - 24px))';
+        tip.style.boxSizing = 'border-box';
+    }
     tip.addEventListener('mouseenter', function() { ggCancelTipClose(); });
     tip.addEventListener('mouseleave', function(e) {
         if (tip._pinned) return;
