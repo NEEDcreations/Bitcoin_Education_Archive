@@ -113,6 +113,16 @@
             else if (window._tctvYtPlayer) source = 'youtube';
         }
         var videoId = typeof window._tctvCurrentVideoId === 'string' ? window._tctvCurrentVideoId : '';
+        if (source === 'youtube' && window._tctvYtPlayer) {
+            try {
+                var ytData = typeof window._tctvYtPlayer.getVideoData === 'function'
+                    ? window._tctvYtPlayer.getVideoData()
+                    : null;
+                if (ytData && typeof ytData.video_id === 'string' && ytData.video_id) {
+                    videoId = ytData.video_id;
+                }
+            } catch (e) {}
+        }
         var api = window._tctvOriginals;
         var originalOk = !!(api && typeof api.isOriginal === 'function' && source === 'stream' && api.isOriginal(videoId));
         var youtubeOk = source === 'youtube' && isYoutubeId(videoId);
