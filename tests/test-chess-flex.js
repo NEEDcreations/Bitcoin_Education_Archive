@@ -195,12 +195,12 @@ test('only a verified solve adds to badgeCounters.chessMates', () => {
 });
 
 // ── Checkmate 5-tier badge ──
-test('Checkmate tiers: 1 / 10 / 50 / 150 / 500, XP 10 / 50 / 150 / 400 / 1,500, Arena', () => {
+test('Checkmate tiers: 1 / 5 / 20 / 60 / 250, XP 10 / 50 / 150 / 400 / 1,500, Arena', () => {
     const fam = tiers.ACTIVE.chess_mate;
     assert.ok(fam);
     assert.strictEqual(fam.category, 'Arena');
     assert.strictEqual(fam.field, 'badgeCounters.chessMates');
-    assert.deepStrictEqual(fam.tiers.map((r) => r[0]), [1, 10, 50, 150, 500]);
+    assert.deepStrictEqual(fam.tiers.map((r) => r[0]), [1, 5, 20, 60, 250]);
     assert.deepStrictEqual(fam.tiers.map((r) => r[1]), [10, 50, 150, 400, 1500]);
     assert.ok(1500 <= tiers.TIER_XP_MAX);
     assert.deepStrictEqual(tiers.familyIds('chess_mate'), ['chess_mate_t1', 'chess_mate_t2', 'chess_mate_t3', 'chess_mate_t4', 'chess_mate_t5']);
@@ -208,9 +208,9 @@ test('Checkmate tiers: 1 / 10 / 50 / 150 / 500, XP 10 / 50 / 150 / 400 / 1,500, 
 test('tier rules read the nested server counter', () => {
     const r3 = rules.ruleFor('chess_mate_t3');
     assert.ok(r3 && !r3.cosmetic);
-    assert.deepStrictEqual(r3.source, { type: 'counter', field: 'badgeCounters.chessMates', gte: 50 });
-    assert.ok(!rules.meets(r3, { badgeCounters: { chessMates: 49 } }, {}));
-    assert.ok(rules.meets(r3, { badgeCounters: { chessMates: 50 } }, {}));
+    assert.deepStrictEqual(r3.source, { type: 'counter', field: 'badgeCounters.chessMates', gte: 20 });
+    assert.ok(!rules.meets(r3, { badgeCounters: { chessMates: 19 } }, {}));
+    assert.ok(rules.meets(r3, { badgeCounters: { chessMates: 20 } }, {}));
     assert.ok(!rules.meets(r3, { chessMates: 9999, flexTotals: { lightning: 9999 } }, {}), 'other fields ignored');
     assert.strictEqual(tiers.progress('chess_mate', { badgeCounters: { chessMates: 12 } }).tier, 2);
     assert.strictEqual(tiers.progress('tctv_watch', { tctvLifetimeSeconds: 600 }).tier, 1, 'flat fields still work');
@@ -235,16 +235,17 @@ test('catalog and app ladder list the Checkmate tiers', () => {
     assert.ok(badges.includes("field: 'badgeCounters.chessMates'"));
     assert.ok(badges.includes("unitLabel: 'days'"));
     assert.ok(badges.includes('Solve the daily Chess Flex while signed in.'));
-    assert.ok(badges.includes('tiers: [[1, 10], [10, 50], [50, 150], [150, 400], [500, 1500]]'));
+    assert.ok(badges.includes('tiers: [[1, 10], [5, 50], [20, 150], [60, 400], [250, 1500]]'));
     assert.ok(badges.includes('function _tierFieldValue(user, field)'));
     const desc = fam => tiers.ACTIVE.chess_mate.describe({ threshold: fam });
     assert.strictEqual(desc(1), 'Solve the daily Chess Flex on 1 day (server-verified, once a day)');
-    assert.strictEqual(desc(10), 'Solve the daily Chess Flex on 10 days (server-verified, once a day)');
-    assert.ok(c.chess_mate_t2.desc.startsWith('Solve the daily Chess Flex on 10 days'));
+    assert.strictEqual(desc(5), 'Solve the daily Chess Flex on 5 days (server-verified, once a day)');
+    assert.ok(c.chess_mate_t2.desc.startsWith('Solve the daily Chess Flex on 5 days'));
+    assert.ok(c.chess_mate_t5.desc.startsWith('Solve the daily Chess Flex on 250 days'));
     assert.ok(!/puzzles/.test(c.chess_mate_t5.desc));
     const bundle = read('bundle.src.js');
     assert.ok(bundle.includes("field: 'badgeCounters.chessMates'"));
-    assert.ok(bundle.includes('tiers: [[1, 10], [10, 50], [50, 150], [150, 400], [500, 1500]]'));
+    assert.ok(bundle.includes('tiers: [[1, 10], [5, 50], [20, 150], [60, 400], [250, 1500]]'));
     assert.ok(bundle.includes("unitLabel: 'days'"));
 });
 

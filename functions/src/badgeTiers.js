@@ -65,9 +65,9 @@ const ACTIVE = {
         field: 'badgeCounters.chessMates',
         unit: 1,
         unitLabel: 'days',
-        // Spec (Dec 2 2026): 1 / 10 / 50 / 150 / 500 days with a legal mate.
+        // Days follow #414's standard daily curve (rate 5/7): 1 / 5 / 20 / 60 / 250.
         // XP (Phil, Dec 2 8:23 PM ET): 10 / 50 / 150 / 400 / 1,500.
-        tiers: [[1, 10], [10, 50], [50, 150], [150, 400], [500, 1500]],
+        tiers: [[1, 10], [5, 50], [20, 150], [60, 400], [250, 1500]],
         describe: function (info) {
             const n = info.threshold;
             return 'Solve the daily Chess Flex on ' + n + ' day' + (n === 1 ? '' : 's') + ' (server-verified, once a day)';
