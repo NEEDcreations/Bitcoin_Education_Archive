@@ -3554,11 +3554,13 @@ exports.awardPoints = functionsV1.https.onCall(async (data, context) => {
     // Chess Flex pays only for a legal mating move on a stored puzzle. The
     // server replays the move; the client's "checkmate" verdict is not used.
     if (resolved.id === 'flex_action' && resolved.flexId === progressBadges.CHESS_FLEX_ID) {
-        const chessCheck = chessFlex.verifyClaim(data.chessMove);
+        const chessCheck = chessFlex.verifyClaim(data.chessMove, { day: getOffsetDateKey(), uid: uid });
         if (!chessCheck.ok) {
+            console.warn('[awardPoints] chess flex rejected', String(chessCheck.reason || 'unknown'));
             return { success: false, error: 'Chess Flex needs a checkmate move', awarded: 0, tickets: 0 };
         }
         resolved.chessVerified = true;
+        resolved.chessPuzzleId = chessCheck.puzzleId;
     }
     // dailySpin is the only spin reward. resolveAction rejects the old
     // 'Daily Spin' phrase above, so it never reaches the grant below.
@@ -3915,19 +3917,16 @@ exports.awardPoints = functionsV1.https.onCall(async (data, context) => {
             const keepOnce = matchedAction === 'story_chapter';
             let progress = null;
             if (claimRef && (awarded > 0 || proofAction || keepOnce)) {
-                t.set(claimRef, {
+                const claimFields = {
                     action: matchedAction,
                     xp: awarded,
                     day: offsetToday,
                     at: admin.firestore.FieldValue.serverTimestamp(),
-                });
+                };
+                if (resolved.chessPuzzleId) claimFields.puzzleId = resolved.chessPuzzleId;
+                t.set(claimRef, claimFields);
                 extraClaimRefs.forEach(function (extraRef) {
-                    t.set(extraRef, {
-                        action: matchedAction,
-                        xp: awarded,
-                        day: offsetToday,
-                        at: admin.firestore.FieldValue.serverTimestamp(),
-                    });
+                    t.set(extraRef, claimFields);
                 });
                 progress = progressBadges.progressSpec(userData, matchedAction, resolved, offsetToday);
                 progressBadges.applySpec(userUpdate, admin, progress);
@@ -4063,7 +4062,11 @@ exports.awardPoints = functionsV1.https.onCall(async (data, context) => {
     }
     if (transactionResult && transactionResult.progress) {
         try { await progressBadges.grantProgress(db, admin, uid, transactionResult.progress); }
-        catch (progressErr) { console.warn('[awardPoints] progress badges', progressErr && progressErr.message); }
+        catch (progressErr) {
+            console.warn('[awardPoints] progress badges', progressErr && progressErr.message);
+            try { await progressBadges.grantProgress(db, admin, uid, transactionResult.progress); }
+            catch (progressErr2) { console.warn('[awardPoints] progress badges retry', progressErr2 && progressErr2.message); }
+        }
     }
     if (transactionResult && transactionResult.tickets > 0) {
         try { await grantFamily(db, admin, uid, familyFor('orangeTickets')); }

@@ -54,22 +54,23 @@ const ACTIVE = {
             return 'Watched the Citadel Spark teaser on ' + n + ' day' + (n === 1 ? '' : 's') + ' (server-verified, once a day)';
         },
     },
-    // Chess Flex mate-in-one solves. awardPoints checks the claimed move on
-    // the stored puzzle (functions/src/chessFlex.js) and only then adds 1,
-    // at most once per offset day. badgeCounters is a server-only key.
+    // Chess Flex daily solves. awardPoints checks the claimed move on the
+    // puzzle assigned to that user that day (functions/src/chessFlex.js) and
+    // only then adds 1, at most once per offset day. The counter is days
+    // solved, not distinct puzzles. badgeCounters is a server-only key.
     chess_mate: {
         label: 'Checkmate',
         emoji: '♟️',
         category: 'Arena',
         field: 'badgeCounters.chessMates',
         unit: 1,
-        unitLabel: 'checkmates',
-        // Spec (Dec 2 2026): 1 / 10 / 50 / 150 / 500 legal mates in one.
+        unitLabel: 'days',
+        // Spec (Dec 2 2026): 1 / 10 / 50 / 150 / 500 days with a legal mate.
         // XP (Phil, Dec 2 8:23 PM ET): 10 / 50 / 150 / 400 / 1,500.
         tiers: [[1, 10], [10, 50], [50, 150], [150, 400], [500, 1500]],
         describe: function (info) {
             const n = info.threshold;
-            return 'Solved ' + n + ' Chess Flex mate-in-one puzzle' + (n === 1 ? '' : 's') + ' with a legal checkmate (server-verified, once a day)';
+            return 'Solve the daily Chess Flex on ' + n + ' day' + (n === 1 ? '' : 's') + ' (server-verified, once a day)';
         },
     },
 };
@@ -188,6 +189,13 @@ const COLLECTIONS = {
     tier_all_diamond: { n: 5, name: 'All Diamond', emoji: '💎', xp: 5000, tickets: 46 },
 };
 
+// Phil decides these on a card. Flip the value; nothing else should need to change.
+// true = current live behavior. false = the pending alternative.
+// L3-1: Checkmate badge XP stays claimable (false marks it unclaimable).
+const CHESS_MATE_XP_CLAIMABLE = true;
+// L2-3: Checkmate tiers count toward All Platinum / All Diamond.
+const CHESS_MATE_IN_TIER_COLLECTIONS = true;
+
 function isCollectionId(id) {
     return Object.prototype.hasOwnProperty.call(COLLECTIONS, String(id || ''));
 }
@@ -195,7 +203,15 @@ function isCollectionId(id) {
 function collectionMembers(id) {
     const c = COLLECTIONS[id];
     if (!c) return [];
-    return Object.keys(ACTIVE).map(function (f) { return badgeId(f, c.n); });
+    return Object.keys(ACTIVE).filter(function (f) {
+        return f !== 'chess_mate' || CHESS_MATE_IN_TIER_COLLECTIONS;
+    }).map(function (f) { return badgeId(f, c.n); });
+}
+
+function chessMateXpClaimable(badgeId) {
+    const parsed = parseId(badgeId);
+    if (!parsed || parsed.family !== 'chess_mate') return true;
+    return CHESS_MATE_XP_CLAIMABLE !== false;
 }
 
 function collectionInfo(id) {
@@ -337,4 +353,7 @@ module.exports = {
     collectionInfo: collectionInfo,
     progress: progress,
     fieldValue: fieldValue,
+    CHESS_MATE_XP_CLAIMABLE: CHESS_MATE_XP_CLAIMABLE,
+    CHESS_MATE_IN_TIER_COLLECTIONS: CHESS_MATE_IN_TIER_COLLECTIONS,
+    chessMateXpClaimable: chessMateXpClaimable,
 };

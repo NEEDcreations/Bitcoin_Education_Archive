@@ -9035,10 +9035,24 @@ var ChessFlex = (function () {
         var list = legalMoves(positionOf(puzzle), from);
         for (var i = 0; i < list.length; i++) {
             if (list[i].to !== to) continue;
-            if (list[i].promo && list[i].promo !== want) continue;
+            if (list[i].promo) {
+                if (list[i].promo !== want) continue;
+            } else if (want) {
+                continue;
+            }
             return list[i];
         }
         return null;
+    }
+
+    // The puzzle assigned to this user on this 5 AM UTC offset day.
+    // Same hash the client uses; no secret, so the board can pick it locally.
+    function dailyPuzzle(day, uid, salt) {
+        if (!PUZZLES.length) return null;
+        var d = String(day || '') + String(uid || '') + String(salt || 'lightning_chess');
+        var h = 0;
+        for (var i = 0; i < d.length; i++) { h = (Math.imul(31, h) + d.charCodeAt(i)) | 0; }
+        return PUZZLES[Math.abs(h) % PUZZLES.length];
     }
 
     function isMatingMove(puzzle, from, to, promo) {
@@ -9259,6 +9273,7 @@ var ChessFlex = (function () {
         isMatingMove: isMatingMove,
         moveKey: moveKey,
         validate: validate,
+        dailyPuzzle: dailyPuzzle,
         sqXY: sqXY,
         xySq: xySq
     };
@@ -9307,9 +9322,17 @@ function _chessCss() {
     document.head.appendChild(st);
 }
 
+function _chessUid() {
+    try {
+        if (typeof auth !== 'undefined' && auth && auth.currentUser) return auth.currentUser.uid || '';
+    } catch (e) {}
+    return '';
+}
+
 function _chessDailyPuzzle(actionId) {
-    var seed = _flexDailySeed(actionId + '_chess');
-    return CHESS_PUZZLES[Math.abs(seed) % CHESS_PUZZLES.length];
+    // Same assignment the server checks: offset day + signed-in user.
+    var salt = (actionId || 'lightning') + '_chess';
+    return ChessFlex.dailyPuzzle(_flexTodayKey(), _chessUid(), salt);
 }
 
 // Kept for callers and tests: true when from→to (and promo) is a legal mate.
@@ -9320,10 +9343,13 @@ function _chessIsMatingMove(pieces, turn, from, to, promo) {
 function _chessState(id) {
     var wrap = document.getElementById('chess-wrap-' + id);
     if (!wrap) return null;
+    var uid = _chessUid();
+    if (wrap._chess && wrap._chess.uid !== uid) wrap._chess = null;
     if (!wrap._chess) {
         var puzzle = _chessDailyPuzzle(id);
         wrap._chess = {
             puzzle: puzzle,
+            uid: uid,
             pieces: Object.assign({}, puzzle.pieces),
             selected: null,
             legal: [],

@@ -143,19 +143,43 @@ test('verifyClaim: only a legal mate on a stored puzzle passes', () => {
     assert.deepStrictEqual(C.verifyClaim({ puzzleId: 'p01', from: 'd6', to: 'h2' }), { ok: true, puzzleId: 'p01' });
     assert.strictEqual(C.verifyClaim({ puzzleId: 'p82', from: 'f7', to: 'f8', promo: 'r' }).ok, true);
     assert.strictEqual(C.verifyClaim({ puzzleId: 'p82', from: 'f7', to: 'f8', promo: 'n' }).reason, 'not-mate');
-    assert.strictEqual(C.verifyClaim({ puzzleId: 'zz', from: 'd6', to: 'h2' }).reason, 'unknown-puzzle');
+    assert.strictEqual(C.verifyClaim({ puzzleId: 'zz', from: 'd6', to: 'h2' }).reason, 'bad-id');
     assert.strictEqual(C.verifyClaim({ puzzleId: 'p01', from: 'z9', to: 'h2' }).reason, 'bad-square');
     assert.strictEqual(C.verifyClaim({ puzzleId: 'p01', from: 'd6', to: 'd1' }).reason, 'illegal');
     assert.strictEqual(C.verifyClaim(null).ok, false);
     assert.strictEqual(C.verifyClaim({ puzzleId: '__proto__', from: 'd6', to: 'h2' }).ok, false);
+    assert.strictEqual(C.verifyClaim({ puzzleId: 'p-01', from: 'd6', to: 'h2' }).reason, 'bad-id');
+    assert.strictEqual(C.verifyClaim({ puzzleId: ['p01'], from: 'd6', to: 'h2' }).reason, 'bad-id');
+    assert.strictEqual(C.verifyClaim({ puzzleId: 'p01', from: 'd6', to: 'h2', promo: 'q' }).reason, 'bad-promo');
+    assert.strictEqual(C.verifyClaim({ puzzleId: 'p82', from: 'f7', to: 'f8' }).reason, 'bad-promo');
+    assert.strictEqual(C.verifyClaim({ puzzleId: 'p99', from: 'd6', to: 'h2' }).reason, 'unknown-puzzle');
+});
+test('verifyClaim requires the puzzle assigned to that user that day', () => {
+    const day = '2026-12-02', uid = 'user-a';
+    const assigned = C.dailyPuzzle(day, uid);
+    assert.ok(assigned && assigned.id);
+    const mate = C.matingMoves(assigned)[0];
+    assert.ok(mate);
+    const claim = { puzzleId: assigned.id, from: mate.from, to: mate.to, promo: mate.promo || '' };
+    assert.deepStrictEqual(C.verifyClaim(claim, { day: day, uid: uid }), { ok: true, puzzleId: assigned.id });
+    const other = C.PUZZLES.find((p) => p.id !== assigned.id);
+    const otherMate = C.matingMoves(other)[0];
+    const otherClaim = { puzzleId: other.id, from: otherMate.from, to: otherMate.to, promo: otherMate.promo || '' };
+    assert.strictEqual(C.verifyClaim(otherClaim).ok, true, 'without a day, any legal mate still passes');
+    assert.strictEqual(C.verifyClaim(otherClaim, { day: day, uid: uid }).reason, 'wrong-puzzle');
+    assert.notStrictEqual(C.dailyPuzzle(day, 'user-b').id, undefined);
 });
 test('awardPoints replays the Chess Flex move before any grant', () => {
     const src = read('functions/index.js');
     assert.ok(src.includes("const chessFlex = require('./src/chessFlex');"));
-    const check = src.indexOf('chessFlex.verifyClaim(data.chessMove)');
+    const check = src.indexOf('chessFlex.verifyClaim(data.chessMove, { day: getOffsetDateKey(), uid: uid })');
     const firstGrant = src.indexOf("resolved.id === 'anon_merge'", check);
     assert.ok(check > 0 && firstGrant > check);
-    assert.ok(/if \(!chessCheck\.ok\) \{\s*return \{ success: false/.test(src));
+    assert.ok(src.includes("console.warn('[awardPoints] chess flex rejected', String(chessCheck.reason || 'unknown'));"));
+    const warn = src.slice(src.indexOf("console.warn('[awardPoints] chess flex rejected'"), src.indexOf("error: 'Chess Flex needs a checkmate move'"));
+    assert.ok(warn && !/uid/i.test(warn));
+    assert.ok(src.includes('if (resolved.chessPuzzleId) claimFields.puzzleId = resolved.chessPuzzleId;'));
+    assert.ok(src.includes("console.warn('[awardPoints] progress badges retry'"));
 });
 test('only a verified solve adds to badgeCounters.chessMates', () => {
     const plain = progress.progressSpec({}, 'flex_action', { flexId: 'lightning' }, '2026-12-02');
@@ -209,15 +233,27 @@ test('catalog and app ladder list the Checkmate tiers', () => {
     assert.ok(read('badges.catalog.js').includes('"chess_mate_t5"'));
     const badges = read('badges.js');
     assert.ok(badges.includes("field: 'badgeCounters.chessMates'"));
+    assert.ok(badges.includes("unitLabel: 'days'"));
+    assert.ok(badges.includes('Solve the daily Chess Flex while signed in.'));
     assert.ok(badges.includes('tiers: [[1, 10], [10, 50], [50, 150], [150, 400], [500, 1500]]'));
     assert.ok(badges.includes('function _tierFieldValue(user, field)'));
+    const desc = fam => tiers.ACTIVE.chess_mate.describe({ threshold: fam });
+    assert.strictEqual(desc(1), 'Solve the daily Chess Flex on 1 day (server-verified, once a day)');
+    assert.strictEqual(desc(10), 'Solve the daily Chess Flex on 10 days (server-verified, once a day)');
+    assert.ok(c.chess_mate_t2.desc.startsWith('Solve the daily Chess Flex on 10 days'));
+    assert.ok(!/puzzles/.test(c.chess_mate_t5.desc));
     const bundle = read('bundle.src.js');
     assert.ok(bundle.includes("field: 'badgeCounters.chessMates'"));
     assert.ok(bundle.includes('tiers: [[1, 10], [10, 50], [50, 150], [150, 400], [500, 1500]]'));
+    assert.ok(bundle.includes("unitLabel: 'days'"));
 });
 
 // ── Client ──
 const quests = read('quests.js');
+test('the client picks the same daily puzzle the server checks', () => {
+    assert.ok(quests.includes('return ChessFlex.dailyPuzzle(_flexTodayKey(), _chessUid(), salt);'));
+    assert.ok(quests.includes('if (wrap._chess && wrap._chess.uid !== uid) wrap._chess = null;'));
+});
 test('quests.js carries the same engine block as the server (sync --check)', () => {
     const a = sync.block(read('functions/src/chessFlex.js'), 'chessFlex.js').body;
     const b = sync.block(quests, 'quests.js').body;
@@ -259,6 +295,7 @@ function loadClient() {
             createElement: () => ({}), head: { appendChild() {} },
         },
         _flexDailySeed: () => 0,
+        _flexTodayKey: () => '2026-12-02',
         _flexMarkDone: (id, cb, extra) => marked.push({ id: id, extra: extra }),
         _flexCardSuccess: () => {},
     };

@@ -217,10 +217,24 @@ var ChessFlex = (function () {
         var list = legalMoves(positionOf(puzzle), from);
         for (var i = 0; i < list.length; i++) {
             if (list[i].to !== to) continue;
-            if (list[i].promo && list[i].promo !== want) continue;
+            if (list[i].promo) {
+                if (list[i].promo !== want) continue;
+            } else if (want) {
+                continue;
+            }
             return list[i];
         }
         return null;
+    }
+
+    // The puzzle assigned to this user on this 5 AM UTC offset day.
+    // Same hash the client uses; no secret, so the board can pick it locally.
+    function dailyPuzzle(day, uid, salt) {
+        if (!PUZZLES.length) return null;
+        var d = String(day || '') + String(uid || '') + String(salt || 'lightning_chess');
+        var h = 0;
+        for (var i = 0; i < d.length; i++) { h = (Math.imul(31, h) + d.charCodeAt(i)) | 0; }
+        return PUZZLES[Math.abs(h) % PUZZLES.length];
     }
 
     function isMatingMove(puzzle, from, to, promo) {
@@ -441,6 +455,7 @@ var ChessFlex = (function () {
         isMatingMove: isMatingMove,
         moveKey: moveKey,
         validate: validate,
+        dailyPuzzle: dailyPuzzle,
         sqXY: sqXY,
         xySq: xySq
     };
@@ -448,17 +463,39 @@ var ChessFlex = (function () {
 // </chess-flex-engine>
 
 // Server check for a claimed Chess Flex solve. Only a known puzzle id and a
-// legal move that mates on the stored position count.
-function verifyClaim(claim) {
-    var c = claim && typeof claim === 'object' ? claim : {};
-    var id = String(c.puzzleId || '').replace(/[^a-z0-9]/gi, '').slice(0, 8);
-    var from = String(c.from || '').slice(0, 2), to = String(c.to || '').slice(0, 2);
-    var promo = String(c.promo || '').replace(/[^QRBNqrbn]/g, '').slice(0, 1);
+// legal move that mates on the stored position count. When day (and usually
+// uid) are passed, the id must be the puzzle assigned to that user that day.
+function verifyClaim(claim, opts) {
+    var c = claim && typeof claim === 'object' && !Array.isArray(claim) ? claim : {};
+    if (typeof c.puzzleId !== 'string' || !/^p\d{2,3}$/.test(c.puzzleId)) return { ok: false, reason: 'bad-id' };
+    var id = c.puzzleId;
+    if (typeof c.from !== 'string' || typeof c.to !== 'string') return { ok: false, reason: 'bad-square' };
+    var from = c.from, to = c.to;
+    if (!ChessFlex.sqXY(from) || !ChessFlex.sqXY(to)) return { ok: false, reason: 'bad-square' };
+    var promoRaw = c.promo;
+    var promo = '';
+    if (promoRaw != null && promoRaw !== '') {
+        if (typeof promoRaw !== 'string' || !/^[QRBNqrbn]$/.test(promoRaw)) return { ok: false, reason: 'bad-promo' };
+        promo = promoRaw.toLowerCase();
+    }
     var puzzle = ChessFlex.puzzleById(id);
     if (!puzzle) return { ok: false, reason: 'unknown-puzzle' };
-    if (!ChessFlex.sqXY(from) || !ChessFlex.sqXY(to)) return { ok: false, reason: 'bad-square' };
-    if (!ChessFlex.findMove(puzzle, from, to, promo)) return { ok: false, reason: 'illegal' };
+    var found = ChessFlex.findMove(puzzle, from, to, promo);
+    if (!found) {
+        if (promo && ChessFlex.findMove(puzzle, from, to, '')) return { ok: false, reason: 'bad-promo' };
+        var promoMoves = ChessFlex.legalMoves(ChessFlex.positionOf(puzzle), from).filter(function (mv) {
+            return mv.to === to && mv.promo;
+        });
+        if (!promo && promoMoves.length) return { ok: false, reason: 'bad-promo' };
+        return { ok: false, reason: 'illegal' };
+    }
+    if ((promo && !found.promo) || (found.promo && !promo)) return { ok: false, reason: 'bad-promo' };
     if (!ChessFlex.isMatingMove(puzzle, from, to, promo)) return { ok: false, reason: 'not-mate' };
+    var o = opts && typeof opts === 'object' ? opts : {};
+    if (o.day != null || o.uid != null) {
+        var assigned = ChessFlex.dailyPuzzle(o.day, o.uid);
+        if (!assigned || assigned.id !== id) return { ok: false, reason: 'wrong-puzzle' };
+    }
     return { ok: true, puzzleId: id };
 }
 

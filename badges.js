@@ -2478,8 +2478,8 @@ var BADGE_TIER_FAMILIES = {
         tiers: [[1, 10], [3, 30], [7, 100], [14, 250], [28, 500]]
     },
     chess_mate: {
-        label: 'Checkmate', emoji: '♟️', field: 'badgeCounters.chessMates', unit: 1, unitLabel: 'checkmates',
-        how: 'Solve the Chess Flex mate-in-one puzzle while signed in. The server checks your move is a legal checkmate and counts one solve per day.',
+        label: 'Checkmate', emoji: '♟️', field: 'badgeCounters.chessMates', unit: 1, unitLabel: 'days',
+        how: 'Solve the daily Chess Flex while signed in. The server checks your move is a legal checkmate on that day\'s puzzle and counts one day toward this badge.',
         tiers: [[1, 10], [10, 50], [50, 150], [150, 400], [500, 1500]]
     }
 };
