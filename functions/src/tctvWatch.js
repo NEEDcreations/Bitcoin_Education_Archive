@@ -32,7 +32,7 @@ const REWARD_XP = 100;
 const REWARD_TICKETS = ticketGrants.get('tctv_watch_ticket').tickets;
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_MAX = 4;
-const TOAST_TEXT = '📺 +100 XP and +1 🎟️ orange ticket for watching Bitcoin Quest Originals!';
+const TOAST_TEXT = '📺 +100 XP and +1 🎟️ orange ticket for watching Timechain TV!';
 
 function creditMillis(value) {
     if (value == null) return null;
@@ -63,7 +63,7 @@ function noticeMessage(xp, tickets) {
     const t = tickets == null ? REWARD_TICKETS : tickets;
     if (xp === REWARD_XP && t === REWARD_TICKETS) return TOAST_TEXT;
     const ticketBit = t === 1 ? '+1 🎟️ orange ticket' : ('+' + t + ' 🎟️ orange tickets');
-    return '📺 +' + xp + ' XP and ' + ticketBit + ' for watching Bitcoin Quest Originals!';
+    return '📺 +' + xp + ' XP and ' + ticketBit + ' for watching Timechain TV!';
 }
 
 // Same id the reward-notice writer uses: one doc per uid per ET day.
@@ -129,12 +129,13 @@ function planWatchXp(dailyUsed, pendingOverflow, lastOverflowDate, today, ctx) {
 
 
 // Client flags are untrusted. The callable must set these from a server
-// allowlist (originalOk / taskEnabled) plus the request body. Missing or
-// YouTube playback never starts the clock and never credits.
+// check (YouTube id or Originals allowlist, plus taskEnabled) and the
+// request body. An unrecognized video id never starts the clock.
 function playbackReject(src) {
     const row = src || {};
     if (row.taskEnabled !== true) return 'disabled';
-    if (row.originalOk !== true) return 'not-original';
+    const creditOk = row.creditOk === true || row.originalOk === true;
+    if (!creditOk) return 'not-eligible';
     if (row.visible !== true) return 'hidden';
     if (row.paused === true) return 'paused';
     if (row.muted === true) return 'muted';

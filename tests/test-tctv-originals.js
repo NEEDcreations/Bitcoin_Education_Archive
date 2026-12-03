@@ -1,5 +1,5 @@
-// Legal conditions for the Timechain TV 10-minute daily task:
-// Originals-only credit, thin-library hide, Terms/card copy, catalog sync.
+// Conditions for the Timechain TV 10-minute daily task:
+// YouTube and Originals both count, Terms/card copy, catalog sync.
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
@@ -26,18 +26,24 @@ function read(rel) {
     return fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
 }
 
-const TASK_CARD = 'Watch 10 minutes of Bitcoin Quest Originals today to earn 100 XP and 1 OrangeTix. Only Bitcoin Quest Original videos count; other videos on Timechain TV are just for watching.';
-const TERMS_LINE = 'Timechain TV daily task: earned only by watching Bitcoin Quest Original videos we host. Videos from YouTube or other third-party channels never earn XP, OrangeTix, sats, or other rewards. Rewards are fixed, capped daily, and require active playback.';
+const TASK_CARD = 'Watch 10 minutes of Timechain TV today to earn 100 XP and 1 OrangeTix. YouTube videos and Bitcoin Quest Originals both count.';
+const TERMS_LINE = 'Timechain TV daily task: earned by watching Timechain TV, including YouTube videos on Timechain TV and Bitcoin Quest Originals we host. Rewards are fixed, capped daily, and require active playback.';
 const SIGNUP_LINE = 'Watching free. Sign up free for quests, trivia and more.';
 
-test('the published Originals catalog is empty and the task is hidden', () => {
+test('the published Originals catalog is empty, but the daily task stays on', () => {
     assert.strictEqual(server.count(), 0);
     assert.strictEqual(server.totalDurationSeconds(), 0);
     assert.strictEqual(server.taskEnabled(), false);
+    assert.strictEqual(server.dailyTaskEnabled(), true);
+    assert.strictEqual(client.dailyTaskEnabled(), true);
     assert.strictEqual(server.isOriginal('dQw4w9WgXcQ'), false);
+    assert.strictEqual(server.isYoutubeVideoId('dQw4w9WgXcQ'), true);
+    assert.strictEqual(server.isYoutubeVideoId(''), false);
+    assert.strictEqual(server.isYoutubeVideoId('short'), false);
     assert.strictEqual(server.isOriginal(''), false);
     assert.strictEqual(client.count(), 0);
     assert.strictEqual(client.taskEnabled(), false);
+    assert.strictEqual(client.isYoutubeVideoId('dQw4w9WgXcQ'), true);
 });
 
 test('the browser catalog stays in sync with the server catalog', () => {
@@ -61,6 +67,7 @@ test('the task stays hidden until there are enough Originals by count and durati
         assert.strictEqual(server.taskEnabled(), true);
         assert.strictEqual(server.isOriginal('short'), true);
         assert.strictEqual(server.isOriginal('youtube-id'), false);
+        assert.strictEqual(server.dailyTaskEnabled(), true);
     } finally {
         server.ORIGINALS.pop();
         assert.strictEqual(server.taskEnabled(), false);
@@ -79,7 +86,7 @@ test('rewards stay fixed at 100 XP and 1 OrangeTix with no sats or random roll',
     assert.ok(callable.includes("ticketGrants.claimId('tctv_watch_ticket'"));
 });
 
-test('Terms and the task card use Legal\'s copy', () => {
+test('Terms and the task card say YouTube and Originals both count', () => {
     const terms = read('terms.html');
     const tctvTerms = read('tctv-terms.html');
     const html = read('index.html');

@@ -17,7 +17,7 @@
 // notifications.js stays 20261024_v2357.
 // username-repick.js stays 20261024_v2352.
 // beats.js and proof-of-play.js stay 20261031_v2447. pvp.js and pvp-lobby-alert.js are 20261118_v2605. ranking.js is 20261119_v2641. shareable-certs.js is 20261028_v2410. guide.js stays 20261026_v2382.
-// tctv-watch.js is 20261125_v2692.
+// tctv-watch.js is 20261203_v2791.
 // learning-quests.js and modules.js stay 20261026_v2377. scholar.js is 20261105_v2490.
 // lightning.js stays 20261023_v2323.
 // index.html and 404.html must stay identical. The precache keeps the
@@ -48,12 +48,12 @@ test('mobile main pad tracks --bq-mobile-bar-h so Experience clears the header',
     const reg = read('features.registry.js');
     assert.ok(reg.includes('function bqSyncMobileBarPad'));
     assert.ok(reg.includes("--bq-mobile-bar-h"));
-    assert.ok(html.includes('features.registry.js?v=20261128_v2744'));
-    assert.ok(html404.includes('features.registry.js?v=20261128_v2744'));
+    assert.ok(html.includes('features.registry.js?v=20261203_v2791'));
+    assert.ok(html404.includes('features.registry.js?v=20261203_v2791'));
     assert.ok(!html.includes('features.registry.js?v=20261109_v2538'));
 });
 
-test('service worker cache is v2745', () => {
+test('service worker cache is v2791', () => {
     const sw = read('sw.js');
     assert.ok(sw.includes("const CACHE_NAME = 'btc-archive-v2753'"))
     assert.ok(!sw.includes("const CACHE_NAME = 'btc-archive-v2748'"))
@@ -566,7 +566,7 @@ test('index.html and 404.html match, and the changed script busters moved', () =
     assert.ok(!html.includes('beats.js?v=20261022_v2322'));
     assert.ok(!html.includes('beats.js?v=20261013_2307'));
     assert.ok(html.includes('beats-censor.js?v=20261022_v2322'));
-    assert.ok(html.includes('features.registry.js?v=20261128_v2744'));
+    assert.ok(html.includes('features.registry.js?v=20261203_v2791'));
     assert.ok(!html.includes('features.registry.js?v=20261105_v2494'));
     assert.ok(html.includes('favorites.js?v=20261105_v2501'));
     assert.ok(!html.includes('favorites.js?v=20261105_v2494'));
@@ -670,8 +670,8 @@ test('index.html and 404.html match, and the changed script busters moved', () =
     assert.ok(html.includes("fetch('/sw.js'"));
     assert.ok(!html.includes("const CACHE_NAME = 'btc-archive-v2279'"));
     var swVersion = read('sw.js').match(/CACHE_NAME\s*=\s*'btc-archive-(v\d+)'/);
-    assert.ok(html.includes('tctv-watch.js?v=20261128_v2744'));
-    assert.ok(html.includes('tctv-originals.js?v=20261128_v2744'));
+    assert.ok(html.includes('tctv-watch.js?v=20261203_v2791'));
+    assert.ok(html.includes('tctv-originals.js?v=20261203_v2791'));
     assert.ok(html.includes('tctv-originals-player.js?v=20261128_v2744'));
     assert.ok(html.includes('tctv-chrome.js?v=20261128_v2744'));
     assert.ok(!html.includes('tctv-watch.js?v=20261102_v2464'));
@@ -680,7 +680,7 @@ test('index.html and 404.html match, and the changed script busters moved', () =
     assert.ok(!html.includes('tctv-watch.js?v=20261028_v2414'));
     assert.ok(!html.includes('tctv-watch.js?v=20261023_v2338'));
     assert.ok(!html.includes('tctv-watch.js?v=20261022_v2301'));
-    assert.ok(html.includes('today-card.js?v=20261128_v2744'));
+    assert.ok(html.includes('today-card.js?v=20261203_v2791'));
     assert.ok(!html.includes('today-card.js?v=20261109_v2538'));
     assert.ok(!html.includes('today-card.js?v=20261030_v2433'));
     assert.ok(!html.includes('today-card.js?v=20261030_v2432'));
@@ -956,7 +956,7 @@ test('PR #252 asset busters are v2512 (popup-stack bumped to v2519)', () => {
     assert.ok(!html.includes('bundle.min.js?v=20261119_v2635'));
     assert.ok(!html.includes('bundle.min.js?v=20261118_v2602'));
     assert.ok(!html.includes('bundle.min.js?v=20261106_v2512'));
-    assert.ok(html.includes('features.registry.js?v=20261128_v2744'));
+    assert.ok(html.includes('features.registry.js?v=20261203_v2791'));
     assert.ok(html.includes('onboarding.js?v=20261128_v2744'));
     assert.ok(html.includes('quests.js?v=20261202_v2754'))
     assert.ok(!html.includes('quests.js?v=20261128_v2746'));
