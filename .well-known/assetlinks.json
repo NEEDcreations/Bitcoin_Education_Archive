@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "quest.bitcoineducation.app",
+      "sha256_cert_fingerprints": ["84:F2:46:9B:9A:0C:55:0A:2D:F8:66:D3:B1:F3:F3:D6:8D:F2:0A:E7:A8:C8:51:43:1A:F4:35:D2:A0:EA:AE:81"]
+    }
+  }
+]
