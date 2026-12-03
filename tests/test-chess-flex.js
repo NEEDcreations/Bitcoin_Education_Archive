@@ -171,15 +171,14 @@ test('only a verified solve adds to badgeCounters.chessMates', () => {
 });
 
 // ── Checkmate 5-tier badge ──
-test('Checkmate tiers: 1 / 10 / 50 / 150 / 500, Arena, rising XP', () => {
+test('Checkmate tiers: 1 / 10 / 50 / 150 / 500, XP 10 / 50 / 150 / 400 / 1,500, Arena', () => {
     const fam = tiers.ACTIVE.chess_mate;
     assert.ok(fam);
     assert.strictEqual(fam.category, 'Arena');
     assert.strictEqual(fam.field, 'badgeCounters.chessMates');
     assert.deepStrictEqual(fam.tiers.map((r) => r[0]), [1, 10, 50, 150, 500]);
-    const xp = fam.tiers.map((r) => r[1]);
-    for (let i = 1; i < 5; i++) assert.ok(xp[i] > xp[i - 1]);
-    assert.ok(xp[4] <= tiers.TIER_XP_MAX);
+    assert.deepStrictEqual(fam.tiers.map((r) => r[1]), [10, 50, 150, 400, 1500]);
+    assert.ok(1500 <= tiers.TIER_XP_MAX);
     assert.deepStrictEqual(tiers.familyIds('chess_mate'), ['chess_mate_t1', 'chess_mate_t2', 'chess_mate_t3', 'chess_mate_t4', 'chess_mate_t5']);
 });
 test('tier rules read the nested server counter', () => {
@@ -203,12 +202,18 @@ test('badgeCounters stays a server-only user key (client cannot write the counte
 test('catalog and app ladder list the Checkmate tiers', () => {
     const c = require('../functions/src/badges.catalog.json').badges;
     tiers.familyIds('chess_mate').forEach((id) => assert.ok(c[id] && c[id].category === 'Arena', id));
+    assert.deepStrictEqual(
+        ['chess_mate_t1', 'chess_mate_t2', 'chess_mate_t3', 'chess_mate_t4', 'chess_mate_t5'].map((id) => c[id].xp),
+        [10, 50, 150, 400, 1500]
+    );
     assert.ok(read('badges.catalog.js').includes('"chess_mate_t5"'));
     const badges = read('badges.js');
     assert.ok(badges.includes("field: 'badgeCounters.chessMates'"));
     assert.ok(badges.includes('tiers: [[1, 10], [10, 50], [50, 150], [150, 400], [500, 1500]]'));
     assert.ok(badges.includes('function _tierFieldValue(user, field)'));
-    assert.ok(read('bundle.src.js').includes("field: 'badgeCounters.chessMates'"));
+    const bundle = read('bundle.src.js');
+    assert.ok(bundle.includes("field: 'badgeCounters.chessMates'"));
+    assert.ok(bundle.includes('tiers: [[1, 10], [10, 50], [50, 150], [150, 400], [500, 1500]]'));
 });
 
 // ── Client ──

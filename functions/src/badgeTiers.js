@@ -65,7 +65,7 @@ const ACTIVE = {
         unit: 1,
         unitLabel: 'checkmates',
         // Spec (Dec 2 2026): 1 / 10 / 50 / 150 / 500 legal mates in one.
-        // XP rises by tier like the other families; values pending Phil.
+        // XP (Phil, Dec 2 8:23 PM ET): 10 / 50 / 150 / 400 / 1,500.
         tiers: [[1, 10], [10, 50], [50, 150], [150, 400], [500, 1500]],
         describe: function (info) {
             const n = info.threshold;
