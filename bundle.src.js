@@ -3370,30 +3370,106 @@ window.showBadgeTiers = function(family, opts) {
     }
 };
 
-// Re-read users/{uid} and repaint an open tier modal so a just-awarded
-// badge (e.g. Checkmate Bronze) is not stuck on "Start earning…".
+// Generation token so an in-flight users/{uid} get cannot overwrite a newer paint.
+window._badgeTierGen = 0;
+var CHECKMATE_TIER_COUNTS = [1, 5, 20, 60, 250];
+
+// Union incoming badge ids and counters into client state. Never drop a
+// badge or counter the client already applied (a late/stale server get
+// must not wipe a just-awarded Bronze).
+window.mergeBadgeAwardState = function(incoming) {
+    incoming = incoming || {};
+    var ids = [];
+    if (Array.isArray(incoming.visibleBadges)) ids = ids.concat(incoming.visibleBadges);
+    if (Array.isArray(incoming.newBadges)) ids = ids.concat(incoming.newBadges);
+    if (typeof earnedBadges !== 'undefined' && earnedBadges && earnedBadges.add) {
+        ids.forEach(function(id) { if (id) try { earnedBadges.add(id); } catch (e) {} });
+    }
+    if (typeof currentUser !== 'undefined' && currentUser) {
+        if (ids.length) {
+            var vis = Array.isArray(currentUser.visibleBadges) ? currentUser.visibleBadges.slice() : [];
+            ids.forEach(function(id) {
+                if (id && vis.indexOf(id) === -1) vis.push(id);
+            });
+            currentUser.visibleBadges = vis;
+        }
+        if (incoming.badgeCounters && typeof incoming.badgeCounters === 'object') {
+            currentUser.badgeCounters = Object.assign({}, currentUser.badgeCounters || {});
+            Object.keys(incoming.badgeCounters).forEach(function(k) {
+                var n = parseInt(incoming.badgeCounters[k], 10);
+                if (!isFinite(n)) return;
+                var cur = parseInt(currentUser.badgeCounters[k], 10) || 0;
+                currentUser.badgeCounters[k] = Math.max(cur, n);
+            });
+        }
+    }
+    return ids;
+};
+
+window.applyChessMateProgress = function() {
+    var cu = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null;
+    var mates = 0;
+    if (cu && cu.badgeCounters) mates = parseInt(cu.badgeCounters.chessMates, 10) || 0;
+    mates = mates + 1;
+    var ids = [];
+    for (var i = 0; i < CHECKMATE_TIER_COUNTS.length; i++) {
+        if (mates >= CHECKMATE_TIER_COUNTS[i]) ids.push('chess_mate_t' + (i + 1));
+    }
+    window.mergeBadgeAwardState({
+        newBadges: ids,
+        badgeCounters: { chessMates: mates }
+    });
+    return mates;
+};
+
+window._paintOpenBadgeTiers = function() {
+    var still = typeof document !== 'undefined' ? document.getElementById('badgeTierModal') : null;
+    var stillFam = still && still.getAttribute('data-family');
+    if (stillFam && typeof window.showBadgeTiers === 'function') {
+        window.showBadgeTiers(stillFam, { skipServerRefresh: true });
+    }
+};
+
+// Apply badge ids/counters from an awardPoints result (or a chess Flex
+// claim) and repaint an open tier modal. Increments the generation token
+// so a later stale get cannot undo this paint.
+window.applyBadgeAwardResult = function(data, opts) {
+    var gen = ++window._badgeTierGen;
+    data = data || {};
+    opts = opts || {};
+    var hasCounters = data.badgeCounters && typeof data.badgeCounters.chessMates === 'number';
+    var hasNew = Array.isArray(data.newBadges) && data.newBadges.length > 0;
+    window.mergeBadgeAwardState({
+        visibleBadges: data.visibleBadges,
+        newBadges: data.newBadges,
+        badgeCounters: data.badgeCounters
+    });
+    if (opts.chessMate && !hasCounters) window.applyChessMateProgress();
+    window._paintOpenBadgeTiers();
+    return gen;
+};
+
+// Backup: re-read users/{uid} and merge (union / max counters). Returns
+// the get promise so callers can wait, and logs errors instead of swallowing.
 window.refreshOpenBadgeTiers = function(family) {
-    if (typeof db === 'undefined' || typeof auth === 'undefined' || !auth.currentUser) return;
-    var open = document.getElementById('badgeTierModal');
+    var open = typeof document !== 'undefined' ? document.getElementById('badgeTierModal') : null;
     var fam = family || (open && open.getAttribute('data-family'));
-    db.collection('users').doc(auth.currentUser.uid).get({ source: 'server' }).then(function(snap) {
+    if (typeof db === 'undefined' || typeof auth === 'undefined' || !auth || !auth.currentUser) {
+        return Promise.resolve();
+    }
+    var gen = ++window._badgeTierGen;
+    return db.collection('users').doc(auth.currentUser.uid).get({ source: 'server' }).then(function(snap) {
+        if (gen !== window._badgeTierGen) return;
         if (!snap.exists) return;
         var data = snap.data() || {};
-        if (typeof currentUser !== 'undefined' && currentUser) {
-            if (Array.isArray(data.visibleBadges)) currentUser.visibleBadges = data.visibleBadges;
-            if (data.badgeCounters) {
-                currentUser.badgeCounters = Object.assign({}, currentUser.badgeCounters || {}, data.badgeCounters);
-            }
-        }
-        if (Array.isArray(data.visibleBadges) && typeof earnedBadges !== 'undefined' && earnedBadges && earnedBadges.add) {
-            data.visibleBadges.forEach(function(id) { try { earnedBadges.add(id); } catch (e) {} });
-        }
-        var still = document.getElementById('badgeTierModal');
-        var stillFam = still && still.getAttribute('data-family');
-        if (stillFam && typeof window.showBadgeTiers === 'function') {
-            window.showBadgeTiers(stillFam, { skipServerRefresh: true });
-        }
-    }).catch(function() {});
+        window.mergeBadgeAwardState({
+            visibleBadges: data.visibleBadges,
+            badgeCounters: data.badgeCounters
+        });
+        window._paintOpenBadgeTiers();
+    }).catch(function(err) {
+        console.warn('[refreshOpenBadgeTiers]', err && (err.message || err));
+    });
 };
 // © 2024-2026 603BTC LLC. All rights reserved.
 // This code is proprietary. See LICENSE file. Do not copy or redistribute.

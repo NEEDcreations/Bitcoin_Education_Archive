@@ -7470,9 +7470,13 @@ function _flexMarkDone(actionId, onDone, extra) {
             if (typeof data.flexFullDays === 'number') window._flexFullDays = data.flexFullDays;
             if (data.flexDayComplete) _flexClaimDayRewards(data);
             if (typeof window._paintFlexHubGoal === 'function') window._paintFlexHubGoal();
-            // Progress badges are granted after awardPoints returns, so an
-            // open Arena modal can stay on "Start earning to unlock Bronze".
-            // Re-read the user doc and repaint if that modal is still open.
+            // Merge badge ids/counters from the callable result (and an
+            // optimistic Checkmate increment when the result has none) so
+            // an open Arena modal updates without waiting on a server get.
+            // Keep the get as a backup; it cannot overwrite a newer paint.
+            if (typeof window.applyBadgeAwardResult === 'function') {
+                window.applyBadgeAwardResult(data, { chessMate: !!(extra && extra.chessMove) });
+            }
             if (typeof window.refreshOpenBadgeTiers === 'function') window.refreshOpenBadgeTiers();
         }).catch(function () {});
     }
