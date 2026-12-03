@@ -982,7 +982,7 @@ test('kill switch client and SW v2551 pins', () => {
     assert.ok(html404.includes('kill-switch.js?v=20261128_v2744'));
     assert.ok(html.indexOf('kill-switch.js?v=20261128_v2744') < html.indexOf('ranking.js?v=20261209_v2792'));
     const ranking = read('ranking.js');
-    assert.ok(ranking.includes("/admin-panel.js?v=20261116_v2581"));
+    assert.ok(ranking.includes("/admin-panel.js?v=20261209_v2792"));
     assert.ok(!ranking.includes("/admin-panel.js?v=20261111_v2551"));
     assert.ok(!html.includes('ranking.js?v=20261114_v2569'));
     assert.ok(ranking.includes('adminSetKillSwitch: 1'));
