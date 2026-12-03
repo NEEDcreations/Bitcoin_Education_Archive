@@ -401,6 +401,12 @@ test('the page heartbeats only while playing and visible, and does not write the
     assert.ok(client.includes(".collection('tctv_watch').doc(user.uid).get()"));
     const tv = read('timechain-tv.js');
     assert.ok(tv.includes('P=window._tctvYtPlayer=new YT.Player("tctv-player"'));
+    assert.ok(tv.includes('function tctvSetWatchVideo(id)'));
+    assert.ok(client.includes('getVideoData'));
+    const todayCard = read('today-card.js');
+    assert.ok(todayCard.includes('dailyTaskEnabled'));
+    assert.ok(todayCard.includes('Watch Timechain TV, completed'));
+    assert.ok(!todayCard.includes('Watch Bitcoin Quest Originals, completed'));
     const html = read('index.html');
     assert.strictEqual(html, read('404.html'));
     assert.ok(html.includes('id="tctvWatchBtn"'));
@@ -409,6 +415,7 @@ test('the page heartbeats only while playing and visible, and does not write the
     assert.ok(html.includes('#em-quick-actions { display:grid; gap:8px; grid-template-columns: repeat(6, minmax(0, 1fr)); }'));
     assert.strictEqual(html.includes('.em-quick-actions {'), false);
     assert.ok(html.includes('tctv-watch.js?v=20261209_v2792'));
+    assert.ok(!html.includes('tctv-watch.js?v=20261203_v2791'));
     assert.ok(html.includes('tctv-originals.js?v=20261209_v2792'));
     assert.ok(html.includes('tctv-originals-player.js?v=20261128_v2744'));
     assert.ok(html.includes('tctv-chrome.js?v=20261128_v2744'));
@@ -426,7 +433,8 @@ test('the page heartbeats only while playing and visible, and does not write the
     assert.ok(watchTag.includes('color:var(--text-faint)'));
     assert.strictEqual(client.includes('borderColor'), false);
     assert.strictEqual(client.includes('style.color'), false);
-    assert.ok(html.includes('timechain-tv.js?v=20261128_v2745'));
+    assert.ok(html.includes('timechain-tv.js?v=20261203_v2792'));
+    assert.ok(!html.includes('timechain-tv.js?v=20261128_v2745'));
     assert.ok(!html.includes('timechain-tv.js?v=20261105_v2502'));
     assert.ok(!html.includes('timechain-tv.js?v=20261026_v2420'));
     assert.ok(!html.includes('timechain-tv.js?v=20261024_v2353'));
@@ -699,14 +707,15 @@ function bootWatch(opts) {
     sandbox.window = sandbox;
     sandbox.window.getDailyKey = function () { return opts.day || '2026-10-22'; };
     sandbox.window._tctvActive = opts.active !== false;
+    var videoId = opts.videoId || 'orig-test-1';
     sandbox.window._tctvYtPlayer = {
         getPlayerState: function () { return playerState; },
         isMuted: function () { return opts.muted === true; },
         getPlaybackRate: function () { return opts.playbackRate != null ? opts.playbackRate : 1; },
-        playVideo: function () { playerState = 1; }
+        playVideo: function () { playerState = 1; },
+        getVideoData: function () { return { video_id: videoId }; }
     };
     sandbox.window.YT = { PlayerState: { PLAYING: 1, PAUSED: 2, BUFFERING: 3, ENDED: 0 } };
-    var videoId = opts.videoId || 'orig-test-1';
     sandbox.window._tctvOriginals = opts.originals || {
         taskEnabled: function () { return opts.taskEnabled !== false; },
         dailyTaskEnabled: function () { return true; },
@@ -721,9 +730,14 @@ function bootWatch(opts) {
         volume: opts.muted === true ? 0 : 1,
         playbackRate: opts.playbackRate != null ? opts.playbackRate : 1
     });
-    sandbox.window._tctvCurrentSource = opts.source || (stream ? 'stream' : 'youtube');
-    sandbox.window._tctvCurrentVideoId = videoId;
     sandbox.window._tctvStreamPlayer = stream;
+    if (opts.unsetWatchGlobals) {
+        delete sandbox.window._tctvCurrentSource;
+        delete sandbox.window._tctvCurrentVideoId;
+    } else {
+        sandbox.window._tctvCurrentSource = opts.source || (stream ? 'stream' : 'youtube');
+        sandbox.window._tctvCurrentVideoId = videoId;
+    }
     sandbox.window.showToast = function (text) { toasts.push(text); };
     sandbox.window._paintTodayCard = function () { painted += 1; };
     if (opts.appCheck !== undefined) {
@@ -771,6 +785,7 @@ function bootWatch(opts) {
     return {
         ids: ids,
         document: document,
+        window: sandbox.window,
         calls: calls,
         toasts: toasts,
         timers: timers,
@@ -1161,6 +1176,29 @@ test('YouTube playback ticks the chip and sends a heartbeat', () => {
     page.run(60000);
     assert.ok(page.calls.length >= 1);
     assert.strictEqual(page.calls[0].payload.videoId, 'dQw4w9WgXcQ');
+});
+
+test('a YouTube player with no watch globals still sends a heartbeat', () => {
+    const page = bootReady({
+        now: T0,
+        unsetWatchGlobals: true,
+        stream: null,
+        videoId: 'dQw4w9WgXcQ',
+        snap: { data: { day: '2026-10-22', seconds: 120, lastCreditMs: T0, awardedDay: '' } }
+    });
+    assert.strictEqual(page.window._tctvCurrentVideoId, undefined);
+    assert.strictEqual(page.window._tctvCurrentSource, undefined);
+    page.setNow(T0 + 60000);
+    page.run(1000);
+    assert.ok(page.armed(60000) >= 1);
+    page.run(60000);
+    assert.ok(page.calls.length >= 1);
+    assert.strictEqual(page.calls[0].name, 'tctvWatchHeartbeat');
+    assert.strictEqual(page.calls[0].payload.videoId, 'dQw4w9WgXcQ');
+    assert.strictEqual(page.calls[0].payload.visible, true);
+    assert.strictEqual(page.calls[0].payload.muted, false);
+    assert.strictEqual(page.calls[0].payload.paused, false);
+    assert.strictEqual(page.calls[0].payload.playbackRate, 1);
 });
 
 test('the daily task stays visible when there are no Originals', () => {

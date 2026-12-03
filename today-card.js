@@ -709,10 +709,10 @@
         setSub('nqSpinSub', spun ? 'Done' : '');
         var watched = watchDone();
         var watchBtn = document.getElementById('tctvWatchBtn');
-        var originalsOn = window._tctvOriginals && typeof window._tctvOriginals.taskEnabled === 'function' && window._tctvOriginals.taskEnabled();
+        var taskOn = !window._tctvOriginals || typeof window._tctvOriginals.dailyTaskEnabled !== 'function' || window._tctvOriginals.dailyTaskEnabled();
         var taskCard = (window._tctvOriginals && window._tctvOriginals.TASK_CARD) || 'Watch 10 minutes of Timechain TV today to earn 100 XP and 1 OrangeTix. YouTube videos and Bitcoin Quest Originals both count.';
         if (watchBtn) {
-            if (!originalsOn) {
+            if (!taskOn) {
                 watchBtn.hidden = true;
                 watchBtn.setAttribute('hidden', '');
                 watchBtn.setAttribute('data-em-hidden', 'tctv-originals');
@@ -721,7 +721,7 @@
                 watchBtn.removeAttribute('hidden');
                 watchBtn.removeAttribute('data-em-hidden');
                 mark(watchBtn, watched);
-                watchBtn.setAttribute('aria-label', watched ? 'Watch Bitcoin Quest Originals, completed' : taskCard);
+                watchBtn.setAttribute('aria-label', watched ? 'Watch Timechain TV, completed' : taskCard);
                 watchBtn.setAttribute('title', taskCard);
             }
         }
