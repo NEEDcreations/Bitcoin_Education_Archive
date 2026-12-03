@@ -28,11 +28,26 @@ import { MINIAPP_CARDS, MINIAPP_CARD_VERSION } from './miniapp-cards.js';
 // Bot user-agent patterns
 const BOT_UA = /googlebot|bingbot|yandex|baiduspider|duckduckbot|slurp|facebot|facebookexternalhit|twitterbot|linkedinbot|telegrambot|discordbot|whatsapp|ia_archiver|archive\.org_bot|applebot|semrushbot|ahrefsbot|mj12bot|dotbot|petalbot|rogerbot|sogou|exabot|swiftbot/i;
 
-const PRIMARY_ORIGIN = 'https://bitcoineducation.quest';
+const DEFAULT_PRIMARY_ORIGIN = 'https://bitcoineducation.quest';
 // Pages hosts the static site. The custom domain is this worker, so the
 // channel index and pass-through fetches must not go back through PRIMARY_ORIGIN.
-const PAGES_ORIGIN = 'https://bitcoin-quest.pages.dev';
-const CHANNEL_INDEX_URL = PAGES_ORIGIN + '/channel_index.js';
+const DEFAULT_PAGES_ORIGIN = 'https://bitcoin-quest.pages.dev';
+// Live keeps these defaults (seo-router has no vars). Staging
+// (seo-router-staging) sets PAGES_ORIGIN, PRIMARY_ORIGIN, PROXY_FIREBASE=0
+// and KEEP_NOINDEX=1 so this script never points at live or strips staging's
+// noindex tag.
+function originConfig(env) {
+    env = env || {};
+    return {
+        primary: env.PRIMARY_ORIGIN || DEFAULT_PRIMARY_ORIGIN,
+        pages: env.PAGES_ORIGIN || DEFAULT_PAGES_ORIGIN,
+        proxyFirebase: env.PROXY_FIREBASE !== '0' && env.PROXY_FIREBASE !== 'false',
+        keepNoindex: env.KEEP_NOINDEX === '1' || env.KEEP_NOINDEX === 'true',
+    };
+}
+const PRIMARY_ORIGIN = DEFAULT_PRIMARY_ORIGIN;
+const PAGES_ORIGIN = DEFAULT_PAGES_ORIGIN;
+const CHANNEL_INDEX_URL = DEFAULT_PAGES_ORIGIN + '/channel_index.js';
 
 function getOrigin(request) {
     return new URL(request.url).origin;
@@ -102,7 +117,8 @@ function spaRedirectTarget(page, search) {
     if (card) parts.push('card=' + card);
     if (client) parts.push('client=' + encodeURIComponent(client));
     const query = parts.length ? ('?' + parts.join('&')) : '';
-    return PRIMARY_ORIGIN + '/' + query + '#' + page;
+    const host = (originConfig.current && originConfig.current.primary) || PRIMARY_ORIGIN;
+    return host + '/' + query + '#' + page;
 }
 
 let channelCache = null;
@@ -111,7 +127,8 @@ let channelCacheTs = 0;
 async function getChannelIndex() {
     if (channelCache && Date.now() - channelCacheTs < 3600000) return channelCache;
     try {
-        const res = await fetch(CHANNEL_INDEX_URL);
+        const pages = (originConfig.current && originConfig.current.pages) || PAGES_ORIGIN;
+        const res = await fetch(pages + '/channel_index.js');
         const text = await res.text();
         const json = text.replace(/^var CHANNELS\s*=\s*/, '').replace(/;\s*$/, '');
         channelCache = JSON.parse(json);
@@ -188,7 +205,14 @@ function buildCSP(nonce, opts) {
             " https://pagead2.googlesyndication.com" +  // AdSense (RLDA-40)
             " https://www.googletagservices.com" +
             " https://adservice.google.com" +
-            " https://fundingchoicesmessages.google.com", // AdSense Privacy & messaging / Funding Choices
+            " https://fundingchoicesmessages.google.com" +
+            // AdSense + H5 adBreak. CSP * matches one DNS label only, so
+            // securepubads.g.doubleclick.net is not covered by *.doubleclick.net,
+            // and ep1/ep2.adtrafficquality.google are not covered by *.google.com.
+            " https://www.googleadservices.com" +
+            " https://securepubads.g.doubleclick.net" +
+            " https://ep1.adtrafficquality.google" +
+            " https://ep2.adtrafficquality.google",
 
         // connect-src: every outbound fetch / WebSocket the app makes
         "connect-src 'self'" +
@@ -219,7 +243,10 @@ function buildCSP(nonce, opts) {
             " https://*.doubleclick.net" +
             " https://adservice.google.com" +
             " https://acceptable.a-ads.com" +
-            " https://fundingchoicesmessages.google.com",
+            " https://fundingchoicesmessages.google.com" +
+            " https://www.googleadservices.com" +
+            " https://ep1.adtrafficquality.google" +
+            " https://ep2.adtrafficquality.google",
 
         "img-src 'self' data: blob: https:",         // Broad: GIF picker, user avatars, YouTube thumbs
 
@@ -260,6 +287,10 @@ function buildCSP(nonce, opts) {
             " https://tpc.googlesyndication.com" +
             " https://pagead2.googlesyndication.com" +
             " https://fundingchoicesmessages.google.com" +
+            " https://www.googleadservices.com" +
+            " https://*.safeframe.googlesyndication.com" +
+            " https://ep1.adtrafficquality.google" +
+            " https://ep2.adtrafficquality.google" +
             (allowSubstackSubscribe ? " https://603btc.substack.com" : ""), // waitlist browser subscribe iframe
 
         "font-src 'self' https://fonts.gstatic.com",
@@ -554,38 +585,48 @@ function botHtmlResponse(body, nonce, method, extraHeaders) {
 // strip GitHub-style .html paths, fetch Pages directly, follow same-origin
 // .html redirects, and rewrite other Pages redirects back to this host.
 
+
+function applyOriginHeaders(headers, cfg) {
+    if (cfg && cfg.keepNoindex) headers.set('X-Robots-Tag', 'noindex, nofollow');
+    else headers.delete('x-robots-tag');
+    return headers;
+}
+
 function pagesPath(path) {
     if (path.endsWith('/index.html')) return path.slice(0, -10);
     if (path.endsWith('.html')) return path.slice(0, -5);
     return path;
 }
 
-async function fetchOrigin(request, url) {
-    const target = PAGES_ORIGIN + pagesPath(url.pathname) + url.search;
+async function fetchOrigin(request, url, cfg) {
+    cfg = cfg || originConfig.current || originConfig();
+    const pages = cfg.pages || PAGES_ORIGIN;
+    const target = pages + pagesPath(url.pathname) + url.search;
     let resp = await fetch(new Request(target, request), { redirect: 'manual' });
     for (let i = 0; i < 3 && resp.status >= 300 && resp.status < 400; i++) {
         const loc = resp.headers.get('location');
         if (!loc) break;
         const next = new URL(loc, target);
-        if (next.origin !== PAGES_ORIGIN) break;
+        if (next.origin !== pages) break;
         if (url.pathname.endsWith('.html')) {
             resp = await fetch(new Request(next.toString(), request), { redirect: 'manual' });
             continue;
         }
         const headers = new Headers(resp.headers);
         headers.set('location', url.origin + next.pathname + next.search + next.hash);
-        headers.delete('x-robots-tag');
+        applyOriginHeaders(headers, cfg);
         return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers });
     }
     const headers = new Headers(resp.headers);
-    headers.delete('x-robots-tag');
+    applyOriginHeaders(headers, cfg);
     return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers });
 }
 
 // ─── Main Handler ─────────────────────────────────────────────────────────────
 
 export default {
-    async fetch(request) {
+    async fetch(request, env) {
+        originConfig.current = originConfig(env);
         const url    = new URL(request.url);
         const httpsTarget = httpsRedirectTarget(request.url);
         if (httpsTarget) return Response.redirect(httpsTarget, 301);
@@ -644,7 +685,7 @@ export default {
 
         // Firebase proxy: /__/auth/* and /__/firebase/* → bitcoin-education-archive.firebaseapp.com
         // /__/firebase/pat is the App Check token endpoint — must be proxied same as auth
-        if (path.startsWith('/__/firebase/')) {
+        if (path.startsWith('/__/firebase/') && originConfig.current.proxyFirebase) {
             const targetUrl = 'https://bitcoin-education-archive.firebaseapp.com' + path + url.search;
             try {
                 const proxyResp = await fetch(targetUrl, {
@@ -666,7 +707,7 @@ export default {
         // authDomain is set to "bitcoineducation.quest" so Firebase's auth iframe and handler
         // stay same-origin with the app. Without this, iOS ITP and Android cookie partitioning
         // block the cross-origin postMessage from the auth iframe, killing session restore.
-        if (path.startsWith('/__/auth/')) {
+        if (path.startsWith('/__/auth/') && originConfig.current.proxyFirebase) {
             const targetUrl = 'https://bitcoin-education-archive.firebaseapp.com' + path + url.search;
             try {
                 const proxyResp = await fetch(targetUrl, {

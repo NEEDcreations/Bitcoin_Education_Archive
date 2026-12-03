@@ -2,3 +2,20 @@ name = "seo-router"
 main = "worker.js"
 compatibility_date = "2024-01-01"
 account_id = "bc12a6ce8540408b7552f1d658c45bf7"
+
+# Staging is a separate Worker (seo-router-staging). Never point this
+# default env at dev.bitcoineducation.quest, and never put a live route
+# on the staging env. Deploy staging only with:
+#   npx wrangler deploy --env staging --keep-vars
+# then (once) attach route dev.bitcoineducation.quest/* to seo-router-staging.
+# Live remains: npx wrangler deploy --keep-vars
+# (do not run the live command until Phil's ship card).
+
+[env.staging]
+name = "seo-router-staging"
+
+[env.staging.vars]
+PAGES_ORIGIN = "https://bq-staging.pages.dev"
+PRIMARY_ORIGIN = "https://dev.bitcoineducation.quest"
+PROXY_FIREBASE = "0"
+KEEP_NOINDEX = "1"
