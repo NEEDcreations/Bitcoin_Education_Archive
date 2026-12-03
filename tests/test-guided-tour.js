@@ -938,7 +938,7 @@ test('onboarding: a brand-new player loads the tour script and is marked pending
     const env = makeOnboardingEnv();
     env.w.btcBeginSignedInOnboarding();
     assert.strictEqual(tourScripts(env).length, 1, 'the tour script is requested');
-    assert.ok(tourScripts(env)[0].src.indexOf('/guided-tour.js?v=20261203_v2790') === 0);
+    assert.ok(tourScripts(env)[0].src.indexOf('/guided-tour.js?v=20261209_v2792') === 0);
     stubTour(env, true);
     tourScripts(env)[0].onload();
     assert.deepStrictEqual(env.tourCalls.filter(function (c) { return c === 'markPending'; }), ['markPending']);
@@ -1017,7 +1017,7 @@ test('onboarding: the replay and Need help? entry points close Settings and use 
 
 test('the minified onboarding.js carries the tour hooks and the same script version as the source', () => {
     const min = read('onboarding.js');
-    ['bqTourEnsure', 'bqReplayGuidedTour', 'bqOpenNeedHelp', 'btc_tour_state', '/guided-tour.js?v=20261203_v2790'].forEach(function (needle) {
+    ['bqTourEnsure', 'bqReplayGuidedTour', 'bqOpenNeedHelp', 'btc_tour_state', '/guided-tour.js?v=20261209_v2792'].forEach(function (needle) {
         assert.ok(min.indexOf(needle) !== -1, needle);
         assert.ok(read('onboarding.js.src').indexOf(needle) !== -1, needle);
     });

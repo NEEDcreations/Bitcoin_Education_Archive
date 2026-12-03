@@ -395,7 +395,7 @@ test('cache name is current (v2692 or later) and the TV script cache-buster move
     assert.ok(!html.includes('gifting.js?v=20261024_v2358'));
     assert.ok(!html.includes('gifting.js?v=20261024_v2357'));
     assert.ok(!html.includes('gifting.js?v=20261022_v2254'));
-    assert.ok(html.includes('notifications.js?v=20261202_v2755'));
+    assert.ok(html.includes('notifications.js?v=20261209_v2792'));
     assert.ok(!html.includes('notifications.js?v=20261105_v2497'));
     assert.ok(!html.includes('notifications.js?v=20261024_v2355'));
     assert.ok(!html.includes('notifications.js?v=20261024_v2354'));
@@ -404,7 +404,7 @@ test('cache name is current (v2692 or later) and the TV script cache-buster move
     assert.ok(!html.includes('notifications.js?v=20261022_v2254'));
     assert.ok(!html.includes('gifting.js?v=20261022_lightfix'));
     assert.ok(!html.includes('notifications.js?v=20261022_gifts'));
-    assert.ok(html.includes("'quests.js?v=20261202_v2754'") || html.includes('quests.js?v=20261202_v2754'));
+    assert.ok(html.includes("'quests.js?v=20261209_v2792'") || html.includes('quests.js?v=20261209_v2792'));
     assert.ok(!html.includes("'quests.js?v=20261104_v2477'"));
     assert.ok(!html.includes("'quests.js?v=20261030_v2435'"));
     assert.ok(!html.includes("'quests.js?v=20261026_v2381'"));
@@ -422,7 +422,7 @@ test('cache name is current (v2692 or later) and the TV script cache-buster move
     assert.ok(!html.includes("'quests.js?v=20261023_v2324'"));
     assert.ok(!html.includes('quests.js?v=20261022_v2279'));
     assert.ok(!html.includes('quests.js?v=20261022_v2251'));
-    assert.ok(html.includes('ranking.js?v=20261202_v2750m'));
+    assert.ok(html.includes('ranking.js?v=20261209_v2792'));
     assert.ok(!html.includes('ranking.js?v=20261125_v2693'));
     assert.ok(!html.includes('ranking.js?v=20261102_v2465'));
     assert.ok(!html.includes('ranking.js?v=20261029_v2431'));
@@ -452,7 +452,7 @@ test('cache name is current (v2692 or later) and the TV script cache-buster move
     assert.ok(!html.includes('ranking.js?v=20261022_lightfix'));
     assert.ok(!html.includes('ranking.js?v=20261022_v2251'));
     assert.ok(!html.includes('gifting.js?v=20261022_v2251'));
-    assert.ok(html.includes('bundle.min.js?v=20261202_v2755'));
+    assert.ok(html.includes('bundle.min.js?v=20261209_v2792'));
     assert.ok(!html.includes('bundle.min.js?v=20261101_v2455'));
     assert.ok(!html.includes('bundle.min.js?v=20261029_v2429'));
     assert.ok(!html.includes('bundle.min.js?v=20261026_v2391'));
@@ -477,13 +477,13 @@ test('cache name is current (v2692 or later) and the TV script cache-buster move
     assert.ok(!html.includes('bundle.min.js?v=20261023_v2346'));
     assert.ok(!html.includes('bundle.min.js?v=20261023_v2345'));
     assert.ok(!html.includes('bundle.min.js?v=20261023_v2344'));
-    assert.strictEqual(html.includes('bundle.min.js?v=20261023_v2344'), false);
+    assert.strictEqual(html.includes('bundle.min.js?v=20261209_v2792'), false);
     assert.ok(!html.includes('bundle.min.js?v=20261023_v2343'));
     assert.ok(!html.includes('bundle.min.js?v=20261023_v2342'));
     assert.ok(!html.includes('bundle.min.js?v=20261023_v2341'));
-    assert.strictEqual(html.includes('bundle.min.js?v=20261023_v2341'), false);
+    assert.strictEqual(html.includes('bundle.min.js?v=20261209_v2792'), false);
     assert.ok(!html.includes('bundle.min.js?v=20261023_v2340'));
-    assert.strictEqual(html.includes('bundle.min.js?v=20261023_v2340'), false);
+    assert.strictEqual(html.includes('bundle.min.js?v=20261209_v2792'), false);
     assert.ok(!html.includes('bundle.min.js?v=20261023_v2341'));
     assert.ok(!html.includes('bundle.min.js?v=20261023_v2340'));
     assert.ok(!html.includes('bundle.min.js?v=20261023_v2333'));
@@ -498,7 +498,7 @@ test('cache name is current (v2692 or later) and the TV script cache-buster move
     assert.ok(!html.includes('bundle.min.js?v=20261022_v2261'));
     assert.ok(!html.includes('bundle.min.js?v=20261022_v2252'));
     assert.ok(!html.includes('bundle.min.js?v=20261022_v2246'));
-    assert.ok(html.includes('global-chat.js?v=20261202_v2765'));
+    assert.ok(html.includes('global-chat.js?v=20261209_v2792'));
     assert.ok(!html.includes('global-chat.js?v=20261030_v2436'));
     assert.ok(!html.includes('global-chat.js?v=20261029_v2432'));
     assert.ok(!html.includes('global-chat.js?v=20261026_v2379'));
@@ -519,7 +519,7 @@ test('cache name is current (v2692 or later) and the TV script cache-buster move
     assert.ok(!html.includes('global-chat.js?v=20261023_v2342'));
     assert.ok(!html.includes('global-chat.js?v=20261023_v2341'));
     assert.ok(!html.includes('global-chat.js?v=20261023_v2333'));
-    assert.strictEqual(html.includes('global-chat.js?v=20261023_v2333'), false);
+    assert.strictEqual(html.includes('global-chat.js?v=20261209_v2792'), false);
     assert.ok(!html.includes('global-chat.js?v=20261023_v2333'));
     assert.ok(!html.includes('global-chat.js?v=20261022_v2272'));
     assert.ok(!html.includes('global-chat.js?v=20261022_v2269'));
@@ -530,7 +530,7 @@ test('cache name is current (v2692 or later) and the TV script cache-buster move
     assert.ok(!html.includes('global-chat.js?v=20261022_v2261'));
     assert.ok(!html.includes('global-chat.js?v=20261022_v2252'));
     assert.ok(!html.includes('global-chat.js?v=20261022_v2251'));
-    assert.ok(html.includes('features.registry.js?v=20261203_v2791'));
+    assert.ok(html.includes('features.registry.js?v=20261209_v2792'));
     assert.ok(!html.includes('features.registry.js?v=20261024_v2361'));
     assert.ok(!html.includes('features.registry.js?v=20261024_v2357'));
     assert.ok(!html.includes('features.registry.js?v=20261024_v2355'));
