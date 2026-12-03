@@ -109,6 +109,7 @@ const TESTS = [
     { name: 'Prediction Stats', file: 'test-prediction-stats.js' },
     { name: 'Prediction lock', file: 'test-prediction-lock.js' },
     { name: 'Daily streak leaderboard', file: 'test-streak-board.js' },
+    { name: 'Outage streak restore', file: 'test-outage-streak-restore.js' },
     { name: 'Quest leaderboard', file: 'test-quest-leaderboard.js' },
     { name: 'Timechain TV Presence', file: 'test-tctv-presence.js' },
     { name: 'Timechain TV Leave', file: 'test-tctv-leave.js' },

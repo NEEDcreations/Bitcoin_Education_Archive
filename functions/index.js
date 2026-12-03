@@ -57,6 +57,7 @@ const { testPushTargetAllowed } = require('./src/pushPrefs');
 const { createPredictionJobs } = require('./src/predictionJobs');
 const predictionJobs = createPredictionJobs(db, admin, { sendPush: sendUserPush });
 const streakBoard = require('./src/streakBoard');
+const outageStreakRestore = require('./src/outageStreakRestore');
 const questBoard = require('./src/questBoard');
 const bipBreakthrough = require('./src/bipBreakthrough');
 const lbPrizes = require('./src/lbPrizes');
@@ -4321,11 +4322,34 @@ exports.recordDailyVisit = functionsV1.https.onCall(async (data, context) => {
             const user = userDoc.data();
 
             const today = getOffsetDateKey(); // 5 AM UTC reset — matches client getDailyKey()
-            const lastVisit = user.lastVisit || '';
+            const nowMs = Date.now();
+
+            // Optional one-time streak restore for eligible returning players.
+            // The qualified list is server-side only. This path restores the
+            // count, then today's visit continues it. It pays nothing for
+            // restored days and does not touch holds or claim gates.
+            let qualifier = null;
+            if (outageStreakRestore.inRestoreWindow(today) && !user.outageStreakRestoredAt) {
+                const qRef = db.collection(outageStreakRestore.QUALIFIER_COLLECTION).doc(uid);
+                const qSnap = await t.get(qRef);
+                if (qSnap.exists) qualifier = qSnap.data() || null;
+            }
+            const planned = outageStreakRestore.planVisit(user, today, qualifier, nowMs);
 
             // Already visited today
-            if (lastVisit === today) {
+            if (planned.alreadyVisited && !planned.restoreApplied) {
                 return { alreadyVisited: true, streak: user.streak || 0 };
+            }
+            if (planned.alreadyVisited && planned.restoreApplied) {
+                const patch = outageStreakRestore.alreadyVisitedRestorePatch(user, planned.restoredStreak, nowMs) || outageStreakRestore.visitRestoreFields(nowMs);
+                t.update(userRef, patch);
+                return {
+                    alreadyVisited: true,
+                    streak: planned.restoredStreak,
+                    restored: true,
+                    bonusTickets: 0,
+                    notice: planned.notice
+                };
             }
 
             // Sanity check: streak cannot exceed account age in days
@@ -4340,18 +4364,20 @@ exports.recordDailyVisit = functionsV1.https.onCall(async (data, context) => {
 
             // Calculate streak. Grace lives in streakBoard.nextVisitStreak:
             // yesterday continues, a saved freeze covers one missed day, older resets.
-            let bonusTickets = 0;
-            let oldStreak = user.streak || 0;
+            // After a restore, planVisit bridges the gap in memory so this
+            // does not spend a freeze on the missed window.
+            const visitUser = Object.assign({}, planned.userForVisit);
+            let oldStreak = visitUser.streak || 0;
             if (oldStreak > accountAgeDays) oldStreak = accountAgeDays;
-            const step = streakBoard.nextVisitStreak(Object.assign({}, user, { streak: oldStreak }), today);
+            const step = streakBoard.nextVisitStreak(Object.assign({}, visitUser, { streak: oldStreak }), today);
             let newStreak = step.streak;
             let usedFreeze = step.usedFreeze;
 
-            // Bonus tickets for streak milestones
-            if (newStreak === 7) bonusTickets = 3;
-            else if (newStreak === 30) bonusTickets = 10;
-            else if (newStreak === 100) bonusTickets = 25;
-            else if (newStreak === 365) bonusTickets = 50;
+            // Bonus tickets for streak milestones. Payment checks whether
+            // the tier was already granted (prior bestStreak), not just
+            // whether the new count equals the tier. No sats are granted here.
+            const priorBest = user.bestStreak || 0;
+            let bonusTickets = outageStreakRestore.milestoneTickets(newStreak, priorBest);
 
             // Cap streak to account age
             if (newStreak > accountAgeDays) newStreak = accountAgeDays;
@@ -4373,6 +4399,9 @@ exports.recordDailyVisit = functionsV1.https.onCall(async (data, context) => {
             if (usedFreeze) {
                 updateData.streakFreezes = admin.firestore.FieldValue.increment(-1);
                 updateData.streakFreezesUsed = admin.firestore.FieldValue.increment(1);
+            }
+            if (planned.restoreApplied) {
+                Object.assign(updateData, outageStreakRestore.visitRestoreFields(nowMs));
             }
 
             t.update(userRef, updateData);
@@ -4400,7 +4429,9 @@ exports.recordDailyVisit = functionsV1.https.onCall(async (data, context) => {
                 oldStreak: oldStreak,
                 usedFreeze: usedFreeze,
                 bonusTickets: bonusTickets,
-                totalVisits: (user.totalVisits || 0) + 1
+                totalVisits: (user.totalVisits || 0) + 1,
+                restored: !!planned.restoreApplied,
+                notice: planned.restoreApplied ? planned.notice : undefined
             };
         });
 

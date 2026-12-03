@@ -252,7 +252,9 @@ service cloud.firestore {
         'factionRaceBadges', 'factionChampionUntil', 'factionChampionFlair',
         // Age confirmation. confirmAge18 / confirmAgeUnder18 callables only.
         'over18', 'over18ConfirmedAt', 'ageConfirmed18', 'ageConfirmed18At',
-        'ageConfirmBlocked', 'ageUnder18', 'ageUnder18At', 'guardianOk', 'guardianOkAt'
+        'ageConfirmBlocked', 'ageUnder18', 'ageUnder18At', 'guardianOk', 'guardianOkAt',
+        // One-time daily-streak restore flag (server only; RLDA-92).
+        'outageStreakRestoredAt'
       ];
     }
 
@@ -3214,6 +3216,12 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /kill_switch_rate/{docId} {
+      allow read, write: if false;
+    }
+
+    // One-time server list for the Dec 2026 daily-streak restore (RLDA-92).
+    // Admin SDK only. Clients cannot read or write. Docs expire after Dec 31.
+    match /streak_restore_qualifiers/{uid} {
       allow read, write: if false;
     }
 
