@@ -24,6 +24,7 @@
 // Ghost-mode players are left off the public snapshot.
 
 const { displayName, safePic } = require('./streakBoard');
+const profileTags = require('./profileTags');
 
 const BOARD_SIZE = 50;
 // Fetch about twice the board so ghosts dropped after the read still leave 50.
@@ -534,6 +535,8 @@ function publicProfileOf(data, fields) {
     const pub = {};
     (fields || []).forEach(function (f) { if (f in d) pub[f] = d[f]; });
     if ('points' in d || 'guestUnclaimableXp' in d) pub.points = allTimeXp(d);
+    // rankTag is server-set. shownTag is mirrored only while the player holds it.
+    profileTags.applyPublicTags(pub, d);
     return pub;
 }
 

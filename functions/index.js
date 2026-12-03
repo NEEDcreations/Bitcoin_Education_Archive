@@ -62,6 +62,7 @@ const questBoard = require('./src/questBoard');
 const bipBreakthrough = require('./src/bipBreakthrough');
 const lbPrizes = require('./src/lbPrizes');
 const boardSnapshots = require('./src/boardSnapshots');
+const profileTags = require('./src/profileTags');
 const leaderboardIdentity = require('./src/leaderboardIdentity');
 const leaderboardRank = require('./src/leaderboardRank');
 const joinDate = require('./src/joinDate');
@@ -4561,6 +4562,16 @@ exports.refreshXpAllPvpRaidBoards = onSchedule({
         console.log('[lb snap]', JSON.stringify(results.map(function (r) {
             return { docId: r.docId, skipped: r.skipped, reason: r.reason, rows: r.rows || 0 };
         })));
+        // Top 10 / 25 / 50 tags follow the all-time XP snapshot, after a rebuild only.
+        const xpAll = results.find(function (r) { return r.docId === 'lb_xp_alltime' && !r.skipped && r.doc; });
+        if (xpAll) {
+            try {
+                const tagRun = await profileTags.applyRankTags(db, admin, xpAll.doc.rows);
+                console.log('[rank tags]', JSON.stringify(tagRun));
+            } catch (tagErr) {
+                console.error('[rank tags] failed:', tagErr && tagErr.message);
+            }
+        }
     } catch (e) {
         console.error('[lb snap] all/pvp/raid failed:', e && e.message);
     }
@@ -5995,6 +6006,10 @@ const PUBLIC_PROFILE_FIELDS = [
     // mirrored so chat and profiles can show ADMIN / ARTIST / SUPPORT / Core Contributor.
     'role', 'isAdmin', 'admin',
     'coreContributorUntil',
+    // Leaderboard rank tag (top10 / top25 / top50). Server-set from the all-time
+    // XP snapshot by refreshXpAllPvpRaidBoards. shownTag is not in this list:
+    // boardSnapshots.publicProfileOf mirrors it only while the tag is held.
+    'rankTag',
 ];
 
 const lbDirtyStampAt = Object.create(null);
@@ -6031,6 +6046,8 @@ exports.syncPublicProfile = onDocumentWritten('users/{uid}', async (event) => {
         const pub = {};
         PUBLIC_PROFILE_FIELDS.forEach(f => { if (f in data) pub[f] = data[f]; });
         if ('points' in data || 'guestUnclaimableXp' in data) pub.points = boardSnapshots.allTimeXp(data);
+        // shownTag mirrors only while the player still holds that tag; a lost tag reads as none.
+        profileTags.applyPublicTags(pub, data);
         try {
             await pubRef.set(pub, { merge: false });
             const beforeData = change.before && change.before.exists ? (change.before.data() || {}) : null;

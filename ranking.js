@@ -9721,6 +9721,8 @@ function showSettingsPage(tab) {
             else _emptyLinks.push(s);
         });
 
+        // Name tag picker: which earned tag shows next to the name (utils.js).
+        if (typeof window._shownTagSettingsHtml === 'function' && currentUser) html += window._shownTagSettingsHtml(currentUser);
         html += '<div style="background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px;">' +
             '<div style="font-size:0.75rem;color:var(--text-faint);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">📝 Public Profile</div>' +
             '<div style="color:var(--text-muted);font-size:0.8rem;margin-bottom:10px;">Visible when someone clicks your name on the leaderboard</div>' +

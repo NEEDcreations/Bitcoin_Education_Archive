@@ -203,7 +203,10 @@ service cloud.firestore {
         'explorationMilestone_75', 'explorationMilestone_100',
         'pendingLeaderboardReward',
         'experienceMode', 'pvpAlertsMuted', 'pvpPushEnabled', 'pvpPushShard',
-        'shareCardsShown'
+        'shareCardsShown',
+        // Which earned tag shows next to the name. Value shape checked in
+        // profileShapeOk; syncPublicProfile mirrors it only while it is held.
+        'shownTag'
       ];
     }
 
@@ -248,6 +251,8 @@ service cloud.firestore {
         'bipBreakthroughBipId', 'bipBreakthroughClaimedWeek', 'bipBreakthroughClaimedAt',
         'bipBreakthroughClaimedBipId', 'bipBadges',
         'coreContributorUntil', 'coreContributorTitle',
+        // Leaderboard rank tag (top10/top25/top50). refreshXpAllPvpRaidBoards only.
+        'rankTag',
         // Faction race end prizes (server-only; onFactionTotalsWritten awards)
         'factionRaceBadges', 'factionChampionUntil', 'factionChampionFlair',
         // Age confirmation. confirmAge18 / confirmAgeUnder18 callables only.
@@ -397,7 +402,7 @@ service cloud.firestore {
                         // Daily quest gating (CF)
                         'dailyAllThreeDate', 'dailyQuizDone', 'dailyTriviaDone', 'dailyPollDone',
                         // Admin / anti-fraud fields — NEVER writable by clients
-                        'isAdmin', 'role', 'admin',
+                        'isAdmin', 'role', 'admin', 'rankTag',
                         'banned', 'ban_reason', 'flagged', 'flag_reason',
                         'withdrawals_disabled', 'satsDisabled',
                         'known_ips', 'fingerprint', 'fraudScore',
@@ -467,6 +472,9 @@ service cloud.firestore {
       function profileShapeOk() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
         return changed.hasOnly(profileClientFields())
+          && (!changed.hasAny(['shownTag'])
+            || !('shownTag' in request.resource.data)
+            || request.resource.data.shownTag in ['id', 'rank', 'core', 'none'])
           && (!changed.hasAny(['username'])
             || !('username' in request.resource.data)
             || (request.resource.data.username is string
