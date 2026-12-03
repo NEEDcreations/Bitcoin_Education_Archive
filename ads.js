@@ -20,6 +20,16 @@
  * Holdout vs ads is recorded as aggregate daily-active and next-day-return
  * counts only (ads_holdout_stats/{YYYY-MM-DD}). No per-user export.
  *
+ * Weekly ad levels (Phil, Nov 25 plan; Dec 2, 7:35 PM ET: "increase our ad
+ * level"). ADS_LEVEL is the highest level that may serve.
+ *   Level 1: A-ADS Home banner (+ AdSense banners on Learn quests / arcade).
+ *   Level 2: one Google full-screen break after a finished quest, once every
+ *            third quest, never on the results screen itself.
+ * Level 2 uses exactly the same gates as every other ad (signed-in, 18+,
+ * not Kids / Classroom / Premium, not Timechain TV, not in the holdout,
+ * not geo-blocked, not on a claim / wallet / admin surface). A page can
+ * only lower the level with window.BQ_ADS_LEVEL, never raise it.
+ *
  * Privacy choices (feat/ads-privacy-choices-1126): honor Global Privacy
  * Control and a "Your Privacy Choices" opt-out. Opted-out users get
  * AdSense non-personalized ads (requestNonPersonalizedAds=1 / npa=1) and
@@ -35,6 +45,15 @@
     'use strict';
 
     var HOLDOUT_PCT = 20;
+    // Highest weekly ad level that may serve. Level 2 = after-quest break.
+    var ADS_LEVEL = 2;
+    var AFTER_QUEST_LEVEL = 2;
+    var AFTER_QUEST_EVERY = 3;
+    var AFTER_QUEST_MIN_GAP_MS = 5 * 60 * 1000;
+    var AFTER_QUEST_DAILY_CAP = 3;
+    var AFTER_QUEST_DELAY_MS = 900;
+    var AFTER_QUEST_PENDING_MS = 10 * 60 * 1000;
+    var AFTER_QUEST_KEY = 'bq_ads_after_quest';
     var AADS_UNIT = '2463147';
     var AADS_SRC = 'https://acceptable.a-ads.com/2463147/?size=Adaptive';
     var ADSENSE_CLIENT = 'ca-pub-7244515226002177';
@@ -47,6 +66,11 @@
         'learning-quests': true,
         'proof-of-play': true,
         arcade: true
+    };
+    // Full-screen break surfaces, each with the weekly level that turns it on.
+    // Not in ALLOWED_SURFACES: no slot is ever drawn for them.
+    var BREAK_SURFACES = {
+        'after-quest': AFTER_QUEST_LEVEL
     };
     var ADSENSE_SURFACES = {
         'learning-quests': true,
@@ -841,6 +865,19 @@
         return !!ALLOWED_SURFACES[surface];
     }
 
+    function adsLevel() {
+        var lvl = ADS_LEVEL;
+        try {
+            var o = root && root.BQ_ADS_LEVEL;
+            if (typeof o === 'number' && isFinite(o) && o < lvl) lvl = Math.max(0, Math.floor(o));
+        } catch (e) {}
+        return lvl;
+    }
+
+    function isBreakSurface(surface) {
+        return Object.prototype.hasOwnProperty.call(BREAK_SURFACES, surface) && adsLevel() >= BREAK_SURFACES[surface];
+    }
+
     /**
      * Decide whether ads may show, and which experiment group (if any)
      * this daily-active belongs to. Guests, users without a known adult
@@ -891,7 +928,7 @@
         } else if (holdout) {
             reason = 'holdout';
             experimentGroup = 'holdout';
-        } else if (!isAllowedSurface(surface)) {
+        } else if (!isAllowedSurface(surface) && !isBreakSurface(surface)) {
             reason = 'surface';
         } else {
             show = true;
@@ -1115,6 +1152,10 @@
         s.src = wanted;
         s.crossOrigin = 'anonymous';
         s.setAttribute('data-bq-adsense', '1');
+        // Needed by Google's adBreak (level 2 after-quest break). The
+        // ?client= query already names the same publisher.
+        s.setAttribute('data-ad-client', ADSENSE_CLIENT);
+        s.setAttribute('data-ad-frequency-hint', '180s');
         if (npa) s.setAttribute('data-npa', '1');
         else personalizedAdsLive = true;
         (document.head || document.documentElement).appendChild(s);
@@ -1315,6 +1356,119 @@
         return decision;
     }
 
+    // ---- Level 2: one full-screen break after a finished quest ----------
+    // Nothing is drawn by us. Google's Ad Placement API (adBreak) decides
+    // whether an ad is ready. If AdSense is not approved, the script does
+    // not load, or there is no fill, nothing happens and the player sees
+    // no change. The break runs when the player closes the quest, never on
+    // the results screen, and never on Timechain TV.
+    var afterQuestPendingAt = 0;
+    var afterQuestTimer = null;
+
+    function readAfterQuestState(now) {
+        var day = etDateKey(new Date(now));
+        var st = null;
+        try { st = JSON.parse(storageGet(AFTER_QUEST_KEY) || 'null'); } catch (e) { st = null; }
+        if (!st || typeof st !== 'object' || st.day !== day) st = { day: day, n: 0, shown: 0, last: 0 };
+        st.n = Number(st.n) || 0;
+        st.shown = Number(st.shown) || 0;
+        st.last = Number(st.last) || 0;
+        return st;
+    }
+
+    function writeAfterQuestState(st) {
+        storageSet(AFTER_QUEST_KEY, JSON.stringify(st));
+    }
+
+    // A quest was submitted (graded). Counts once per quest until the
+    // player closes it. Double submits and empty quests do not count.
+    function noteQuestFinished(input) {
+        input = input || {};
+        var now = input.now != null ? Number(input.now) : Date.now();
+        var submitted = input.submitted != null ? input.submitted === true : !!(root && root._questSubmitted === true);
+        if (!submitted) return { counted: false, reason: 'not-submitted' };
+        if (afterQuestPendingAt && now - afterQuestPendingAt < AFTER_QUEST_PENDING_MS) {
+            return { counted: false, reason: 'already-counted' };
+        }
+        var st = readAfterQuestState(now);
+        st.n += 1;
+        writeAfterQuestState(st);
+        afterQuestPendingAt = now;
+        return { counted: true, n: st.n };
+    }
+
+    function afterQuestDecision(input) {
+        input = input || {};
+        var now = input.now != null ? Number(input.now) : Date.now();
+        var out = { show: false, reason: null, level: adsLevel(), surface: 'after-quest' };
+        if (!isBreakSurface('after-quest')) { out.reason = 'level'; return out; }
+        // Judge the page the player is really on (decide() below sees the
+        // synthetic after-quest surface).
+        if (isTimechainTvSurface(input)) { out.reason = 'tctv'; return out; }
+        if (isKidsSurface(input)) { out.reason = 'kids-surface'; return out; }
+        var d = decide(Object.assign({}, input, { surface: 'after-quest' }));
+        out.decision = d;
+        out.experimentGroup = d.experimentGroup;
+        if (!d.show) { out.reason = d.reason || 'surface'; return out; }
+        if (fillsBlocked(input)) { out.reason = 'geo'; return out; }
+        if (isSensitiveSurface(input) || sensitiveUiOpen()) { out.reason = 'sensitive'; return out; }
+        if (isTimechainTvSurface(input)) { out.reason = 'tctv'; return out; }
+        var st = readAfterQuestState(now);
+        if (st.n < 1 || st.n % AFTER_QUEST_EVERY !== 0) { out.reason = 'cadence'; return out; }
+        if (st.shown >= AFTER_QUEST_DAILY_CAP) { out.reason = 'daily-cap'; return out; }
+        if (st.last && now - st.last < AFTER_QUEST_MIN_GAP_MS) { out.reason = 'gap'; return out; }
+        out.show = true;
+        out.npa = !!d.npa;
+        return out;
+    }
+
+    function ensureAdBreakApi() {
+        if (!root) return false;
+        root.adsbygoogle = root.adsbygoogle || [];
+        if (typeof root.adBreak !== 'function') {
+            root.adBreak = root.adConfig = function (o) { root.adsbygoogle.push(o); };
+        }
+        return true;
+    }
+
+    // Runs the break if every gate passes. Returns the decision.
+    function runAfterQuestBreak(input) {
+        input = input || {};
+        var now = input.now != null ? Number(input.now) : Date.now();
+        var res = afterQuestDecision(input);
+        if (!res.show) return res;
+        var st = readAfterQuestState(now);
+        st.shown += 1;
+        st.last = now;
+        writeAfterQuestState(st);
+        try {
+            injectAdsenseScript(!!res.npa);
+            ensureAdBreakApi();
+            if (res.npa) applyNonPersonalizedAds(true);
+            root.adBreak({ type: 'next', name: 'after-quest' });
+            res.started = true;
+        } catch (e) {
+            res.started = false;
+        }
+        return res;
+    }
+
+    function onQuestClosed(input) {
+        input = input || {};
+        var now = input.now != null ? Number(input.now) : Date.now();
+        if (!afterQuestPendingAt) return null;
+        var fresh = now - afterQuestPendingAt < AFTER_QUEST_PENDING_MS;
+        afterQuestPendingAt = 0;
+        if (!fresh) return null;
+        if (input.immediate === true || typeof setTimeout !== 'function') return runAfterQuestBreak(input);
+        if (afterQuestTimer) { try { clearTimeout(afterQuestTimer); } catch (e) {} }
+        afterQuestTimer = setTimeout(function () {
+            afterQuestTimer = null;
+            try { runAfterQuestBreak({}); } catch (e2) {}
+        }, AFTER_QUEST_DELAY_MS);
+        return { scheduled: true };
+    }
+
     function hookFn(obj, name, after) {
         if (!obj || typeof obj[name] !== 'function' || obj[name]._bqAdsHooked) return;
         var orig = obj[name];
@@ -1431,6 +1585,8 @@
         hookFn(window, 'exitProofOfPlay', function () { sync(); });
         hookFn(window, 'renderLearningQuestHub', function () { sync({ surface: 'learning-quests' }); });
         hookFn(window, 'leaveTimechainTV', function () { sync(); });
+        hookFn(window, 'submitQuest', function () { noteQuestFinished(); });
+        hookFn(window, 'closeQuest', function () { onQuestClosed(); });
         hookFn(window, 'renderTimechainTV', function () { hideAllSlots(); });
         hookFn(window, 'renderMarketplace', function () { sync({ surface: 'marketplace' }); });
         if (!window._bqAdsPopstate) {
@@ -1480,6 +1636,10 @@
 
     var api = {
         HOLDOUT_PCT: HOLDOUT_PCT,
+        ADS_LEVEL: ADS_LEVEL,
+        AFTER_QUEST_EVERY: AFTER_QUEST_EVERY,
+        AFTER_QUEST_DAILY_CAP: AFTER_QUEST_DAILY_CAP,
+        AFTER_QUEST_MIN_GAP_MS: AFTER_QUEST_MIN_GAP_MS,
         AADS_UNIT: AADS_UNIT,
         AADS_SRC: AADS_SRC,
         ADSENSE_CLIENT: ADSENSE_CLIENT,
@@ -1507,6 +1667,12 @@
         currentSurface: currentSurface,
         isAllowedSurface: isAllowedSurface,
         decide: decide,
+        adsLevel: adsLevel,
+        isBreakSurface: isBreakSurface,
+        noteQuestFinished: noteQuestFinished,
+        afterQuestDecision: afterQuestDecision,
+        runAfterQuestBreak: runAfterQuestBreak,
+        onQuestClosed: onQuestClosed,
         shouldShowAds: shouldShowAds,
         aadsIframeHtml: aadsIframeHtml,
         recordDailyAggregate: recordDailyAggregate,
