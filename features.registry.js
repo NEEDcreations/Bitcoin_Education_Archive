@@ -259,7 +259,7 @@
             { id: 'meetup', q: 'What is IRL Sync?', a: 'IRL Sync lists Bitcoin meetups, and Meetup Builder helps you organize one. Open IRL Sync from the menu to find a meetup near you.' }
         ]},
         { id: 'referrals', title: 'Referrals & Tips', items: [
-            { id: 'referral', q: 'How do referrals work?', a: 'Share your referral link from the home page or Invite friends. When a friend who signs up with your link reaches 2,140 points (Scholar exam points do not count), you both get 50 Orange Tickets automatically.' },
+            { id: 'referral', q: 'How do referrals work?', a: 'When a friend you invite reaches 2,140 XP (Scholar exam points don\'t count), you both get 50 Orange Tickets once their account is 7 days old and passes the usual checks. Tap Invite on the home screen. Copy or share your link.' },
             { id: 'tips', q: 'How do I tip someone?', a: 'You can tip another user with Lightning sats if they have a Lightning address saved. Open a profile and use Tip. If your wallet is already connected, pick an amount, tap Tip, and confirm once to pay from that wallet. If no wallet is connected, or a payment does not go through, you can still copy the Lightning address or invoice. Tips from Mart, the DJ bar, and beat cards use the right name and payee. That is a tip to a person, not a donation to the site. To receive tips, save your own Lightning address in Settings → Account.' },
             { id: 'donate', q: 'How do I donate to the archive?', a: 'Tap the donate button at the top of the home screen, or open Donate from search. You can send Lightning, on-chain bitcoin, or use the fiat options listed on that page. This supports the project, and is separate from tipping another player.' }
         ]},
@@ -555,7 +555,7 @@
         R({ id: 'referral', title: 'Invite friends', group: 'Rewards', term: 'referral', priority: 78,
             kw: 'referral refer a friend invite friends invite referral link maxi share link',
             desc: "Share your referral link from the home page. When a friend you refer reaches 2,140 points (Scholar exam points don't count), you both get 50 orange tickets.",
-            how: "Open Invite friends. Copy or share your referral link. Your friend signs up with it, reaches 2,140 points (Scholar exam points don't count), and you both get 50 orange tickets automatically.",
+            how: "Tap Invite on the home screen. Copy or share your link.",
             follow: 'Want to check your Orange Ticket balance?',
             hash: 'app/referral', aliases: ['referral', 'refer', 'invite', 'invite-friends'], kind: 'invite',
             openFns: ['openInviteFriends'] }),
