@@ -274,6 +274,44 @@ test('cipher receiver address failure gets the address message', function() {
     assert.ok(body.indexOf("return { success: false, error: payFailGuard.RECEIVER_UNRESPONSIVE_MESSAGE };") !== -1);
 });
 
+
+test('definite failure gives the monthly sats reservation back, once', async function() {
+    const fake = makeDb();
+    fake.db.store['payout_budget_monthly/2026-12'] = { committedSats: 1200 };
+    const r = seed(fake);
+    fake.db.store['cipher_sats_payouts/' + r.claimId].sharedBudgetMonth = '2026-12';
+    r.budgetMonth = '2026-12';
+    const out = await fail(fake, r, 'refused');
+    assert.strictEqual(out.applied, true);
+    assert.strictEqual(fake.db.store['payout_budget_monthly/2026-12'].committedSats, 1000);
+    const again = await fail(fake, r, 'refused');
+    assert.strictEqual(again.applied, false);
+    assert.strictEqual(fake.db.store['payout_budget_monthly/2026-12'].committedSats, 1000);
+});
+
+test('monthly reservation comes back even when the daily cipher cap does not', async function() {
+    const fake = makeDb();
+    fake.db.store['payout_budget_monthly/2026-12'] = { committedSats: 400 };
+    const r = seed(fake);
+    fake.db.store['cipher_sats_payouts/' + r.claimId].sharedBudgetMonth = '2026-12';
+    r.budgetMonth = '2026-12';
+    const out = await fail(fake, r, 'unconfirmed');
+    assert.strictEqual(out.applied, true);
+    assert.strictEqual(out.released, false, 'day totals stay used');
+    assert.strictEqual(fake.db.store['payout_budget_monthly/2026-12'].committedSats, 200, 'sats never left, so the month comes back');
+});
+
+test('a paid or held cipher claim does not give the monthly reservation back', async function() {
+    const fake = makeDb();
+    fake.db.store['payout_budget_monthly/2026-12'] = { committedSats: 400 };
+    const r = seed(fake, { status: 'unknown' });
+    fake.db.store['cipher_sats_payouts/' + r.claimId].sharedBudgetMonth = '2026-12';
+    r.budgetMonth = '2026-12';
+    const out = await fail(fake, r, 'refused');
+    assert.strictEqual(out.applied, false);
+    assert.strictEqual(fake.db.store['payout_budget_monthly/2026-12'].committedSats, 400);
+});
+
 Promise.all(queue).then(function() {
     console.log('\n' + passed + ' passed, ' + failed + ' failed');
     process.exit(failed > 0 ? 1 : 0);

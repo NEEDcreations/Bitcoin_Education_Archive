@@ -14,6 +14,7 @@
 
 const faucetGuard = require('./faucetGuard');
 const payFailGuard = require('./payFailGuard');
+const monthlyBudget = require('./monthlySatsBudget');
 const { lockOwnedByClaim } = require('./cipherSatsClaim');
 
 async function failCipherClaim(deps, reserved, kind) {
@@ -36,6 +37,8 @@ async function failCipherClaim(deps, reserved, kind) {
         const addrRateSnap = await t.get(addrRateRef);
         const audit = auditSnap.exists ? (auditSnap.data() || {}) : {};
         const lock = lockSnap.exists ? (lockSnap.data() || {}) : null;
+        const monthKey = String(audit.sharedBudgetMonth || reserved.budgetMonth || '');
+        const budgetSnap = monthKey ? await t.get(monthlyBudget.budgetRef(db, monthKey)) : null;
         if (String(audit.status || '') !== 'paying') return;
         if (!lockOwnedByClaim(lock, reserved.claimId)) return;
         const nowMs = Date.now();
@@ -64,6 +67,7 @@ async function failCipherClaim(deps, reserved, kind) {
             failKind: String(kind || ''),
         }, { merge: true });
         t.delete(lockRef);
+        if (monthKey && budgetSnap) monthlyBudget.releaseIn(t, db, monthKey, budgetSnap, reserved.amount);
         // Server-only audit row (collection is denied to clients by the catch-all rule).
         const entry = payFailGuard.auditEntry({
             path: 'cipher',

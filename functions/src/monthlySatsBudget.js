@@ -3,17 +3,23 @@
 // Hard monthly sats budget (America/New_York calendar month).
 //
 // One counter doc per month, payout_budget_monthly/{YYYY-MM}, holds
-// committedSats: gross sats reserved, paid or held by the faucet (claimSats)
-// and by Satoshi's Favor non-catch-up claims. A claim reserves its amount in
-// the same transaction that checks the cap, before any wallet call. A definite
-// failure gives the amount back. Paid and unknown payments stay counted.
+// committedSats: gross sats reserved, paid or held by the faucet (claimSats),
+// Satoshi's Favor non-catch-up claims, cipher sats claims, and cipher / faction
+// pot wins. A claim reserves its amount in the same transaction that checks
+// the cap, before any wallet call. A definite failure gives the amount back.
+// Paid and unknown payments stay counted. A payout is all-or-nothing: leftover
+// room smaller than the amount is refused rather than half-paid.
 //
 // A missing month doc is seeded from the ledger month-to-date (faucet + Favor
-// regular payouts, plus cipher/faction sats already paid) inside the
-// transaction that creates it, so deploying mid-month does not start the
+// regular payouts, plus cipher/faction sats already paid or in flight) inside
+// the transaction that creates it, so deploying mid-month does not start the
 // count at zero. Once that doc exists, later claims use only the counter
 // (plus otherSats stored at seed). They do not re-read the month's ledger.
-// Cipher and faction pots are not reserved here after seed (a later change).
+//
+// A faction pot that cannot fit is held until the next month (status
+// held_budget) instead of staying claimable or paying any part of it. That
+// leaves leftover room for smaller claims. The player can claim it after the
+// 1st, when the new month's counter has room (or an admin marks it paid).
 //
 // Favor catch-up epochs 1-8 are outside the cap (Phil, Nov 14): they never
 // reserve here and their payouts are left out of the seed.
@@ -68,11 +74,11 @@ function isCatchUpRow(data) {
     return isCatchUpEpoch(d.epoch);
 }
 
-// Pure cap check. committed: sats already counted. other: cipher/faction sats
-// recorded on the month doc at seed (0 on later claims that only use the
-// counter). amount: the gross claim being reserved.
-// A claim is all-or-nothing: leftover room smaller than the claim is refused
-// rather than partially paid.
+// Pure cap check. committed: sats already counted. other: pre-counter
+// cipher/faction (and similar) sats recorded on the month doc at seed
+// (0 on later claims that only use the counter). amount: the gross claim
+// being reserved. All-or-nothing: leftover room smaller than the claim
+// is refused rather than partially paid.
 function plan(committed, amount, other, cap) {
     const c = whole(committed);
     const a = whole(amount);
@@ -98,12 +104,13 @@ function grossOf(data) {
     return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
-// When the payout landed, or when an in-flight Favor claim reserved.
+// When the payout landed, when an in-flight claim reserved, or (last) when
+// a reserved cipher sats row was created. paid/paying/ts beat createdAt.
 function activityMs(data) {
     const paid = reconcile.paidAtMsOf(data);
     if (paid) return paid;
     const d = data || {};
-    const extra = ['payingAtMs', 'payingAt'];
+    const extra = ['payingAtMs', 'payingAt', 'createdAtMs', 'createdAt'];
     for (let i = 0; i < extra.length; i++) {
         const n = reconcile.toMs(d[extra[i]]);
         if (n) return n;
@@ -120,7 +127,11 @@ function inSeedMonth(data, monthKey) {
 // month doc. Read outside the transaction.
 // seedSats: faucet (paid, pending, unknown) + Favor regular payouts and
 // in-flight regular claims (paying/unknown).
-// otherSats: cipher sats and cipher wins that are already paid.
+// otherSats: cipher sats and cipher / faction wins already paid or still
+// in flight (reserved, paying, unknown) at seed, so a mid-month deploy
+// counts work that predates the counter.
+const CIPHER_SEED_STATUSES = { paid: true, reserved: true, paying: true, unknown: true };
+
 async function monthToDate(db, nowMs, listFn) {
     const monthKey = monthKeyOf(nowMs);
     const since = reconcile.monthStartMs(monthKey);
@@ -160,7 +171,7 @@ async function monthToDate(db, nowMs, listFn) {
         const rows = await list(db, cipherSources[i]);
         rows.forEach(function (row) {
             const d = row.data || {};
-            if (String(d.status || '').toLowerCase() !== 'paid') return;
+            if (!CIPHER_SEED_STATUSES[String(d.status || '').toLowerCase()]) return;
             if (!inSeedMonth(d, monthKey)) return;
             cipher += grossOf(d);
         });
@@ -193,8 +204,9 @@ async function listCollectionWindowed(db, name, sinceMs) {
     // Only fields that activityMs / paidAtMsOf actually use. createdAt is
     // skipped so a doc with only a create time is not fetched and then dropped.
     const fields = [
-        ['paidAtMs', sinceMs], ['tsMs', sinceMs], ['payingAtMs', sinceMs],
+        ['paidAtMs', sinceMs], ['tsMs', sinceMs], ['payingAtMs', sinceMs], ['createdAtMs', sinceMs],
         ['ts', new Date(sinceMs)], ['paidAt', new Date(sinceMs)], ['payingAt', new Date(sinceMs)],
+        ['createdAt', new Date(sinceMs)],
     ];
     let bounded = false;
     for (let i = 0; i < fields.length; i++) {
@@ -258,6 +270,54 @@ function releaseIn(t, db, monthKey, snap, amount) {
     return next;
 }
 
+// Admin records a payment that already happened (or is being marked paid
+// out of band). Always adds to the counter, even if it goes past the cap.
+// Callers skip this when the win already reserved (sharedBudgetMonth set).
+function addCommittedIn(t, db, pre, snap, amount) {
+    const added = whole(amount);
+    if (!added) return committedOf(snap, pre && pre.seedSats);
+    const base = committedOf(snap, pre && pre.seedSats);
+    const other = snap && snap.exists ? otherOf(snap, 0) : whole(pre && pre.otherSats);
+    const next = base + added;
+    const row = { month: pre.monthKey, committedSats: next, updatedAtMs: Date.now() };
+    if (!(snap && snap.exists)) {
+        row.seededSats = whole(pre && pre.seedSats);
+        row.otherSats = other;
+    }
+    t.set(budgetRef(db, pre.monthKey), row, { merge: true });
+    return next;
+}
+
+// Faction pot that cannot fit this month: hold the whole prize, pay none of it.
+const FACTION_HOLD_STATUS = 'held_budget';
+const FACTION_HOLD_MESSAGE = 'This month\'s sats payouts can\'t fit this prize, so it\'s saved and will be payable after the 1st. Nothing was sent.';
+const PRIZE_CAP_MESSAGE = 'This month\'s sats payouts are all used up, or there isn\'t enough left for this prize. Try again after the 1st. Your prize is still waiting.';
+
+function factionHoldPatch(monthKey) {
+    return {
+        status: FACTION_HOLD_STATUS,
+        budgetHoldMonth: String(monthKey || ''),
+        budgetHoldReason: CAP_CODE,
+    };
+}
+
+// A held faction pot becomes claimable again once the calendar month rolls.
+function factionHoldIsReady(win, monthKey) {
+    const d = win || {};
+    if (String(d.status || '') !== FACTION_HOLD_STATUS) return false;
+    const held = String(d.budgetHoldMonth || '');
+    return !!held && held !== String(monthKey || '');
+}
+
+// How a cipher win or faction pot should react when reserveIn has run.
+function planCipherPayout(isFaction, budgetPlan) {
+    if (budgetPlan && budgetPlan.ok) return { action: 'reserve' };
+    if (isFaction) {
+        return { action: 'hold', error: FACTION_HOLD_MESSAGE, code: CAP_CODE, status: FACTION_HOLD_STATUS };
+    }
+    return { action: 'refuse', error: PRIZE_CAP_MESSAGE, code: CAP_CODE };
+}
+
 module.exports = {
     COLLECTION: COLLECTION,
     CAP_SATS: CAP_SATS,
@@ -279,4 +339,11 @@ module.exports = {
     prepare: prepare,
     reserveIn: reserveIn,
     releaseIn: releaseIn,
+    addCommittedIn: addCommittedIn,
+    FACTION_HOLD_STATUS: FACTION_HOLD_STATUS,
+    FACTION_HOLD_MESSAGE: FACTION_HOLD_MESSAGE,
+    PRIZE_CAP_MESSAGE: PRIZE_CAP_MESSAGE,
+    factionHoldPatch: factionHoldPatch,
+    factionHoldIsReady: factionHoldIsReady,
+    planCipherPayout: planCipherPayout,
 };
