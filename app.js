@@ -1938,7 +1938,7 @@
         var hero = document.getElementById('hero');
         var h1 = hero ? hero.querySelector('h1') : null;
         var title = (h1 && h1.textContent) ? h1.textContent : String(id || '');
-        var text = title + ' — Bitcoin Education Archive';
+        var text = title + ' — Bitcoin Quest';
         var base = 'https://bitcoineducation.quest/#' + id;
         var url = (typeof shareDeepUrl === 'function') ? shareDeepUrl(base) : base;
         return { text: text, url: url };
@@ -3826,7 +3826,7 @@ window.nachoQuizAnswer = function(btn, correct) {
         if (_bnav) _bnav.classList.remove('nav-hidden');
 
         // Update SEO metrics
-        if (typeof _updateSEO === 'function') _updateSEO('home', 'Learn Bitcoin', 'A curated Bitcoin education archive with 145 topics, 8800+ messages, and community tools.');
+        if (typeof _updateSEO === 'function') _updateSEO('home');
         var fb = document.getElementById('floatingRandomBtn');
         if (fb) fb.style.display = 'none';
         // Reset leaderboard button position (may have been shifted up for chat)
@@ -6697,27 +6697,40 @@ window._tctvStopTracker = function() {
 // AUDIT FIX: SEO & Dynamic Metadata (Phil request 2026-04-13)
 // Updates canonical links, titles, and descriptions for better Google indexing.
 // =============================================
+window.HOME_SEO_TITLE = 'Bitcoin Quest: A Free Game to Learn Bitcoin';
+window.HOME_SEO_DESC = 'Free Bitcoin lessons, quizzes, and an AI tutor in your browser. Education stays free. Optional small Lightning sats are for adults 18+ only, with published caps.';
+window.HOME_SEO_SOCIAL = 'Bitcoin Quest is a free game-school in your browser, run by 603BTC LLC. Education stays free. Small Lightning sats are optional, for adults 18+ only, and capped.';
+
+window._setSeoMeta = function(attr, key, value) {
+    var el = document.querySelector('meta[' + attr + '="' + key + '"]');
+    if (el && value) el.setAttribute('content', value);
+};
+
 window._updateSEO = function(id, title, desc) {
     if (!id) return;
-    
-    // 1. Update Title
-    var baseTitle = 'Bitcoin Education Archive';
-    document.title = (title ? title + ' | ' : '') + baseTitle;
-    
+    var isHome = (id === 'home' || id === '/');
+
+    // 1. Update Title and (on home) restore the crawlable tags Google renders after JS.
+    if (isHome) {
+        document.title = window.HOME_SEO_TITLE;
+        window._setSeoMeta('name', 'description', window.HOME_SEO_DESC);
+        window._setSeoMeta('property', 'og:title', window.HOME_SEO_TITLE);
+        window._setSeoMeta('property', 'og:description', window.HOME_SEO_SOCIAL);
+        window._setSeoMeta('name', 'twitter:title', window.HOME_SEO_TITLE);
+        window._setSeoMeta('name', 'twitter:description', window.HOME_SEO_SOCIAL);
+    } else {
+        document.title = (title ? title + ' | ' : '') + 'Bitcoin Quest';
+        if (desc) window._setSeoMeta('name', 'description', String(desc).substring(0, 160));
+    }
+
     // 2. Update Canonical URL
     var canonical = document.querySelector('link[rel="canonical"]');
     if (canonical) {
-        var path = (id === 'home' || id === '/') ? '' : '/app/' + id;
+        var path = isHome ? '' : '/app/' + id;
         canonical.setAttribute('href', 'https://bitcoineducation.quest' + path);
     }
-    
-    // 3. Update Meta Description
-    var metaDesc = document.querySelector('meta[name="description"]');
-    if (metaDesc && desc) {
-        metaDesc.setAttribute('content', desc.substring(0, 160));
-    }
-    
-    // 4. Update URL if not already correct (avoid loops)
+
+    // 3. Update URL if not already correct (avoid loops)
     var targetUrl = window._cleanUrl(id);
     if (!window.location.href.includes(targetUrl)) {
         history.replaceState({ channel: id }, '', targetUrl);

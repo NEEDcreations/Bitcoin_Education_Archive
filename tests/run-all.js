@@ -38,6 +38,7 @@ const TESTS = [
     { name: 'TCTV drip pot logic', file: 'test-tctv-drip.js' },
     { name: 'Sidebar topics', file: 'test-sidebar-topics.js' },
     { name: 'Cache Busters', file: 'busters.js' },
+    { name: 'SEO fix: tags, landing pages, llms.txt, sitemap, real 404s', file: 'test-seo-fix-1202.js' },
     { name: 'Proof of Play hardening', file: 'test-proof-of-play-hardening.js' },
     { name: 'Proof of Play Timechain games', file: 'test-pop-timechain-games.js' },
     { name: 'Chat CTA links', file: 'test-chat-cta-links.js' },

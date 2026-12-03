@@ -5284,10 +5284,10 @@ const WELCOME = [
     { pose: 'wave', text: "👋 Hey, {name}! I'm Nacho — a strong buck from New Hampshire! Click me anytime for Bitcoin tips and wisdom. 🦌💪" },
     { pose: 'wave', text: "👋 Welcome back, {name}! Your friendly NH buck missed you! Ready to tackle some Bitcoin knowledge today? 💪" },
     { pose: 'wave', text: "👋 Nacho here, {name}! The strongest buck in New Hampshire and your Bitcoin guide. Let's learn something! 🦌" },
-    { pose: 'wave', text: "Hey {name}! 🦌 Back for more? I've got 145 channels of Bitcoin knowledge waiting for you!" },
+    { pose: 'wave', text: "Hey {name}! 🦌 Back for more? I've got more Bitcoin knowledge waiting for you!" },
     { pose: 'cool', text: "Yo {name}! 😎 Nacho's in the house. What are we learning about today?" },
     { pose: 'fire', text: "🔥 {name}! Another day, another sat stacked. Let's make today count!" },
-    { pose: 'celebrate', text: "{name}! 🎉 Great to see you. Did you know this archive has over 8,800 Bitcoin messages? Dig in!" },
+    { pose: 'celebrate', text: "{name}! 🎉 Great to see you. Did you know this archive is full of Bitcoin messages? Dig in!" },
     { pose: 'brain', text: "Welcome, {name}! 🧠 Fun fact: the more you learn about Bitcoin, the more you realize there's always more to learn." },
     { pose: 'love', text: "🧡 {name}! Nacho here. I've been guarding this archive for you. Let's explore together!" },
     { pose: 'default', text: "Hey {name}! Tick tock, next block. What's on your mind today? 🦌⏰" },
@@ -6173,7 +6173,7 @@ function createNacho() {
                 if (spinWelcome) {
                     forceShowBubble('<div style="line-height:1.6;">Hey there! I\'m <strong style="color:#f7931a;">Nacho</strong>, your Bitcoin education buddy! 🦌🧡<br><br>' +
                         'Here\'s what you can do here:<br>' +
-                        '📚 <strong>Read 145+ Bitcoin topics</strong> — tap any in the sidebar<br>' +
+                        '📚 <strong>Read Bitcoin topics</strong> — tap any in the sidebar<br>' +
                         '🎡 <strong>Spin daily</strong> for free tickets & rewards<br>' +
                         '⚡ <strong>Take quests</strong> to test your knowledge<br><br>' +
                         '<button onclick="hideBubble(true);showSpinWheel()" style="width:100%;padding:10px;background:#f7931a;color:#000;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:0.9rem;">🎡 Try the Daily Spin!</button>' +
@@ -17415,7 +17415,7 @@ window.renderProgressRings = function() {
     var el = document.getElementById('progressRings');
     if (!el) return;
 
-    var totalChannels = typeof CHANNELS !== 'undefined' ? Object.keys(CHANNELS).length : 145;
+    var totalChannels = typeof CHANNELS !== 'undefined' ? Object.keys(CHANNELS).length : 0;
     // Display only. getExploredCount uses the server-written visited list.
     var visited = window.getExploredCount ? window.getExploredCount() : safeJSON('btc_visited_channels', []).length;
     if (visited > totalChannels) visited = totalChannels;
@@ -18113,7 +18113,7 @@ window.renderMobileLearnMenu = function(menu, view) {
             var browse = document.createElement('button');
             browse.type = 'button';
             browse.setAttribute('data-learn-id', 'browse-topics');
-            browse.textContent = 'Browse all 145 topics';
+            browse.textContent = 'Browse all topics';
             browse.style.cssText = 'min-height:44px;margin:-2px 0 2px 28px;padding:8px 10px;background:none;border:none;color:var(--text-muted);font-size:0.8rem;font-weight:700;cursor:pointer;font-family:inherit;text-align:left;text-decoration:underline;';
             browse.addEventListener('click', function(ev) {
                 ev.preventDefault();
@@ -22439,7 +22439,7 @@ document.addEventListener('btcProfileSaved', function() {
         var hero = document.getElementById('hero');
         var h1 = hero ? hero.querySelector('h1') : null;
         var title = (h1 && h1.textContent) ? h1.textContent : String(id || '');
-        var text = title + ' — Bitcoin Education Archive';
+        var text = title + ' — Bitcoin Quest';
         var base = 'https://bitcoineducation.quest/#' + id;
         var url = (typeof shareDeepUrl === 'function') ? shareDeepUrl(base) : base;
         return { text: text, url: url };
@@ -24327,7 +24327,7 @@ window.nachoQuizAnswer = function(btn, correct) {
         if (_bnav) _bnav.classList.remove('nav-hidden');
 
         // Update SEO metrics
-        if (typeof _updateSEO === 'function') _updateSEO('home', 'Learn Bitcoin', 'A curated Bitcoin education archive with 145 topics, 8800+ messages, and community tools.');
+        if (typeof _updateSEO === 'function') _updateSEO('home');
         var fb = document.getElementById('floatingRandomBtn');
         if (fb) fb.style.display = 'none';
         // Reset leaderboard button position (may have been shifted up for chat)
@@ -27198,27 +27198,40 @@ window._tctvStopTracker = function() {
 // AUDIT FIX: SEO & Dynamic Metadata (Phil request 2026-04-13)
 // Updates canonical links, titles, and descriptions for better Google indexing.
 // =============================================
+window.HOME_SEO_TITLE = 'Bitcoin Quest: A Free Game to Learn Bitcoin';
+window.HOME_SEO_DESC = 'Free Bitcoin lessons, quizzes, and an AI tutor in your browser. Education stays free. Optional small Lightning sats are for adults 18+ only, with published caps.';
+window.HOME_SEO_SOCIAL = 'Bitcoin Quest is a free game-school in your browser, run by 603BTC LLC. Education stays free. Small Lightning sats are optional, for adults 18+ only, and capped.';
+
+window._setSeoMeta = function(attr, key, value) {
+    var el = document.querySelector('meta[' + attr + '="' + key + '"]');
+    if (el && value) el.setAttribute('content', value);
+};
+
 window._updateSEO = function(id, title, desc) {
     if (!id) return;
-    
-    // 1. Update Title
-    var baseTitle = 'Bitcoin Education Archive';
-    document.title = (title ? title + ' | ' : '') + baseTitle;
-    
+    var isHome = (id === 'home' || id === '/');
+
+    // 1. Update Title and (on home) restore the crawlable tags Google renders after JS.
+    if (isHome) {
+        document.title = window.HOME_SEO_TITLE;
+        window._setSeoMeta('name', 'description', window.HOME_SEO_DESC);
+        window._setSeoMeta('property', 'og:title', window.HOME_SEO_TITLE);
+        window._setSeoMeta('property', 'og:description', window.HOME_SEO_SOCIAL);
+        window._setSeoMeta('name', 'twitter:title', window.HOME_SEO_TITLE);
+        window._setSeoMeta('name', 'twitter:description', window.HOME_SEO_SOCIAL);
+    } else {
+        document.title = (title ? title + ' | ' : '') + 'Bitcoin Quest';
+        if (desc) window._setSeoMeta('name', 'description', String(desc).substring(0, 160));
+    }
+
     // 2. Update Canonical URL
     var canonical = document.querySelector('link[rel="canonical"]');
     if (canonical) {
-        var path = (id === 'home' || id === '/') ? '' : '/app/' + id;
+        var path = isHome ? '' : '/app/' + id;
         canonical.setAttribute('href', 'https://bitcoineducation.quest' + path);
     }
-    
-    // 3. Update Meta Description
-    var metaDesc = document.querySelector('meta[name="description"]');
-    if (metaDesc && desc) {
-        metaDesc.setAttribute('content', desc.substring(0, 160));
-    }
-    
-    // 4. Update URL if not already correct (avoid loops)
+
+    // 3. Update URL if not already correct (avoid loops)
     var targetUrl = window._cleanUrl(id);
     if (!window.location.href.includes(targetUrl)) {
         history.replaceState({ channel: id }, '', targetUrl);

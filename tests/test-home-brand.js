@@ -93,7 +93,7 @@ test('home title comes before the Experience bar anchor and guest actions', () =
     const hero = html.indexOf('id="homeHero"');
     const guest = html.indexOf('id="homeGuestActions"');
     const topic = html.indexOf('id="homeTopicCount"');
-    const subtitle = html.indexOf('Play, Learn, and Earn real bitcoin!');
+    const subtitle = html.indexOf('Play and learn Bitcoin, free in your browser.');
     assert.ok(hero > 0);
     assert.ok(guest > hero);
     assert.ok(topic > hero && topic < guest);
@@ -103,7 +103,10 @@ test('home title comes before the Experience bar anchor and guest actions', () =
 });
 
 test('legal and schema names stay Bitcoin Education Archive', () => {
-    assert.ok(html.includes('"name": "Bitcoin Education Archive"'));
+    // SEO fix: the schema name is Bitcoin Quest; the older name stays as an alternateName.
+    assert.ok(html.includes('"name": "Bitcoin Quest"'));
+    assert.ok(html.includes('"alternateName": ["Bitcoin Education Archive", "bitcoineducation.quest"]'));
+    assert.ok(html.includes('Bitcoin Education Archive™'));
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

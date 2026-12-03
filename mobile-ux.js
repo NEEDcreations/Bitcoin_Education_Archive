@@ -685,7 +685,7 @@ window.renderProgressRings = function() {
     var el = document.getElementById('progressRings');
     if (!el) return;
 
-    var totalChannels = typeof CHANNELS !== 'undefined' ? Object.keys(CHANNELS).length : 145;
+    var totalChannels = typeof CHANNELS !== 'undefined' ? Object.keys(CHANNELS).length : 0;
     // Display only. getExploredCount uses the server-written visited list.
     var visited = window.getExploredCount ? window.getExploredCount() : safeJSON('btc_visited_channels', []).length;
     if (visited > totalChannels) visited = totalChannels;
@@ -1383,7 +1383,7 @@ window.renderMobileLearnMenu = function(menu, view) {
             var browse = document.createElement('button');
             browse.type = 'button';
             browse.setAttribute('data-learn-id', 'browse-topics');
-            browse.textContent = 'Browse all 145 topics';
+            browse.textContent = 'Browse all topics';
             browse.style.cssText = 'min-height:44px;margin:-2px 0 2px 28px;padding:8px 10px;background:none;border:none;color:var(--text-muted);font-size:0.8rem;font-weight:700;cursor:pointer;font-family:inherit;text-align:left;text-decoration:underline;';
             browse.addEventListener('click', function(ev) {
                 ev.preventDefault();
