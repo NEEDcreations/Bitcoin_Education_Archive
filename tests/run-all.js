@@ -233,6 +233,7 @@ const TESTS = [
     { name: 'Favor banner waits for the today strip', file: 'test-favor-banner-cls-1126.js' },
     { name: 'Kids account flags', file: 'test-kids-account.js' },
     { name: 'Guest onboarding', file: 'test-onboarding-guest-1120.js' },
+    { name: 'Anonymous overwrite guard', file: 'test-anon-overwrite-guard.js' },
     { name: 'New-user fixes (Week 1)', file: 'test-onboarding-w1-1125.js' },
     { name: 'Username repick', file: 'test-username-repick.js' },
     { name: 'Favor display name', file: 'test-favor-display-name.js' },

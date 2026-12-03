@@ -950,6 +950,7 @@ function initRanking() {
         // onAuthStateChanged, so the signed-in home waited on it.
         auth = window.auth || firebase.auth();
         window.auth = auth;
+        installAnonymousOverwriteGuard(auth);
         installMfaCallablePatch();
 
         // Check if returning from email magic link
@@ -1439,10 +1440,32 @@ function anonymousSignInBlockedNow() {
     return false;
 }
 
+// A boot signInAnonymously() that was already in flight can finish after a
+// real sign-in and replace that user with a guest. Throwing from
+// beforeAuthStateChanged rejects the guest update and keeps the real user.
+function shouldBlockAnonymousAuth(currentUser, incomingUser) {
+    // Used by tests/test-anon-overwrite-guard.js via source extract.
+
+    return !!(currentUser && currentUser.isAnonymous === false && incomingUser && incomingUser.isAnonymous);
+}
+
+function installAnonymousOverwriteGuard(authObj) {
+    if (!authObj || typeof authObj.beforeAuthStateChanged !== 'function' || authObj._bqAnonOverwriteGuard) return;
+    authObj._bqAnonOverwriteGuard = true;
+    authObj.beforeAuthStateChanged(function (user) {
+        if (shouldBlockAnonymousAuth(authObj.currentUser, user)) {
+            throw new Error('blocked-anonymous-overwrite');
+        }
+    });
+}
+
 function startAnonymousSession() {
     if (anonymousSignInBlockedNow()) return;
     if (typeof auth === 'undefined' || !auth || auth.currentUser) return;
-    auth.signInAnonymously().then(function () {});
+    auth.signInAnonymously().then(function () {}).catch(function (err) {
+        if (err && err.message === 'blocked-anonymous-overwrite') return;
+        console.warn('[Auth] anonymous sign-in', err && (err.message || err));
+    });
 }
 
 // ACCOUNT_LINK_PLAN_START
