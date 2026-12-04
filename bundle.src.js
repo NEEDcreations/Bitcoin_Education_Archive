@@ -22769,6 +22769,8 @@ document.addEventListener('btcProfileSaved', function() {
                     _closeSpinModal();
                     if (typeof window._dismissSpinReminder === 'function') window._dismissSpinReminder();
                     if (typeof showToast === 'function') showToast('🎡 You already spun today! Come back tomorrow!');
+                } else if (msg.indexOf('Enter your authenticator code to keep earning rewards') !== -1) {
+                    // The shared callable wrapper already showed this.
                 } else if (typeof showToast === 'function') {
                     showToast((msg === 'timeout') ? '⏳ The wheel took too long — try again.' : '❌ Spin failed — try again.');
                 }
@@ -22801,11 +22803,19 @@ document.addEventListener('btcProfileSaved', function() {
             requestAnimationFrame(animate);
 
             var SPIN_SERVER_TIMEOUT_MS = 15000;
-            var spinTimeout = setTimeout(function() {
-                if (spinState.serverIndex < 0 && !spinState.error) {
-                    spinState.error = new Error('timeout');
-                }
-            }, SPIN_SERVER_TIMEOUT_MS);
+            var spinTimeout = null;
+            function armSpinServerTimeout() {
+                spinTimeout = setTimeout(function () {
+                    if (window._mfaPromptOpen) {
+                        armSpinServerTimeout();
+                        return;
+                    }
+                    if (spinState.serverIndex < 0 && !spinState.error) {
+                        spinState.error = new Error('timeout');
+                    }
+                }, SPIN_SERVER_TIMEOUT_MS);
+            }
+            armSpinServerTimeout();
 
             var giftsPromise = null;
             function startDailyGifts() {

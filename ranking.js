@@ -339,6 +339,10 @@ function mfaSessionKey(uid) {
     return 'btc_mfa_session_' + uid;
 }
 
+function mfaSessionExpKey(uid) {
+    return 'btc_mfa_session_exp_' + uid;
+}
+
 function mfaDeviceKey(uid) {
     return 'btc_mfa_device_' + uid;
 }
@@ -399,12 +403,25 @@ window._mfaSessionId = function () {
     } catch (e) { return ''; }
 };
 
-window._rememberMfaSession = function (uid, sessionId) {
+window._rememberMfaSession = function (uid, sessionId, expiresAt) {
     try {
         if (uid && sessionId) localStorage.setItem(mfaSessionKey(uid), sessionId);
-        if (uid) localStorage.removeItem('btc_totp_verified_' + uid);
+        if (uid) {
+            var exp = Number(expiresAt);
+            if (isFinite(exp) && exp > 0) localStorage.setItem(mfaSessionExpKey(uid), String(Math.floor(exp)));
+            localStorage.removeItem('btc_totp_verified_' + uid);
+            window._mfaRefreshDeclined = false;
+        }
     } catch (e) {}
 };
+
+function mfaForgetSession(uid) {
+    try {
+        if (!uid) return;
+        localStorage.removeItem(mfaSessionKey(uid));
+        localStorage.removeItem(mfaSessionExpKey(uid));
+    } catch (e) {}
+}
 
 window._rememberMfaDevice = function (uid, token) {
     try {
@@ -488,6 +505,153 @@ var APP_CHECK_CALLABLES = {
     triviaXpStatus: 1
 };
 
+// MFA_SESSION_REFRESH_START
+// One prompt for every callable that the server rejects because the
+// authenticator session is missing or expired. Concurrent failures share
+// that prompt, then each retries once. Establishing the session (totpCheck
+// and the other authenticator calls) must not re-enter this path.
+var MFA_EARN_CANCEL_MSG = 'Enter your authenticator code to keep earning rewards';
+var MFA_SESSION_RECHECK_MS = 12 * 60 * 60 * 1000;
+var MFA_SESSION_REFRESH_SKIP = {
+    totpCheck: 1,
+    totpStatus: 1,
+    totpResumeDevice: 1,
+    totpVerify: 1,
+    totpSetup: 1,
+    totpDisable: 1,
+    totpStepUp: 1,
+    useRecoveryCode: 1,
+    issueRecoveryCodes: 1,
+    regenerateRecoveryCodes: 1
+};
+var _mfaRefreshInflight = null;
+
+function mfaIsAuthenticatorSessionError(err) {
+    var msg = String((err && err.message) || '');
+    return msg.indexOf('Authenticator session required') !== -1;
+}
+
+function mfaReadSessionExpiry(uid) {
+    try {
+        var n = Number(localStorage.getItem(mfaSessionExpKey(uid)) || '');
+        return isFinite(n) && n > 0 ? n : 0;
+    } catch (e) { return 0; }
+}
+
+function mfaStoredSessionFresh(uid, nowMs) {
+    var id = '';
+    try { id = localStorage.getItem(mfaSessionKey(uid)) || ''; } catch (e) { return false; }
+    if (!/^[a-f0-9]{64}$/.test(id)) return false;
+    var exp = mfaReadSessionExpiry(uid);
+    if (!exp) return true;
+    return exp > (nowMs || Date.now());
+}
+
+function mfaUserHasAuthenticator() {
+    if (window._mfaStatus && window._mfaStatus.enabled) return true;
+    return !!(typeof currentUser !== 'undefined' && currentUser && currentUser.totpEnabled);
+}
+
+function mfaToastEarnCancel() {
+    if (window._mfaCancelToasted) return;
+    window._mfaCancelToasted = true;
+    if (typeof showToast === 'function') showToast(MFA_EARN_CANCEL_MSG);
+    setTimeout(function () { window._mfaCancelToasted = false; }, 1500);
+}
+
+function mfaStampSession(body, overwrite) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+    var sid = window._mfaSessionId ? window._mfaSessionId() : '';
+    if (sid && (overwrite || body.mfaSessionId == null)) body.mfaSessionId = sid;
+    return body;
+}
+
+window._ensureAuthenticatorSession = function () {
+    if (_mfaRefreshInflight) return _mfaRefreshInflight;
+    window._mfaPromptOpen = true;
+    var inner = new Promise(function (resolve, reject) {
+        window._mfaRefreshResolve = function () {
+            window._mfaRefreshResolve = null;
+            window._mfaRefreshReject = null;
+            resolve(true);
+        };
+        window._mfaRefreshReject = function () {
+            window._mfaRefreshResolve = null;
+            window._mfaRefreshReject = null;
+            window._mfaRefreshDeclined = true;
+            var err = new Error(MFA_EARN_CANCEL_MSG);
+            err.code = 'failed-precondition';
+            err.mfaCancelled = true;
+            reject(err);
+        };
+        if (typeof window._showTotpSignInChallenge !== 'function') {
+            window._mfaRefreshReject();
+            return;
+        }
+        window._showTotpSignInChallenge({ purpose: 'refresh' });
+    });
+    _mfaRefreshInflight = inner.then(function (ok) {
+        _mfaRefreshInflight = null;
+        window._mfaPromptOpen = false;
+        window._mfaRefreshDeclined = false;
+        return ok;
+    }, function (err) {
+        _mfaRefreshInflight = null;
+        window._mfaPromptOpen = false;
+        mfaToastEarnCancel();
+        throw err;
+    });
+    return _mfaRefreshInflight;
+};
+
+// Ask before a reward fails when this browser already knows the authenticator
+// session is missing or past the expiry the server returned. A long time away
+// asks the server again (a remembered device can refresh it quietly).
+window._promptAuthenticatorIfStale = function (opts) {
+    opts = opts || {};
+    if (window._mfaRefreshDeclined && !opts.recheck) return Promise.resolve(false);
+    if (typeof document !== 'undefined' && document.getElementById && document.getElementById('totpSignInOverlay')) {
+        return Promise.resolve(false);
+    }
+    var user = (typeof auth !== 'undefined' && auth && auth.currentUser) ? auth.currentUser : null;
+    if (!user || user.isAnonymous) return Promise.resolve(false);
+    if (!mfaUserHasAuthenticator()) return Promise.resolve(false);
+    if (!opts.recheck && mfaStoredSessionFresh(user.uid)) return Promise.resolve(true);
+    var resume = (typeof window._serverTotpAllows === 'function')
+        ? window._serverTotpAllows(user.uid)
+        : Promise.resolve(false);
+    return Promise.resolve(resume).then(function (open) {
+        if (open) return true;
+        if (window._mfaRefreshDeclined && !opts.forcePrompt) return false;
+        if (typeof document !== 'undefined' && document.getElementById && document.getElementById('totpSignInOverlay')) {
+            return false;
+        }
+        return window._ensureAuthenticatorSession().then(function () { return true; }, function () { return false; });
+    }, function () { return false; });
+};
+
+function installAuthenticatorSessionWatch() {
+    if (window._mfaSessionWatch || typeof document === 'undefined' || !document.addEventListener) return;
+    window._mfaSessionWatch = true;
+    var hiddenAt = 0;
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') {
+            hiddenAt = Date.now();
+            return;
+        }
+        var away = hiddenAt ? Date.now() - hiddenAt : 0;
+        hiddenAt = 0;
+        if (away < 60000) return;
+        window._promptAuthenticatorIfStale({ recheck: away >= MFA_SESSION_RECHECK_MS });
+    });
+    if (typeof window.addEventListener === 'function') {
+        window.addEventListener('pageshow', function (ev) {
+            if (!ev || !ev.persisted) return;
+            window._promptAuthenticatorIfStale({ recheck: true });
+        });
+    }
+}
+
 function installMfaCallablePatch() {
     if (typeof firebase === 'undefined' || !firebase.functions || window._mfaCallablePatched) return;
     var probe;
@@ -500,12 +664,9 @@ function installMfaCallablePatch() {
         return function (data) {
             var payload = data;
             if (payload == null) payload = {};
-            if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-                var sid = window._mfaSessionId ? window._mfaSessionId() : '';
-                if (sid && payload.mfaSessionId == null) payload.mfaSessionId = sid;
-            }
-            var runCallable = function () {
-            if (!APP_CHECK_CALLABLES[name]) return callable(payload);
+            mfaStampSession(payload, false);
+            var runCallable = function (body) {
+            if (!APP_CHECK_CALLABLES[name]) return callable(body);
             if (window._btcRecaptchaFailed) {
                 var fast = new Error('Security check did not load. Refresh the page and try again.');
                 fast.code = 'app-check-unavailable';
@@ -522,22 +683,36 @@ function installMfaCallablePatch() {
                     missing.code = 'app-check-unavailable';
                     throw missing;
                 }
-                return callable(payload);
+                return callable(body);
             });
             };
-            if (name !== 'totpRevokeDevice' && typeof flushPendingDeviceRevokes === 'function') {
-                var flushUser = (typeof auth !== 'undefined' && auth && auth.currentUser) ? auth.currentUser : null;
-                if (flushUser && !flushUser.isAnonymous && pendingDeviceRevokesForUser(flushUser.uid).length) {
-                    return Promise.resolve(flushPendingDeviceRevokes(flushUser)).catch(function () {}).then(runCallable);
+            function attempt(body, allowRefresh) {
+                var pending;
+                if (name !== 'totpRevokeDevice' && typeof flushPendingDeviceRevokes === 'function') {
+                    var flushUser = (typeof auth !== 'undefined' && auth && auth.currentUser) ? auth.currentUser : null;
+                    if (flushUser && !flushUser.isAnonymous && pendingDeviceRevokesForUser(flushUser.uid).length) {
+                        pending = Promise.resolve(flushPendingDeviceRevokes(flushUser)).catch(function () {}).then(function () {
+                            return runCallable(body);
+                        });
+                    }
                 }
+                if (!pending) pending = runCallable(body);
+                return pending.catch(function (err) {
+                    if (!allowRefresh || MFA_SESSION_REFRESH_SKIP[name] || !mfaIsAuthenticatorSessionError(err)) throw err;
+                    if (typeof window._ensureAuthenticatorSession !== 'function') throw err;
+                    return window._ensureAuthenticatorSession().then(function () {
+                        return attempt(mfaStampSession(body, true), false);
+                    });
+                });
             }
-            return runCallable();
+            return attempt(payload, true);
         };
     }
     wrapped._mfaPatched = true;
     proto.httpsCallable = wrapped;
     window._mfaCallablePatched = true;
 }
+// MFA_SESSION_REFRESH_END
 
 function _mfaFailure(e) {
     var code = (e && e.code) || '';
@@ -577,6 +752,9 @@ window._serverTotpAllows = async function (uid) {
     }
     window._mfaStatus = data;
     if (!data.enabled || data.sessionVerified) {
+        if (data.sessionVerified && data.expiresAt && sessionId) {
+            window._rememberMfaSession(uid, sessionId, data.expiresAt);
+        }
         if (data.needsRecoveryCodes) window._maybeOfferRecoveryCodes();
         return true;
     }
@@ -588,7 +766,7 @@ window._serverTotpAllows = async function (uid) {
         var resumed = await mfaRetryOnce(function () { return resumeFn({ deviceToken: deviceToken }); });
         var body = (resumed && resumed.data) || {};
         if (body.sessionId) {
-            window._rememberMfaSession(uid, body.sessionId);
+            window._rememberMfaSession(uid, body.sessionId, body.expiresAt);
             window._mfaStatus.sessionVerified = true;
             if (data.needsRecoveryCodes) window._maybeOfferRecoveryCodes();
             return true;
@@ -961,6 +1139,7 @@ function initRanking() {
         window.auth = auth;
         installAnonymousOverwriteGuard(auth);
         installMfaCallablePatch();
+        installAuthenticatorSessionWatch();
 
         // Check if returning from email magic link
         if (auth.isSignInWithEmailLink(window.location.href)) {
@@ -4065,6 +4244,7 @@ async function loadUser(uid, prefetchedDoc) {
         }
 
         rankingReady = true;
+        if (typeof window._promptAuthenticatorIfStale === 'function') window._promptAuthenticatorIfStale();
         updateRankUI();
         scheduleAccountEmailSync(uid);
         if (typeof renderProgressRings === 'function') renderProgressRings();
@@ -5964,7 +6144,10 @@ async function awardPoints(pts, reason, channelId, tickets, streakFreezes, badge
             try { window._revertDailyXpPreview(_xpPreview); } catch (eRev) {}
             _xpPreview = null;
         }
-        if (typeof showToast === 'function') showToast('⏳ XP will sync when connection restores');
+        var _ptsMsg = String((e && e.message) || '');
+        if (typeof showToast === 'function' && !e.mfaCancelled && _ptsMsg.indexOf(MFA_EARN_CANCEL_MSG) === -1) {
+            showToast('⏳ XP will sync when connection restores');
+        }
         // Re-throw so callers (.then/.catch in badges.js) can roll back on network failure.
         throw e;
     }
@@ -13778,15 +13961,19 @@ window.verifyMFACode = async function() {
 
 // TOTP sign-in challenge — shown when totpEnabled===true and session not yet verified.
 // Uses existing totpCheck Cloud Function. Calls loadUser again on success.
-window._showTotpSignInChallenge = function() {
-    noteTotpHold(auth && auth.currentUser && auth.currentUser.uid);
-    clearTotpVerified();
-    if (auth && auth.currentUser) holdAuthDisplayForTotp(auth.currentUser.uid);
+window._showTotpSignInChallenge = function(opts) {
+    var refresh = !!(opts && opts.purpose === 'refresh');
+    if (!refresh) {
+        noteTotpHold(auth && auth.currentUser && auth.currentUser.uid);
+        clearTotpVerified();
+        if (auth && auth.currentUser) holdAuthDisplayForTotp(auth.currentUser.uid);
+    }
     if (tosBlocking()) {
-        window.runAfterTos(function() { window._showTotpSignInChallenge(); });
+        window.runAfterTos(function() { window._showTotpSignInChallenge(opts); });
         return;
     }
     if (document.getElementById('totpSignInOverlay')) return;
+    window._totpChallengeRefresh = refresh;
     var overlay = document.createElement('div');
     overlay.id = 'totpSignInOverlay';
     var totpZ = (typeof window._bqAboveModalsZ === 'function') ? window._bqAboveModalsZ(2100025) : 2100025;
@@ -13795,7 +13982,7 @@ window._showTotpSignInChallenge = function() {
         '<div style="background:var(--bg-side,#1a1a2e);border:1px solid var(--border,#333);border-radius:16px;padding:28px 24px;max-width:340px;width:100%;text-align:center;">' +
             '<div style="font-size:2.5rem;margin-bottom:10px;">📱</div>' +
             '<div style="font-weight:800;font-size:1.1rem;color:var(--heading,#fff);margin-bottom:6px;">Authenticator Code</div>' +
-            '<div style="color:var(--text-muted,#aaa);font-size:0.85rem;margin-bottom:16px;">Open your authenticator app and enter the 6-digit code</div>' +
+            '<div style="color:var(--text-muted,#aaa);font-size:0.85rem;margin-bottom:16px;">' + (refresh ? 'Your sign-in is still active. Enter the code from your authenticator app to keep earning rewards.' : 'Open your authenticator app and enter the 6-digit code') + '</div>' +
             '<input id="totpSignInInput" type="text" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" style="width:100%;padding:14px;background:var(--input-bg,#111);border:1px solid var(--border,#333);border-radius:8px;color:var(--text,#fff);font-size:1.6rem;text-align:center;letter-spacing:6px;font-family:inherit;outline:none;margin-bottom:10px;box-sizing:border-box;">' +
             '<label style="display:flex;align-items:flex-start;gap:8px;text-align:left;font-size:0.82rem;color:var(--text,#fff);margin:0 0 12px;cursor:pointer;line-height:1.35;">' +
             '<input id="totpRememberDevice" type="checkbox" checked style="margin-top:2px;">' +
@@ -13808,9 +13995,17 @@ window._showTotpSignInChallenge = function() {
             '<button onclick="window._submitRecoveryCode(\'totp\')" style="width:100%;padding:10px;background:none;border:1px solid var(--accent,#f97316);border-radius:10px;color:var(--accent,#f97316);font-size:0.85rem;cursor:pointer;font-family:inherit;">Turn off 2FA with this code</button>' +
             '</div>' +
             '<button onclick="window._showLostAccess()" style="width:100%;padding:8px;background:none;border:none;color:var(--text-muted,#aaa);font-size:0.8rem;cursor:pointer;font-family:inherit;margin-bottom:4px;">Lost your device?</button>' +
-            '<button onclick="signOutUser(true)" style="width:100%;padding:10px;background:none;border:1px solid var(--border,#333);border-radius:10px;color:var(--text-muted,#aaa);font-size:0.85rem;cursor:pointer;font-family:inherit;">Cancel (Sign out)</button>' +
+            (refresh
+                ? '<button type="button" id="totpRefreshCancel" onclick="window._cancelTotpRefresh()" style="width:100%;padding:10px;background:none;border:1px solid var(--border,#333);border-radius:10px;color:var(--text-muted,#aaa);font-size:0.85rem;cursor:pointer;font-family:inherit;">Cancel</button>'
+                : '<button id="totpSignInCancel" onclick="signOutUser(true)" style="width:100%;padding:10px;background:none;border:1px solid var(--border,#333);border-radius:10px;color:var(--text-muted,#aaa);font-size:0.85rem;cursor:pointer;font-family:inherit;">Cancel (Sign out)</button>') +
         '</div>';
     document.body.appendChild(overlay);
+    var signOutBtn = document.getElementById('totpSignInCancel');
+    if (signOutBtn) {
+        signOutBtn.addEventListener('click', function () {
+            if (typeof window._mfaRefreshReject === 'function') window._mfaRefreshReject();
+        }, true);
+    }
     // Focus input and allow Enter key
     setTimeout(function() {
         var inp = document.getElementById('totpSignInInput');
@@ -13819,6 +14014,13 @@ window._showTotpSignInChallenge = function() {
             inp.addEventListener('keydown', function(e) { if (e.key === 'Enter') window._submitTotpSignIn(); });
         }
     }, 100);
+};
+
+window._cancelTotpRefresh = function () {
+    var ov = document.getElementById('totpSignInOverlay');
+    if (ov) ov.remove();
+    window._totpChallengeRefresh = false;
+    if (typeof window._mfaRefreshReject === 'function') window._mfaRefreshReject();
 };
 
 window._submitTotpSignIn = async function() {
@@ -13846,7 +14048,7 @@ window._submitTotpSignIn = async function() {
         var checkFn = firebase.functions().httpsCallable('totpCheck');
         var checked = await checkFn(payload);
         var checkedData = (checked && checked.data) || {};
-        if (auth && auth.currentUser && checkedData.sessionId) window._rememberMfaSession(auth.currentUser.uid, checkedData.sessionId);
+        if (auth && auth.currentUser && checkedData.sessionId) window._rememberMfaSession(auth.currentUser.uid, checkedData.sessionId, checkedData.expiresAt);
         if (auth && auth.currentUser) {
             if (checkedData.deviceToken) window._rememberMfaDevice(auth.currentUser.uid, checkedData.deviceToken);
             else if (!remember) mfaClearDevice(auth.currentUser.uid);
@@ -13856,11 +14058,20 @@ window._submitTotpSignIn = async function() {
         if (checkedData.recoveryCodes) window._showRecoveryCodes(checkedData.recoveryCodes);
         if (auth && auth.currentUser) noteTotpVerified(auth.currentUser.uid);
         clearTotpHold();
+        window._totpChallengeRefresh = false;
+        if (typeof window._mfaRefreshResolve === 'function') window._mfaRefreshResolve();
         _resumeAfterSecondFactor();
         if (typeof loadUser === 'function' && auth && auth.currentUser) {
             loadUser(auth.currentUser.uid).catch(function(e) { console.error('[TOTP] loadUser after verify failed:', e); });
         }
     } catch(e) {
+        if (window._totpChallengeRefresh) {
+            if (btn) { btn.disabled = false; btn.textContent = 'Verify'; }
+            var refreshMsg = _mfaFailure(e);
+            if (statusEl) statusEl.textContent = refreshMsg;
+            if (inp) { inp.value = ''; inp.focus(); }
+            return;
+        }
         noteTotpHold(auth && auth.currentUser && auth.currentUser.uid);
         clearTotpVerified();
         clearAuthDisplay();
@@ -14066,7 +14277,7 @@ if (typeof sendPasswordReset === 'undefined') window.sendPasswordReset = functio
         return drop.then(function() {
             try {
                 localStorage.removeItem('btc_mfa_device_' + uid);
-                localStorage.removeItem('btc_mfa_session_' + uid);
+                mfaForgetSession(uid);
             } catch (e) {}
             showToast('Password reset email sent. Remembered devices were signed out.');
         });
@@ -14156,7 +14367,7 @@ window._submitRecoveryCode = async function (kind) {
         }
         if (auth && auth.currentUser) {
             try {
-                localStorage.removeItem('btc_mfa_session_' + auth.currentUser.uid);
+                mfaForgetSession(auth.currentUser.uid);
                 localStorage.removeItem('btc_mfa_device_' + auth.currentUser.uid);
             } catch (e) {}
         }
@@ -14421,7 +14632,7 @@ async function verifyTotpSetup() {
         var verifyFn = firebase.functions().httpsCallable('totpVerify');
         var verified = await verifyFn({ code: code.value.trim() });
         var verifiedData = (verified && verified.data) || {};
-        if (auth && auth.currentUser && verifiedData.sessionId) window._rememberMfaSession(auth.currentUser.uid, verifiedData.sessionId);
+        if (auth && auth.currentUser && verifiedData.sessionId) window._rememberMfaSession(auth.currentUser.uid, verifiedData.sessionId, verifiedData.expiresAt);
         if (verifiedData.recoveryCodes) window._showRecoveryCodes(verifiedData.recoveryCodes);
         showToast('Authenticator app is on');
         showSettingsPage('security');
@@ -14438,7 +14649,7 @@ async function disableTotp() {
         await disableFn({ code: code.value.trim() });
         if (auth && auth.currentUser) {
             try {
-                localStorage.removeItem('btc_mfa_session_' + auth.currentUser.uid);
+                mfaForgetSession(auth.currentUser.uid);
                 localStorage.removeItem('btc_mfa_device_' + auth.currentUser.uid);
             } catch (err) {}
         }

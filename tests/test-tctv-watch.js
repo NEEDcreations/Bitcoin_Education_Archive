@@ -468,7 +468,7 @@ test('the page heartbeats only while playing and visible, and does not write the
     assert.ok(spin >= 0 && spin < watchBtn && watchBtn < predict && predict < hi && hi < story);
     const sw = read('sw.js');
 
-    assert.ok(sw.includes("const CACHE_NAME = 'btc-archive-v2801'"));
+    assert.ok(sw.includes("const CACHE_NAME = 'btc-archive-v2802'"));
     assert.ok(!sw.includes("const CACHE_NAME = 'btc-archive-v2692'"));
     assert.ok(!sw.includes('btc-archive-v2691'));
     assert.ok(!sw.includes('btc-archive-v2690'));

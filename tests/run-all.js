@@ -259,6 +259,7 @@ const TESTS = [
     { name: 'Email anon dry run', file: 'test-email-anon-dry-run.js' },
     { name: 'Two-factor auth', file: 'test-totp.js' },
     { name: 'Remembered device retry', file: 'test-mfa-device.js' },
+    { name: 'Authenticator session refresh', file: 'test-mfa-session-refresh.js' },
     { name: 'Two-factor emulator', file: 'test-totp-emulator.js' },
     { name: 'Badge rules attack', file: 'rules/badge-attack.js' },
     { name: 'Title & Flair rules', file: 'rules/title-flair-rules.js' },
