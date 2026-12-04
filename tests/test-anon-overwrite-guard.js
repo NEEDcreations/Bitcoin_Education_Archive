@@ -182,6 +182,54 @@ test('an in-flight anon result is ignored after a real sign-in has started', asy
     assert.ok(blocked, 'in-flight anon must be rejected after real sign-in');
 });
 
+test('a late guest cannot keep a completed Google popup sign-in', async () => {
+    const g = loadGuard();
+    let finishAnon;
+    const pending = new Promise(function (resolve) { finishAnon = resolve; });
+    const auth = compatAuth({
+        anonImpl: function () {
+            return pending.then(function () {
+                const user = { isAnonymous: true, uid: 'late-anon' };
+                auth.currentUser = user;
+                return { user: user };
+            });
+        }
+    });
+    const googleCred = { providerId: 'google.com', idToken: 'google-id-token' };
+    auth.signInWithPopup = function () {
+        const user = { isAnonymous: false, uid: 'google-user' };
+        auth.currentUser = user;
+        return Promise.resolve({ user: user, credential: googleCred });
+    };
+    g.installAnonymousOverwriteGuard(auth);
+    const anonPromise = auth.signInAnonymously();
+    await auth.signInWithPopup();
+    assert.strictEqual(auth.currentUser.uid, 'google-user');
+    assert.strictEqual(g.pendingRealAuthInfo().kind, 'credential');
+    assert.ok(JSON.stringify(g.pendingRealAuthInfo()).indexOf('google-id-token') === -1);
+    finishAnon();
+    let blocked = false;
+    try { await anonPromise; } catch (e) {
+        blocked = e && e.message === 'blocked-anonymous-overwrite';
+    }
+    assert.ok(blocked, 'in-flight anon must be rejected after Google sign-in');
+    assert.strictEqual(auth.currentUser.isAnonymous, false);
+    assert.strictEqual(auth.currentUser.uid, 'real-cred');
+    assert.strictEqual(auth.currentUser.cred, googleCred);
+    assert.strictEqual(g.pendingRealAuthInfo(), null);
+});
+
+test('restore leaves a not-yet-replayable popup pending in place', async () => {
+    const g = loadGuard();
+    const auth = compatAuth();
+    g.installAnonymousOverwriteGuard(auth);
+    g.markRealSignInStarted({ kind: 'signInWithPopup' });
+    auth.currentUser = { isAnonymous: true, uid: 'late-anon' };
+    await g.restoreRealSession(auth);
+    assert.strictEqual(auth.currentUser.uid, 'late-anon');
+    assert.strictEqual(g.pendingRealAuthInfo().kind, 'signInWithPopup');
+});
+
 test('restoreRealSession re-auths with the pending email credential after an overwrite', async () => {
     const g = loadGuard();
     const auth = compatAuth();
