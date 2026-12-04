@@ -2,6 +2,11 @@
 // Firebase compat 9.23.0 has no beforeAuthStateChanged, so this tracks a
 // "real sign-in started" flag, skips or ignores guest sign-in, and restores
 // the real session if the guest result already landed.
+// Email, email-link, custom-token, and credential sign-ins are replayed from
+// the closure. Popup, redirect, and passkey results carry an OAuth credential
+// only after they succeed; that credential is kept the same way and used if a
+// guest session has already replaced the user. A pending sign-in that cannot
+// be replayed yet is left in place.
 (function (root) {
     if (!root) return;
 
@@ -45,6 +50,23 @@
         return { kind: name };
     }
 
+    function canReplay(authObj, pending) {
+        if (!pending || !authObj) return false;
+        if (pending.kind === 'email' && pending.email && pending.password && typeof authObj.signInWithEmailAndPassword === 'function') return true;
+        if (pending.kind === 'emailLink' && pending.email && pending.link && typeof authObj.signInWithEmailLink === 'function') return true;
+        if (pending.kind === 'credential' && pending.credential && typeof authObj.signInWithCredential === 'function') return true;
+        if (pending.kind === 'custom' && pending.token && typeof authObj.signInWithCustomToken === 'function') return true;
+        return false;
+    }
+
+    function startReplay(authObj, pending) {
+        if (pending.kind === 'email') return authObj.signInWithEmailAndPassword(pending.email, pending.password);
+        if (pending.kind === 'emailLink') return authObj.signInWithEmailLink(pending.email, pending.link);
+        if (pending.kind === 'credential') return authObj.signInWithCredential(pending.credential);
+        if (pending.kind === 'custom') return authObj.signInWithCustomToken(pending.token);
+        return Promise.resolve();
+    }
+
     function wrapRealSignInMethod(obj, name) {
         if (!obj || typeof obj[name] !== 'function' || obj[name]._bqRealSignInWrapped) return;
         var orig = obj[name];
@@ -53,7 +75,19 @@
             markRealSignInStarted(mine);
             var out = orig.apply(this, arguments);
             if (out && typeof out.then === 'function') {
-                out.then(null, function () { if (_pendingRealAuth === mine) _pendingRealAuth = null; });
+                out.then(function (result) {
+                    // A replay is already signing the real user back in.
+                    if (_bqRestoring) return;
+                    // Popup / redirect / passkey cannot be replayed from their
+                    // arguments. Keep the credential the SDK just returned.
+                    if (result && result.credential && _pendingRealAuth === mine && !canReplay(obj, mine)) {
+                        _pendingRealAuth = { kind: 'credential', credential: result.credential };
+                    }
+                    var signedIn = result && result.user && result.user.isAnonymous === false;
+                    if (signedIn && obj.currentUser && obj.currentUser.isAnonymous) restoreRealSession(obj);
+                }, function () {
+                    if (_pendingRealAuth === mine) _pendingRealAuth = null;
+                });
             }
             return out;
         };
@@ -71,7 +105,11 @@
             return origAnon.apply(this, arguments).then(function (result) {
                 var incoming = result && result.user;
                 if (shouldSkipAnonymousSignIn(authObj) || shouldBlockAnonymousAuth(authObj.currentUser, incoming) || (incoming && incoming.isAnonymous && realSignInStartedNow(authObj))) {
-                    return Promise.reject(Object.assign(new Error('blocked-anonymous-overwrite'), { code: 'bq/blocked-anonymous-overwrite' }));
+                    // Compat already committed the guest. Rejecting the promise
+                    // does not put the real user back; replay it when we can.
+                    return restoreRealSession(authObj).then(function () {
+                        return Promise.reject(Object.assign(new Error('blocked-anonymous-overwrite'), { code: 'bq/blocked-anonymous-overwrite' }));
+                    });
                 }
                 return result;
             });
@@ -116,19 +154,15 @@
         if (a.currentUser && a.currentUser.isAnonymous === false) return Promise.resolve();
         var pending = _pendingRealAuth;
         if (!pending) return Promise.resolve();
+        // Popup and passkey have nothing to replay until their result
+        // credential arrives. Dropping the pending object here would throw
+        // that credential away.
+        if (!canReplay(a, pending)) return Promise.resolve();
         _bqRestoring = true;
         _pendingRealAuth = null; // used once, then gone
-        var p = Promise.resolve();
+        var p;
         try {
-            if (pending.kind === 'email' && pending.email && pending.password && typeof a.signInWithEmailAndPassword === 'function') {
-                p = a.signInWithEmailAndPassword(pending.email, pending.password);
-            } else if (pending.kind === 'emailLink' && pending.email && pending.link && typeof a.signInWithEmailLink === 'function') {
-                p = a.signInWithEmailLink(pending.email, pending.link);
-            } else if (pending.kind === 'credential' && pending.credential && typeof a.signInWithCredential === 'function') {
-                p = a.signInWithCredential(pending.credential);
-            } else if (pending.kind === 'custom' && pending.token && typeof a.signInWithCustomToken === 'function') {
-                p = a.signInWithCustomToken(pending.token);
-            }
+            p = startReplay(a, pending);
         } catch (e) {
             _bqRestoring = false;
             return Promise.reject(e);
